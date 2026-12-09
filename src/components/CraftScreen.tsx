@@ -647,6 +647,7 @@ export default function CraftScreen() {
       <img
         src={a('assets/background/make_back.png')}
         alt="Craft background"
+        data-screen-editor-background
         className="absolute inset-0 w-full h-full object-cover"
       />
 

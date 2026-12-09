@@ -2,15 +2,20 @@ import useAppStore from '../lib/store'
 import { EXP_TO_NEXT } from '../data/levels'
 import { CRAFTING_MATERIALS, ETC_ITEMS } from '../data/items'
 import { SPIRITS } from '../data/spirits'
+import { SCENE_VIEWPORT_PRESETS } from '../lib/screenEditor'
+import type { SceneViewportPresetId } from '../lib/screenEditor'
 
 type Screen = 'loading' | 'main' | 'expedition' | 'book' | 'craft' | 'craftResult' | 'bag' | 'profile' | 'license' | 'map1' | 'map2' | 'map3' | 'map4' | 'map5' | 'spiritDetail' | 'exchange'
 
 type Props = {
   screen: Screen
   onSelect: (s: Screen) => void
+  onOpenEditor: () => void
+  viewportPresetId: SceneViewportPresetId
+  onViewportPresetChange: (presetId: SceneViewportPresetId) => void
 }
 
-export default function DevRemote({ screen, onSelect }: Props) {
+export default function DevRemote({ screen, onSelect, onOpenEditor, viewportPresetId, onViewportPresetChange }: Props) {
   const level = useAppStore(s => s.level)
   const setLevel = useAppStore(s => s.setLevel)
   const expInLevel = useAppStore(s => s.expInLevel)
@@ -60,12 +65,19 @@ export default function DevRemote({ screen, onSelect }: Props) {
   }
 
   return (
+    <>
     <div className="fixed top-1/2 right-0 -translate-y-1/2 z-[60] select-none group">
       {/* Panel slides in on hover; a thin handle stays visible */}
       <div className="translate-x-[calc(100%-16px)] group-hover:translate-x-0 transition-all duration-300 rounded-l-xl bg-black/50 border border-white/10 backdrop-blur-md shadow-[0_6px_30px_rgba(0,0,0,0.35)] p-2 pr-3 flex flex-col gap-2 relative">
         {/* Handle */}
         <div className="absolute -left-[16px] top-1/2 -translate-y-1/2 w-[16px] h-12 bg-white/10 border border-white/15 border-r-0 rounded-l-md" />
         <div className="text-[10px] text-white/60 tracking-widest text-center">DEV</div>
+        <label className="flex flex-col gap-1 text-[9px] text-white/55">
+          <span>화면 해상도</span>
+          <select aria-label="리모콘 화면 해상도" value={viewportPresetId} onChange={event => onViewportPresetChange(event.target.value as SceneViewportPresetId)} className="w-full rounded border border-white/15 bg-[#111820] px-1.5 py-1.5 text-[10px] text-white/85">
+            {SCENE_VIEWPORT_PRESETS.map(preset => <option key={preset.id} value={preset.id}>{preset.label}</option>)}
+          </select>
+        </label>
         <div className="mt-1 rounded-md border border-white/15 bg-white/5 px-2 py-2">
           <div className="text-[10px] text-white/70 text-center">USER LV</div>
           <div className="mt-1 text-[12px] font-bold text-white text-center">{level}</div>
@@ -257,5 +269,7 @@ export default function DevRemote({ screen, onSelect }: Props) {
         </button>
       </div>
     </div>
+    {import.meta.env.DEV && <button type="button" onClick={onOpenEditor} className="fixed right-3 bottom-14 z-[75] rounded border border-[#d19a61]/70 bg-[#151e1c]/95 px-3 py-2 text-xs font-semibold text-[#f3c991] shadow-lg backdrop-blur" aria-label="개발자 화면 편집기 열기">화면 편집</button>}
+    </>
   )
 }

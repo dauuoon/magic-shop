@@ -1,5 +1,6 @@
 import { motion } from 'framer-motion'
 import useAppStore from '../lib/store'
+import { useSceneViewportWidth } from '../lib/screenEditor'
 import { DUNGEONS } from '../data/dungeons'
 import { ITEMS, TRACE_ITEM_BY_STAGE } from '../data/items'
 import { REGIONS } from '../data/regions'
@@ -19,6 +20,7 @@ const items: ActionItem[] = [
 
 export default function SideActions() {
   const a = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`
+  const isCompactViewport = useSceneViewportWidth() <= 360
   const setScreen = useAppStore(s => s.setScreen)
   const discoveredSpiritIds = useAppStore(s => s.discoveredSpiritIds)
   const seenDiscoveredSpiritCount = useAppStore(s => s.seenDiscoveredSpiritCount)
@@ -52,9 +54,9 @@ export default function SideActions() {
   }
 
   return (
-    <div className="absolute left-[13px] top-[109px] z-10 pointer-events-none max-[360px]:left-[10px] max-[360px]:top-[100px]">
-      <div className="rounded-2xl bg-[rgba(10,12,30,0.50)] border border-white/10 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_16px_32px_rgba(0,0,0,0.45)] px-3 py-3.5 max-[360px]:px-2.5 max-[360px]:py-3">
-        <div className="flex flex-col items-center gap-3 max-[360px]:gap-2.5">
+    <div className="absolute z-10 pointer-events-none" style={{ left: isCompactViewport ? 10 : 13, top: isCompactViewport ? 100 : 109 }}>
+      <div className={`rounded-2xl bg-[rgba(10,12,30,0.50)] border border-white/10 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_16px_32px_rgba(0,0,0,0.45)] ${isCompactViewport ? 'px-2.5 py-3' : 'px-3 py-3.5'}`}>
+        <div className={`flex flex-col items-center ${isCompactViewport ? 'gap-2.5' : 'gap-3'}`}>
           {items.map((it) => (
             <motion.button
               key={it.id}
@@ -75,7 +77,7 @@ export default function SideActions() {
                   : undefined
               }
             >
-              <span className="relative w-[46px] h-[46px] rounded-full bg-transparent flex items-center justify-center max-[360px]:w-[42px] max-[360px]:h-[42px]">
+              <span className={`relative rounded-full bg-transparent flex items-center justify-center ${isCompactViewport ? 'h-[42px] w-[42px]' : 'h-[46px] w-[46px]'}`}>
                 <span
                   aria-hidden
                   className="pointer-events-none absolute -inset-1 rounded-full bg-[radial-gradient(closest-side,rgba(8,10,22,0.95),rgba(8,10,22,0)_70%)] blur-[12px]"
@@ -91,11 +93,11 @@ export default function SideActions() {
                 <img
                   src={a(it.icon)}
                   alt={it.label}
-                  className="w-9 h-9 object-contain drop-shadow-[0_0_14px_rgba(8,10,22,0.6)] max-[360px]:w-8 max-[360px]:h-8"
+                  className={`object-contain drop-shadow-[0_0_14px_rgba(8,10,22,0.6)] ${isCompactViewport ? 'h-8 w-8' : 'h-9 w-9'}`}
                   draggable={false}
                 />
               </span>
-              <span className="text-[#ac8a7a] text-[14px] font-semibold leading-none drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)] max-[360px]:text-[13px]">
+              <span className={`whitespace-nowrap text-[#ac8a7a] font-semibold leading-none drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)] ${isCompactViewport ? 'text-[13px]' : 'text-[14px]'}`}>
                 {it.label}
               </span>
             </motion.button>

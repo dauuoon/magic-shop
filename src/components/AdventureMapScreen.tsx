@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, useAnimation } from 'framer-motion'
 import useAppStore from '../lib/store'
+import { useSceneViewportWidth } from '../lib/screenEditor'
 import TopBar from './TopBar'
 import { DUNGEONS } from '../data/dungeons'
 import { REGIONS } from '../data/regions'
@@ -413,6 +414,7 @@ export default function AdventureMapScreen({
   circleSrc,
   footstepSrc,
 }: AdventureMapScreenProps) {
+  const viewportWidth = useSceneViewportWidth()
   const setScreen = useAppStore((s) => s.setScreen)
   const activeHiddenStage = useAppStore((s) => s.activeHiddenStage)
   const addItem = useAppStore((s) => s.addItem)
@@ -1837,6 +1839,7 @@ export default function AdventureMapScreen({
         animate={bgControls}
         src={a(activeBackgroundSrc)}
         alt={`${mapTitle} background`}
+        data-screen-editor-background
         className="absolute inset-0 w-full h-full object-cover"
         draggable={false}
       />
@@ -1909,7 +1912,8 @@ export default function AdventureMapScreen({
       </div>
 
       <div
-        className="absolute right-4 top-[74px] z-[8] w-[135px] max-w-[44vw] select-none pointer-events-auto"
+        className="absolute right-4 top-[74px] z-[8] w-[135px] select-none pointer-events-auto"
+        style={{ maxWidth: viewportWidth * 0.44 }}
         onPointerDown={(e) => e.stopPropagation()}
       >
         <div className="rounded-xl border border-white/10 bg-[rgba(8,11,24,0.37)] backdrop-blur-md px-2.5 py-2 shadow-[0_10px_24px_rgba(0,0,0,0.28)]">
@@ -2035,7 +2039,7 @@ export default function AdventureMapScreen({
                   draggable={false}
                 />
               </motion.button>
-              <div className="mt-3 w-[max-content] max-w-[92vw] rounded-3xl border border-white/10 bg-black/80 px-5 py-2 shadow-[0_10px_24px_rgba(0,0,0,0.28)] text-center -translate-y-[60px]">
+              <div className="mt-3 w-[max-content] rounded-3xl border border-white/10 bg-black/80 px-5 py-2 shadow-[0_10px_24px_rgba(0,0,0,0.28)] text-center -translate-y-[60px]" style={{ maxWidth: viewportWidth * 0.92 }}>
                 {treasureChestOpened ? (
                   <span className="text-[15px] font-semibold text-[#cd9881] tracking-wide">
                     한 번 더 눌러 보상을 받으세요.
@@ -2082,7 +2086,7 @@ export default function AdventureMapScreen({
                   />
                 </motion.div>
               </motion.button>
-              <div className="mt-[22px] mb-[10px] w-[calc(100vw-1.5rem)] max-w-[calc(100vw-1.5rem)] rounded-[19px] border border-white/10 bg-black/75 backdrop-blur-[2px] px-5 py-[16px] shadow-[0_10px_24px_rgba(0,0,0,0.28)] text-center -translate-y-[60px]">
+              <div className="mt-[22px] mb-[10px] rounded-[19px] border border-white/10 bg-black/75 backdrop-blur-[2px] px-5 py-[16px] shadow-[0_10px_24px_rgba(0,0,0,0.28)] text-center -translate-y-[60px]" style={{ width: viewportWidth - 24, maxWidth: viewportWidth - 24 }}>
                 <span className="text-[15px] font-semibold tracking-wide" style={{ color: regionalAccentColor }}>
                   <span>{activeRegionalAsset.label}을(를)</span><br />
                   <span className="font-normal">아무 곳이나 3번 눌러 기운을 모아보세요.</span>
@@ -2567,6 +2571,7 @@ function SpiritMiniGameModal({
   onSuccess: () => void
   onFail: () => void
 }) {
+  const viewportWidth = useSceneViewportWidth()
   const [status, setStatus] = useState<'playing' | 'failed' | 'cleared'>('playing')
   const [feedbackText, setFeedbackText] = useState('')
   const failTimerRef = useRef<number | null>(null)
@@ -2705,7 +2710,8 @@ function SpiritMiniGameModal({
         animate={{ y: 0, opacity: 1 }}
         exit={{ y: 18, opacity: 0 }}
         transition={{ duration: 0.2, ease: 'easeOut' }}
-        className="relative z-[1] w-[94vw] max-w-[420px] p-2"
+        className="relative z-[1] p-2"
+        style={{ width: Math.min(viewportWidth * 0.94, 420) }}
       >
         {spec.mode !== 'matching' && !isTimingStyleMiniGame && (
           <div className="relative z-[1] text-center">

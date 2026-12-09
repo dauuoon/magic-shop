@@ -104,6 +104,7 @@ export default function CraftResultScreen() {
         <img
           src={a('assets/background/make_back.png')}
           alt="정령 제작 배경"
+          data-screen-editor-background
           className="absolute inset-0 w-full h-full object-cover"
           draggable={false}
         />

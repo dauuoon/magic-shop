@@ -4,7 +4,7 @@
 
 @font-face {
   font-family: 'Hahmlet';
-  src: url('/assets/font/Hahmlet-Thin.otf') format('opentype');
+  src: url('/magic-shop/assets/font/Hahmlet-Thin.otf') format('opentype');
   font-weight: 100;
   font-style: normal;
   font-display: swap;
@@ -12,7 +12,7 @@
 
 @font-face {
   font-family: 'Hahmlet';
-  src: url('/assets/font/Hahmlet-ExtraLight.otf') format('opentype');
+  src: url('/magic-shop/assets/font/Hahmlet-ExtraLight.otf') format('opentype');
   font-weight: 200;
   font-style: normal;
   font-display: swap;
@@ -20,7 +20,7 @@
 
 @font-face {
   font-family: 'Hahmlet';
-  src: url('/assets/font/Hahmlet-Light.otf') format('opentype');
+  src: url('/magic-shop/assets/font/Hahmlet-Light.otf') format('opentype');
   font-weight: 300;
   font-style: normal;
   font-display: swap;
@@ -28,7 +28,7 @@
 
 @font-face {
   font-family: 'Hahmlet';
-  src: url('/assets/font/Hahmlet-Regular.otf') format('opentype');
+  src: url('/magic-shop/assets/font/Hahmlet-Regular.otf') format('opentype');
   font-weight: 400;
   font-style: normal;
   font-display: swap;
@@ -36,7 +36,7 @@
 
 @font-face {
   font-family: 'Hahmlet';
-  src: url('/assets/font/Hahmlet-Medium.otf') format('opentype');
+  src: url('/magic-shop/assets/font/Hahmlet-Medium.otf') format('opentype');
   font-weight: 500;
   font-style: normal;
   font-display: swap;
@@ -44,7 +44,7 @@
 
 @font-face {
   font-family: 'Hahmlet';
-  src: url('/assets/font/Hahmlet-SemiBold.otf') format('opentype');
+  src: url('/magic-shop/assets/font/Hahmlet-SemiBold.otf') format('opentype');
   font-weight: 600;
   font-style: normal;
   font-display: swap;
@@ -52,7 +52,7 @@
 
 @font-face {
   font-family: 'Hahmlet';
-  src: url('/assets/font/Hahmlet-Bold.otf') format('opentype');
+  src: url('/magic-shop/assets/font/Hahmlet-Bold.otf') format('opentype');
   font-weight: 700;
   font-style: normal;
   font-display: swap;
@@ -60,7 +60,7 @@
 
 @font-face {
   font-family: 'Hahmlet';
-  src: url('/assets/font/Hahmlet-ExtraBold.otf') format('opentype');
+  src: url('/magic-shop/assets/font/Hahmlet-ExtraBold.otf') format('opentype');
   font-weight: 800;
   font-style: normal;
   font-display: swap;
@@ -68,7 +68,7 @@
 
 @font-face {
   font-family: 'Hahmlet';
-  src: url('/assets/font/Hahmlet-Black.otf') format('opentype');
+  src: url('/magic-shop/assets/font/Hahmlet-Black.otf') format('opentype');
   font-weight: 900;
   font-style: normal;
   font-display: swap;
@@ -92,6 +92,48 @@ html, body, #root {
 html, body, #root {
   height: 100%;
 }
+
+.scene-native-screen-background {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+}
+
+.scene-native-screen-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.scene-native-screen-content {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
+
+.scene-native-screen-content > div {
+  width: 100%;
+  height: 100%;
+}
+
+.scene-native-screen-content.scene-background-overridden img[data-screen-editor-background] {
+  opacity: 0 !important;
+}
+
+.scene-native-screen-content img[data-screen-editor-background] {
+  object-fit: fill !important;
+}
+
+[data-screen-editor-source-hidden="true"] {
+  visibility: hidden !important;
+}
+
 body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;

@@ -119,6 +119,7 @@ export default function ExchangeScreen() {
       <img
         src={a('assets/background/book.png')}
         alt="교환소 배경"
+        data-screen-editor-background
         className="absolute inset-0 w-full h-full object-cover"
       />
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_10%,rgba(255,212,143,0.18),rgba(5,8,18,0.86)_62%)]" />

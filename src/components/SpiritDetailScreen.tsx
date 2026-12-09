@@ -156,6 +156,7 @@ export default function SpiritDetailScreen() {
       <img
         src={a('assets/background/book.png')}
         alt="정령 상세 배경"
+        data-screen-editor-background
         className="absolute inset-0 w-full h-full object-cover opacity-80"
         draggable={false}
       />

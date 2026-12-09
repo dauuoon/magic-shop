@@ -1,5 +1,6 @@
 import { motion } from 'framer-motion'
 import useAppStore from '../lib/store'
+import { useSceneViewportHeight, useSceneViewportWidth } from '../lib/screenEditor'
 import { DUNGEONS } from '../data/dungeons'
 import { REGIONS } from '../data/regions'
 import SoftGlow from './SoftGlow'
@@ -33,6 +34,8 @@ function playTapSfx() {
 }
 
 export default function ExpeditionScreen() {
+  const viewportWidth = useSceneViewportWidth()
+  const isViewportHeight800 = useSceneViewportHeight() === 800
   const setScreen = useAppStore(s => s.setScreen)
   const level = useAppStore(s => s.level)
   const mana = useAppStore(s => s.mana)
@@ -47,7 +50,6 @@ export default function ExpeditionScreen() {
   const clearPendingHiddenStageJump = useAppStore(s => s.clearPendingHiddenStageJump)
   const acknowledgeExpeditionMapUnlockNotifications = useAppStore(s => s.acknowledgeExpeditionMapUnlockNotifications)
   const [entryTarget, setEntryTarget] = useState<EntryTarget | null>(null)
-  const [isViewportHeight800, setIsViewportHeight800] = useState(false)
   const entryActionLockRef = useRef(false)
   const a = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`
   const isUnlocked = (stage: number) => level >= DUNGEONS[stage - 1]?.unlockLv
@@ -144,17 +146,6 @@ export default function ExpeditionScreen() {
   }, [acknowledgeExpeditionMapUnlockNotifications])
 
   useEffect(() => {
-    const check = () => setIsViewportHeight800(window.innerHeight === 800)
-    check()
-    window.addEventListener('resize', check)
-    window.addEventListener('orientationchange', check)
-    return () => {
-      window.removeEventListener('resize', check)
-      window.removeEventListener('orientationchange', check)
-    }
-  }, [])
-
-  useEffect(() => {
     if (!entryTarget) {
       entryActionLockRef.current = false
     }
@@ -181,6 +172,7 @@ export default function ExpeditionScreen() {
       <img
         src={a('assets/background/map_back.png')}
         alt="Expedition background"
+        data-screen-editor-background
         className="absolute inset-0 w-full h-full object-cover"
         onError={(e) => {
           (e.currentTarget as HTMLImageElement).src = a('assets/background/main_back_em.png')
@@ -363,6 +355,7 @@ export default function ExpeditionScreen() {
         manaUpdatedAt={manaUpdatedAt}
         onTick={recomputeMana}
         isViewportHeight800={isViewportHeight800}
+        viewportWidth={viewportWidth}
       />
 
       {entryTarget && (
@@ -546,13 +539,14 @@ function MapEntryModal({
   )
 }
 
-function EnergyOverlays({ a, mana, maxMana, manaUpdatedAt, onTick, isViewportHeight800 }: {
+function EnergyOverlays({ a, mana, maxMana, manaUpdatedAt, onTick, isViewportHeight800, viewportWidth }: {
   a: (p: string) => string
   mana: number
   maxMana: number
   manaUpdatedAt: number | null
   onTick: () => void
   isViewportHeight800: boolean
+  viewportWidth: number
 }) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -580,11 +574,11 @@ function EnergyOverlays({ a, mana, maxMana, manaUpdatedAt, onTick, isViewportHei
   return (
     <div className="absolute inset-0 z-[8] pointer-events-none select-none">
       {/* count panel - bottom left */}
-      <div className="absolute left-4 bottom-12 w-[215px] max-w-[46vw]">
+      <div className="absolute left-4 bottom-12 w-[215px]" style={{ maxWidth: Math.max(1, viewportWidth - 32) }}>
         <div className="relative">
           <img src={a('assets/particle/possiblenum.png')} alt="탐험 가능 횟수 패널" className="w-full h-auto" />
           <div className="absolute inset-0 flex flex-col justify-center pl-20 pr-8 translate-y-[17px] rotate-[8deg] origin-left">
-            <div className={`text-[#000000] drop-shadow-sm leading-none opacity-90 ${isViewportHeight800 ? 'text-[12px]' : 'text-[14px]'}`}>탐험 가능 횟수</div>
+            <div className={`whitespace-nowrap text-[#000000] drop-shadow-sm leading-none opacity-90 ${isViewportHeight800 ? 'text-[12px]' : 'text-[14px]'}`}>탐험 가능 횟수</div>
             <div className="mt-1 flex items-center gap-1">
               <img src={a('assets/particle/gem.png')} alt="마나" className="w-4 h-4" draggable={false} />
               <div className={`text-black font-semibold tracking-wide ${isViewportHeight800 ? 'text-[18px]' : 'text-xl'}`}>{mana}/{maxMana}</div>
@@ -594,7 +588,7 @@ function EnergyOverlays({ a, mana, maxMana, manaUpdatedAt, onTick, isViewportHei
       </div>
 
       {/* timer panel - bottom center */}
-      <div className="absolute left-1/2 -translate-x-10 bottom-12 ml-[50px] w-[250px] max-w-[60vw]">
+      <div className="absolute left-1/2 -translate-x-10 bottom-12 ml-[50px] w-[250px]" style={{ maxWidth: viewportWidth * 0.6 }}>
         <div className="relative">
           <img src={a('assets/particle/time.png')} alt="마력 회복 타이머" className="w-full h-auto" />
           <div className="absolute inset-0 flex flex-col items-center justify-center pb-0.9">

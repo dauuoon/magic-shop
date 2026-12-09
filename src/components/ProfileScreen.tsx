@@ -5,6 +5,7 @@ import TopBar from './TopBar'
 import { formatLevelNumber, getLevelTitle } from '../data/levelTitles'
 import { EXP_TO_NEXT, LEVEL_COLORS } from '../data/levels'
 import { clampNicknameInput, DEFAULT_NICKNAME, loadStoredNickname, saveStoredNickname } from '../lib/profile'
+import { useSceneViewportWidth } from '../lib/screenEditor'
 
 type ProfileBurstParticle = {
   id: number
@@ -34,6 +35,7 @@ function getProfileIllustrationSrc(level: number): string {
 }
 
 export default function ProfileScreen() {
+  const viewportWidth = useSceneViewportWidth()
   const setScreen = useAppStore(s => s.setScreen)
   const level = useAppStore(s => s.level)
   const expInLevel = useAppStore(s => s.expInLevel)
@@ -93,6 +95,7 @@ export default function ProfileScreen() {
       <img
         src={a('assets/background/profile_back.png')}
         alt="Profile background"
+        data-screen-editor-background
         className="absolute inset-0 w-full h-full object-cover"
         draggable={false}
       />
@@ -144,7 +147,7 @@ export default function ProfileScreen() {
               >
                 Lv.{formatLevelNumber(level)}
               </div>
-              <div className="relative -ml-[8px] h-[10px] w-[min(42vw,172px)] rounded-full bg-black/35 shadow-[inset_0_1px_2px_rgba(255,255,255,0.06),0_8px_20px_rgba(0,0,0,0.35)] overflow-hidden">
+              <div className="relative -ml-[8px] h-[10px] rounded-full bg-black/35 shadow-[inset_0_1px_2px_rgba(255,255,255,0.06),0_8px_20px_rgba(0,0,0,0.35)] overflow-hidden" style={{ width: Math.min(viewportWidth * 0.42, 172) }}>
                 <motion.div
                   className="absolute inset-y-0 left-0 rounded-full"
                   initial={{ width: 0 }}
@@ -168,7 +171,8 @@ export default function ProfileScreen() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.48, delay: 0.24, ease: 'easeOut' }}
             whileHover={{ scale: 1.01 }}
-            className="relative mt-7 w-[55vw] max-w-[284px] aspect-square overflow-visible"
+            className="relative mt-7 aspect-square overflow-visible"
+            style={{ width: Math.min(viewportWidth * 0.55, 284) }}
             aria-label="프로필 일러스트"
           >
             <motion.div

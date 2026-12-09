@@ -33,6 +33,7 @@ export default function LicenseScreen() {
       <img
         src={a('assets/background/paper_bg_light_v.png')}
         alt="라이선스 배경"
+        data-screen-editor-background
         className="absolute inset-0 w-full h-full object-cover"
         draggable={false}
       />

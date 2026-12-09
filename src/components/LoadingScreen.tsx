@@ -30,6 +30,7 @@ export default function LoadingScreen() {
       <img
         src={a('assets/background/loading.png')}
         alt="Loading background"
+        data-screen-editor-background
         className="absolute inset-0 w-full h-full object-cover"
       />
 

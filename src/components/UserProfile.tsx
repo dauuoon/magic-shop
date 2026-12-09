@@ -3,6 +3,7 @@ import useAppStore from '../lib/store'
 import { formatLevelNumber } from '../data/levelTitles'
 import { EXP_TO_NEXT, LEVEL_COLORS } from '../data/levels'
 import { loadStoredNickname } from '../lib/profile'
+import { useSceneViewportWidth } from '../lib/screenEditor'
 
 export type UserProfileProps = {
   name?: string
@@ -23,6 +24,8 @@ export default function UserProfile({
   const storeLevel = useAppStore(s => s.level)
   const storeExpInLevel = useAppStore(s => s.expInLevel)
   const resolvedLevel = level ?? storeLevel
+  const viewportWidth = useSceneViewportWidth()
+  const isCompactViewport = viewportWidth <= 360
   const resolvedXp = xp ?? storeExpInLevel
   const expToNext = EXP_TO_NEXT[resolvedLevel ?? 1] ?? 0
   const resolvedMaxXp = maxXp ?? Math.max(1, expToNext)
@@ -32,7 +35,7 @@ export default function UserProfile({
   const resolvedName = name ?? loadStoredNickname()
 
   return (
-    <div className="absolute top-[32px] left-[16px] z-10 pointer-events-auto max-[360px]:top-[28px] max-[360px]:left-[12px]">
+    <div className="absolute z-10 pointer-events-auto" style={{ top: isCompactViewport ? 28 : 32, left: isCompactViewport ? 12 : 16 }}>
       <div className="flex items-center gap-3">
         {/* Avatar */}
         <motion.button
@@ -61,16 +64,16 @@ export default function UserProfile({
         </motion.button>
 
         {/* Name + XP */}
-        <div className="min-w-[180px] max-w-[64vw] max-[360px]:min-w-[150px]">
+        <div style={{ minWidth: isCompactViewport ? 150 : 180, maxWidth: viewportWidth * 0.64 }}>
           <div className="flex items-baseline gap-2">
-            <h2 className="text-[#ac8a7a] text-[16px] leading-tight font-semibold truncate max-[360px]:text-[14px]">{resolvedName}</h2>
+            <h2 className="text-[#ac8a7a] leading-tight font-semibold truncate" style={{ fontSize: isCompactViewport ? 14 : 16 }}>{resolvedName}</h2>
           </div>
 
           {/* XP level indicator + bar (reduced size, bar overlaps under level) */}
           <div className="mt-1.5 flex items-center gap-1">
             <div className="relative z-10 flex items-center justify-center w-[22px] h-[22px] rounded-full text-black text-[12px] font-extrabold select-none"
                  style={{ background: levelColor, boxShadow: `0 2px 10px ${levelColor}55` }}>{formatLevelNumber(resolvedLevel)}</div>
-            <div className="relative -ml-[7px] h-[7px] w-[min(18vw,70px)] rounded-full bg-black/35 shadow-[inset_0_1px_2px_rgba(255,255,255,0.06),0_8px_20px_rgba(0,0,0,0.35)]">
+            <div className="relative -ml-[7px] h-[7px] rounded-full bg-black/35 shadow-[inset_0_1px_2px_rgba(255,255,255,0.06),0_8px_20px_rgba(0,0,0,0.35)]" style={{ width: Math.min(viewportWidth * 0.18, 70) }}>
               <motion.div
                 className="absolute inset-y-0 left-0 rounded-full overflow-hidden"
                 initial={{ width: 0 }}

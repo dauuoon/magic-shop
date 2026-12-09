@@ -1,6 +1,8 @@
 import { motion } from 'framer-motion'
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useSyncExternalStore } from 'react'
 import useAppStore from '../lib/store'
+import { DEFAULT_SCENE_PROJECT, getEditorProject, getLayerImage, getLayerStyle, resolveSceneAsset, SCENE_ELEMENT_IMPORT_REVISION, subscribeToEditorProject, useSceneDesignWidth, useSceneViewportWidth } from '../lib/screenEditor'
+import type { SceneLayer, ScenePage, SceneProject } from '../lib/screenEditor'
 import SoftGlow from './SoftGlow'
 import SideActions from './SideActions'
 import ParticlesCanvas from './ParticlesCanvas'
@@ -15,8 +17,31 @@ export default function MainScreen() {
   const mana = useAppStore(s => s.mana)
   const recomputeMana = useAppStore(s => s.recomputeMana)
   const resetGameData = useAppStore(s => s.resetGameData)
+  const sceneProject = useSyncExternalStore(subscribeToEditorProject, getEditorProject, getEditorProject)
+  const viewportWidth = useSceneViewportWidth()
+  const sceneDesignWidth = useSceneDesignWidth()
+  const isCompactViewport = viewportWidth <= 360
   const [menuOpen, setMenuOpen] = useState(false)
+  const [customPageId, setCustomPageId] = useState<string | null>(null)
+  const [pressedLayerId, setPressedLayerId] = useState<string | null>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
+  const mainPage = sceneProject.pages.find(page => page.id === 'main')
+  const defaultMainPage = DEFAULT_SCENE_PROJECT.pages.find(page => page.id === 'main')
+  const hiddenCoreLayerIds = new Set(mainPage?.hiddenCoreLayerIds ?? [])
+  const coreNameById: Record<string, string> = { exchange: '공방', expedition: '던전', craft: '솥' }
+  const activeCustomPageId = customPageId === '__game_main__' ? null : customPageId ?? (!mainPage ? sceneProject.startPageId : null)
+  const currentCustomPage = activeCustomPageId ? sceneProject.pages.find(page => page.id === activeCustomPageId) : undefined
+  const mainBackground = mainPage ? mainPage.background : 'assets/background/main_back_em.png'
+  const getMainLayer = (id: string) => {
+    const savedLayer = mainPage?.layers.find(layer => layer.id === id)
+    if (savedLayer) return savedLayer
+    const hasImportedLayer = mainPage?.elementImportRevision === SCENE_ELEMENT_IMPORT_REVISION && mainPage.layers.some(layer => layer.sourceSelector && layer.groupName === coreNameById[id])
+    return hiddenCoreLayerIds.has(id) || hasImportedLayer ? undefined : defaultMainPage?.layers.find(layer => layer.id === id)
+  }
+
+  useEffect(() => {
+    if (customPageId && customPageId !== '__game_main__' && !sceneProject.pages.some(page => page.id === customPageId)) setCustomPageId(null)
+  }, [customPageId, sceneProject])
 
   useEffect(() => {
     const onDoc = (e: MouseEvent) => {
@@ -33,14 +58,32 @@ export default function MainScreen() {
     return () => clearInterval(id)
   }, [recomputeMana])
 
+  if (currentCustomPage) {
+    return <RuntimeScenePage page={currentCustomPage} project={sceneProject} onNavigate={id => setCustomPageId(id === 'main' ? null : id)} onReturn={() => setCustomPageId(mainPage ? null : '__game_main__')} />
+  }
+
+  const activateLayer = (layer: SceneLayer | undefined, defaultScreen: Parameters<typeof setScreen>[0]) => {
+    const destination = sceneProject.pages.find(page => page.id === layer?.destinationPageId)
+    if (destination?.gameScreen) {
+      setScreen(destination.gameScreen)
+      return
+    }
+    if (destination) {
+      setCustomPageId(destination.id)
+      return
+    }
+    setScreen(defaultScreen)
+  }
+
   return (
     <div className="relative w-full h-full bg-black">
       {/* background image */}
-      <img
-        src={a('assets/background/main_back_em.png')}
+      {mainBackground && <img
+        src={resolveSceneAsset(mainBackground)}
         alt="Main background"
+        data-screen-editor-background
         className="absolute inset-0 w-full h-full object-cover"
-      />
+      />}
 
       {/* glow overlay similar to splash */}
       <div className="absolute inset-0 z-[5] pointer-events-none">
@@ -118,7 +161,7 @@ export default function MainScreen() {
       <div className="absolute inset-0 bg-black/20" />
 
       {/* Top-right currency badges (coin + mana), no plus button */}
-      <div className="absolute top-[32px] right-[17px] z-10 flex items-center gap-2 max-[360px]:top-[28px] max-[360px]:right-[14px]">
+      <div className="absolute z-10 flex items-center gap-2" style={{ top: isCompactViewport ? 28 : 32, right: isCompactViewport ? 14 : 17 }}>
         <motion.button
           type="button"
           whileTap={{ scale: 0.96 }}
@@ -129,7 +172,7 @@ export default function MainScreen() {
             <span aria-hidden className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(closest-side,rgba(255,214,99,0.55),rgba(255,214,99,0)_70%)] blur-[6px]" />
             <img src={a('assets/particle/money.png')} alt="coin" className="relative w-5 h-5 drop-shadow-[0_0_8px_rgba(227,189,135,0.35)]" />
           </span>
-          <span className="text-white/90 text-[14px] font-semibold tabular-nums max-[360px]:text-[12px]">{coins.toLocaleString()}</span>
+          <span className={`text-white/90 font-semibold tabular-nums ${isCompactViewport ? 'text-[12px]' : 'text-[14px]'}`}>{coins.toLocaleString()}</span>
         </motion.button>
 
         <motion.button
@@ -142,7 +185,7 @@ export default function MainScreen() {
             <span aria-hidden className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(closest-side,rgba(155,203,255,0.5),rgba(155,203,255,0)_70%)] blur-[6px]" />
             <img src={a('assets/particle/gem.png')} alt="mana" className="relative w-5 h-5 drop-shadow-[0_0_8px_rgba(155,203,255,0.35)]" />
           </span>
-          <span className="text-white/90 text-[14px] font-semibold tabular-nums max-[360px]:text-[12px]">{mana}</span>
+          <span className={`text-white/90 font-semibold tabular-nums ${isCompactViewport ? 'text-[12px]' : 'text-[14px]'}`}>{mana}</span>
         </motion.button>
       </div>
 
@@ -157,25 +200,29 @@ export default function MainScreen() {
       {/* main interactive buildings (1차 배치) */}
       <div className="absolute inset-0 z-[6] pointer-events-auto select-none">
         {/* 공방 (좌측) */}
-        <motion.button
+        {getMainLayer('exchange') && <motion.button
           type="button"
           aria-label="공방"
-          whileTap={{ scale: 0.9, y: 2 }}
-          className="absolute left-[calc(2%-70px)] bottom-[calc(18%-505px)] w-[70%] max-w-none z-[8] cursor-pointer relative overflow-visible max-[360px]:left-[calc(3%-54px)] max-[360px]:w-[66%] max-[360px]:bottom-[calc(18%-470px)]"
-          onClick={() => setScreen('exchange')}
+          whileTap={getMainLayer('exchange')?.effect === 'none' ? undefined : { scale: 0.9, y: 2 }}
+          style={getLayerStyle(getMainLayer('exchange')!, sceneDesignWidth)}
+          className="absolute max-w-none cursor-pointer overflow-visible"
+          onPointerDown={() => setPressedLayerId('exchange')}
+          onPointerUp={() => setPressedLayerId(null)}
+          onPointerLeave={() => setPressedLayerId(null)}
+          onClick={() => activateLayer(getMainLayer('exchange'), 'exchange')}
           data-tutorial-target="exchange"
         >
-          <Wiggly>
+          <Wiggly className="h-full">
             <span
               aria-hidden
               className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[85%] h-[85%] rounded-full blur-[18px] -z-10 bg-[radial-gradient(closest-side,rgba(255,223,88,0.55),rgba(255,223,88,0)_70%)] animate-[glowFlicker_2400ms_ease-in-out_infinite]"
             />
-            <img
-              src={a('assets/particle/home.png')}
+            {getLayerImage(getMainLayer('exchange')!, pressedLayerId === 'exchange' ? 'pressed' : 'default') && <img
+              src={resolveSceneAsset(getLayerImage(getMainLayer('exchange')!, pressedLayerId === 'exchange' ? 'pressed' : 'default'))}
               alt="공방"
-              className="block w-full h-auto object-contain"
+              className="block h-full w-full object-contain"
               draggable={false}
-            />
+            />}
 
             {/* 공방 앞 라벨 + 텍스트 */}
             <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 bottom-[calc(-5%+170px)] z-[3] w-[46%] max-w-none ml-[70px]">
@@ -186,33 +233,37 @@ export default function MainScreen() {
                 draggable={false}
               />
               <div className="absolute inset-0 flex items-center justify-center">
-                <span className="-translate-y-[2px] inline-block text-[clamp(12px,3vw,15px)] font-semibold tracking-wide text-[#ac8a7a] max-[360px]:text-[12px]">
+                <span className="-translate-y-[2px] inline-block font-semibold tracking-wide text-[#ac8a7a]" style={{ fontSize: `${Math.min(15, Math.max(12, viewportWidth * 0.03))}px` }}>
                   교환소 가기
                 </span>
               </div>
             </div>
           </Wiggly>
-        </motion.button>
+        </motion.button>}
 
         {/* 던전 (우측) */}
-        <motion.button
+        {getMainLayer('expedition') && <motion.button
           type="button"
           aria-label="던전"
-          whileTap={{ scale: 0.9, y: 2 }}
-          className="main-dungeon-cta absolute right-[calc(3%-238px)] bottom-[calc(20%-166px)] w-[72%] max-w-none z-[9] cursor-pointer relative overflow-visible max-[360px]:right-[calc(4%-190px)] max-[360px]:w-[66%] max-[360px]:bottom-[calc(20%-154px)]"
-          onClick={() => setScreen('expedition')}
+          whileTap={getMainLayer('expedition')?.effect === 'none' ? undefined : { scale: 0.9, y: 2 }}
+          style={getLayerStyle(getMainLayer('expedition')!, sceneDesignWidth)}
+          className="main-dungeon-cta absolute max-w-none cursor-pointer overflow-visible"
+          onPointerDown={() => setPressedLayerId('expedition')}
+          onPointerUp={() => setPressedLayerId(null)}
+          onPointerLeave={() => setPressedLayerId(null)}
+          onClick={() => activateLayer(getMainLayer('expedition'), 'expedition')}
         >
-          <Wiggly>
+          <Wiggly className="h-full">
             <span
               aria-hidden
               className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[85%] h-[85%] rounded-full blur-[18px] -z-10 bg-[radial-gradient(closest-side,rgba(255,223,88,0.5),rgba(255,223,88,0)_70%)] animate-[glowFlicker_2600ms_ease-in-out_infinite]"
             />
-            <img
-              src={a('assets/particle/dun.png')}
+            {getLayerImage(getMainLayer('expedition')!, pressedLayerId === 'expedition' ? 'pressed' : 'default') && <img
+              src={resolveSceneAsset(getLayerImage(getMainLayer('expedition')!, pressedLayerId === 'expedition' ? 'pressed' : 'default'))}
               alt="던전"
-              className="block w-full h-auto object-contain"
+              className="block h-full w-full object-contain"
               draggable={false}
-            />
+            />}
 
             {/* 던전 앞 라벨 + 텍스트 */}
             <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 bottom-[calc(-5%+220px)] z-[3] w-[46%] max-w-none ml-[-5px]">
@@ -223,34 +274,37 @@ export default function MainScreen() {
                 draggable={false}
               />
               <div className="absolute inset-0 flex items-center justify-center">
-                <span className="-translate-y-[2px] inline-block text-[clamp(12px,3vw,15px)] font-semibold tracking-wide text-[#ac8a7a] max-[360px]:text-[12px]">
+                <span className="-translate-y-[2px] inline-block font-semibold tracking-wide text-[#ac8a7a]" style={{ fontSize: `${Math.min(15, Math.max(12, viewportWidth * 0.03))}px` }}>
                   탐험 가기
                 </span>
               </div>
             </div>
           </Wiggly>
-        </motion.button>
+        </motion.button>}
 
         {/* 솥 (가운데, 최상단) - 래퍼로 위치 고정하여 클릭 시 이동 버그 방지 */}
-        <div className="absolute left-1/2 -translate-x-1/2 ml-0 bottom-[calc(12%+30px)] w-[calc(54%+35px)] z-[12] max-[360px]:w-[calc(52%+24px)] max-[360px]:bottom-[calc(12%+20px)]" data-tutorial-target="workshop">
+        {getMainLayer('craft') && <div style={getLayerStyle(getMainLayer('craft')!, sceneDesignWidth)} className="absolute" data-tutorial-target="workshop">
           <motion.button
             type="button"
             aria-label="솥"
-            whileTap={{ scale: 0.9, y: 2 }}
-            className="relative block w-full cursor-pointer overflow-visible"
-            onClick={() => setScreen('craft')}
+            whileTap={getMainLayer('craft')?.effect === 'none' ? undefined : { scale: 0.9, y: 2 }}
+            className="relative block h-full w-full cursor-pointer overflow-visible"
+            onPointerDown={() => setPressedLayerId('craft')}
+            onPointerUp={() => setPressedLayerId(null)}
+            onPointerLeave={() => setPressedLayerId(null)}
+            onClick={() => activateLayer(getMainLayer('craft'), 'craft')}
           >
-            <Wiggly strength="pot">
+            <Wiggly strength="pot" className="h-full">
               <span
                 aria-hidden
                 className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[88%] h-[88%] rounded-full blur-[22px] -z-10 bg-[radial-gradient(closest-side,rgba(255,223,88,0.6),rgba(255,223,88,0)_72%)] animate-[glowFlicker_2200ms_ease-in-out_infinite]"
               />
-              <img
-                src={a('assets/particle/pot.png')}
+              {getLayerImage(getMainLayer('craft')!, pressedLayerId === 'craft' ? 'pressed' : 'default') && <img
+                src={resolveSceneAsset(getLayerImage(getMainLayer('craft')!, pressedLayerId === 'craft' ? 'pressed' : 'default'))}
                 alt="솥"
-                className="block w-full h-auto object-contain"
+                className="block h-full w-full object-contain"
                 draggable={false}
-              />
+              />}
 
               {/* 솥 앞 라벨 + 텍스트 */}
               <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 bottom-[-6%] z-[3] w-[56%] max-w-none">
@@ -261,21 +315,26 @@ export default function MainScreen() {
                   draggable={false}
                 />
                 <div className="absolute inset-0 flex items-center justify-center">
-                  <span className="-translate-y-[2px] inline-block text-[clamp(13px,3.2vw,16px)] font-semibold tracking-wide text-[#fff1b3] max-[360px]:text-[13px]">
+                  <span className="-translate-y-[2px] inline-block font-semibold tracking-wide text-[#fff1b3]" style={{ fontSize: `${Math.min(16, Math.max(13, viewportWidth * 0.032))}px` }}>
                     정령 빚기
                   </span>
                 </div>
               </div>
             </Wiggly>
           </motion.button>
-        </div>
+        </div>}
+        {mainPage?.layers.filter(layer => !layer.sourceSelector && !['exchange', 'expedition', 'craft'].includes(layer.id) && Boolean(getLayerImage(layer))).map(layer => (
+          <motion.button key={layer.id} type="button" aria-label={layer.name} style={getLayerStyle(layer, sceneDesignWidth)} className="absolute overflow-hidden p-0" whileTap={layer.effect === 'none' ? undefined : { scale: 0.94 }} onClick={() => layer.destinationPageId && setCustomPageId(layer.destinationPageId)}>
+            <img src={resolveSceneAsset(getLayerImage(layer))} alt={layer.name} draggable={false} className="h-full w-full" style={{ objectFit: layer.imageFit ?? 'contain' }} />
+          </motion.button>
+        ))}
       </div>
 
     </div>
   )
 }
 
-function Wiggly({ children, strength }: { children: React.ReactNode, strength?: 'pot' | 'default' }) {
+function Wiggly({ children, strength, className }: { children: React.ReactNode, strength?: 'pot' | 'default', className?: string }) {
   const controls = useRandomWiggle(
     4200 + Math.random() * 1500,
     8800 + Math.random() * 1800,
@@ -285,10 +344,47 @@ function Wiggly({ children, strength }: { children: React.ReactNode, strength?: 
   return (
     <motion.div
       animate={controls}
+      className={className}
       style={{ transformOrigin: '50% 85%' }}
       transition={{ duration: 0.72, ease: 'easeInOut' }}
     >
       {children}
     </motion.div>
+  )
+}
+
+function RuntimeScenePage({ page, project, onNavigate, onReturn }: { page: ScenePage; project: SceneProject; onNavigate: (id: string) => void; onReturn: () => void }) {
+  const sceneDesignWidth = useSceneDesignWidth()
+  useEffect(() => {
+    window.dispatchEvent(new Event('spiria:pause-bgm-temp'))
+    const audio = page.bgm ? new Audio(resolveSceneAsset(page.bgm)) : null
+    if (audio) {
+      audio.loop = true
+      audio.volume = 0.35
+      const timer = window.setTimeout(() => { void audio.play().catch(() => undefined) }, 30)
+      return () => {
+        window.clearTimeout(timer)
+        audio.pause()
+        audio.src = ''
+        window.dispatchEvent(new Event('spiria:resume-bgm-temp'))
+      }
+    }
+    return () => window.dispatchEvent(new Event('spiria:resume-bgm-temp'))
+  }, [page.id, page.bgm])
+
+  return (
+    <div className="relative h-full w-full overflow-hidden bg-black">
+      {page.background && <img src={resolveSceneAsset(page.background)} alt="" className="absolute inset-0 h-full w-full object-fill" />}
+      {page.layers.filter(layer => Boolean(getLayerImage(layer))).slice().sort((left, right) => left.z - right.z).map(layer => <motion.button key={layer.id} type="button" aria-label={layer.name} style={getLayerStyle(layer, sceneDesignWidth)} className="absolute overflow-hidden p-0" whileTap={layer.effect === 'none' ? undefined : { scale: layer.effect === 'press' ? 0.94 : 1 }} onClick={() => {
+        if (layer.tapSound) {
+          const sound = new Audio(resolveSceneAsset(layer.tapSound))
+          void sound.play().catch(() => undefined)
+        }
+        if (layer.destinationPageId && project.pages.some(item => item.id === layer.destinationPageId)) onNavigate(layer.destinationPageId)
+      }}>
+        <img src={resolveSceneAsset(getLayerImage(layer))} alt={layer.name} draggable={false} className="h-full w-full object-contain" />
+      </motion.button>)}
+      <button type="button" onClick={onReturn} className="absolute left-3 top-3 z-50 rounded border border-white/20 bg-black/55 px-3 py-2 text-xs text-white/85">게임 메인</button>
+    </div>
   )
 }

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
 import LoadingScreen from './components/LoadingScreen'
 import MainScreen from './components/MainScreen'
@@ -8,6 +8,9 @@ import TapSfx from './components/TapSfx'
 import useAppStore from './lib/store'
 import { LEVEL_COLORS } from './data/levels'
 import TutorialOverlay from './components/TutorialOverlay'
+import SceneEditor from './components/SceneEditor'
+import { DEFAULT_SCENE_PROJECT, findSceneImageSource, findSceneTextSource, getEditorProject, getLayerImage, getLayerStyle, getSceneImageStyle, getSceneLayerLeft, getSceneTextStyle, hydrateEditorProject, resolveSceneAsset, SCENE_DESIGN_HEIGHT, SCENE_DESIGN_WIDTH, SCENE_ELEMENT_IMPORT_REVISION, SCENE_VIEWPORT_PRESETS, SceneDesignWidthContext, SceneViewportHeightContext, SceneViewportWidthContext, subscribeToEditorProject, useSceneDesignWidth, useSceneViewportWidth } from './lib/screenEditor'
+import type { GameScreen, SceneLayer, SceneViewportPresetId } from './lib/screenEditor'
 
 const ExpeditionScreen = lazy(() => import('./components/ExpeditionScreen'))
 const CraftScreen = lazy(() => import('./components/CraftScreen'))
@@ -44,6 +47,7 @@ const TAB_SESSION_RESET_FLAG_KEY = 'spiria.tab-session-reset.v1'
 export default function App() {
   const setProgress = useAppStore(s => s.setProgress)
   const screen = useAppStore(s => s.screen)
+  const sceneProject = useSyncExternalStore(subscribeToEditorProject, getEditorProject, getEditorProject)
   const setScreen = useAppStore(s => s.setScreen)
   const resetGameData = useAppStore(s => s.resetGameData)
   const pendingLevelUp = useAppStore(s => s.pendingLevelUp)
@@ -52,7 +56,46 @@ export default function App() {
   const tutorialCompleted = useAppStore(s => s.tutorialCompleted)
   const completeTutorial = useAppStore(s => s.completeTutorial)
   const [showTutorial, setShowTutorial] = useState(!tutorialCompleted)
+  const [showSceneEditor, setShowSceneEditor] = useState(false)
+  const [gameSceneScale, setGameSceneScale] = useState(1)
+  const [deviceViewportWidth, setDeviceViewportWidth] = useState(() => window.innerWidth)
+  const [deviceViewportHeight, setDeviceViewportHeight] = useState(() => window.innerHeight)
+  const [viewportPresetId, setViewportPresetId] = useState<SceneViewportPresetId>('current')
+  const viewportRef = useRef<HTMLDivElement | null>(null)
   const warmedUpScreenChunksRef = useRef(false)
+  const activeScenePage = sceneProject.pages.find(page => page.gameScreen === screen)
+  const defaultScreenBackground = DEFAULT_SCENE_PROJECT.pages.find(page => page.gameScreen === screen)?.background
+  const activeBackgroundOverride = activeScenePage?.background === defaultScreenBackground ? undefined : activeScenePage?.background
+  const viewportPreset = SCENE_VIEWPORT_PRESETS.find(preset => preset.id === viewportPresetId) ?? SCENE_VIEWPORT_PRESETS[0]
+  const sceneViewportWidth = viewportPreset.width ?? deviceViewportWidth
+  const sceneViewportHeight = viewportPreset.height ?? deviceViewportHeight
+  const frameAspectWidth = viewportPreset.width ?? SCENE_DESIGN_WIDTH
+  const frameAspectHeight = viewportPreset.height ?? SCENE_DESIGN_HEIGHT
+  const availableViewportWidth = Math.max(1, deviceViewportWidth - 16)
+  const availableViewportHeight = Math.max(1, deviceViewportHeight - 16)
+  const frameScale = Math.min(availableViewportWidth / frameAspectWidth, availableViewportHeight / frameAspectHeight)
+  const viewportFrameWidth = frameAspectWidth * frameScale
+  const viewportFrameHeight = frameAspectHeight * frameScale
+  const sceneDesignWidth = SCENE_DESIGN_HEIGHT * viewportFrameWidth / viewportFrameHeight
+
+  useEffect(() => {
+    void hydrateEditorProject()
+  }, [])
+
+  useEffect(() => {
+    const viewport = viewportRef.current
+    if (!viewport) return
+    const resize = () => {
+      const bounds = viewport.getBoundingClientRect()
+      setDeviceViewportWidth(window.innerWidth)
+      setDeviceViewportHeight(window.innerHeight)
+      setGameSceneScale(bounds.height / SCENE_DESIGN_HEIGHT)
+    }
+    const observer = new ResizeObserver(resize)
+    observer.observe(viewport)
+    resize()
+    return () => observer.disconnect()
+  }, [])
 
   useEffect(() => {
     let shouldReset = true
@@ -151,9 +194,9 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="never">
-      <div className="min-h-screen bg-black flex items-center justify-center">
+      <div className="min-h-[100dvh] w-full bg-black flex items-center justify-center pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
         {/* Mobile viewport (9:20) */}
-        <div className="aspect-[9/20] w-[min(45dvh,calc(100vw-2rem))] max-h-[92dvh] rounded-3xl overflow-hidden shadow-soft border border-white/5 relative">
+        <div ref={viewportRef} data-viewport-simulation={viewportPresetId} className="max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-16px)] overflow-hidden relative touch-manipulation" style={{ width: viewportFrameWidth, height: viewportFrameHeight, backgroundColor: viewportPresetId === 'current' ? undefined : 'rgba(29, 24, 42, 0.96)', outline: viewportPresetId === 'current' ? undefined : '1px solid rgba(220, 202, 255, 0.5)', outlineOffset: '-1px' }}>
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={screen}
@@ -163,41 +206,19 @@ export default function App() {
               exit={{ opacity: 0 }}
               transition={{ duration: 0.35, ease: 'easeInOut' }}
             >
-              <Suspense fallback={<LoadingScreen />}>
-                {screen === 'loading' ? (
-                  <LoadingScreen />
-                ) : screen === 'expedition' ? (
-                  <ExpeditionScreen />
-                ) : screen === 'book' ? (
-                  <BookScreen />
-                ) : screen === 'craft' ? (
-                  <CraftScreen />
-                ) : screen === 'craftResult' ? (
-                  <CraftResultScreen />
-                ) : screen === 'bag' ? (
-                  <InventoryScreen />
-                ) : screen === 'profile' ? (
-                  <ProfileScreen />
-                ) : screen === 'license' ? (
-                  <LicenseScreen />
-                ) : screen === 'map1' ? (
-                  <Map1Screen />
-                ) : screen === 'map2' ? (
-                  <Map2Screen />
-                ) : screen === 'map3' ? (
-                  <Map3Screen />
-                ) : screen === 'map4' ? (
-                  <Map4Screen />
-                ) : screen === 'map5' ? (
-                  <Map5Screen />
-                ) : screen === 'spiritDetail' ? (
-                  <SpiritDetailScreen />
-                ) : screen === 'exchange' ? (
-                  <ExchangeScreen />
-                ) : (
-                  <MainScreen />
-                )}
-              </Suspense>
+              <div
+                className="absolute left-1/2 top-1/2 h-[873px] origin-center overflow-hidden"
+                style={{ width: sceneDesignWidth, transform: `translate(-50%, -50%) scale(${gameSceneScale})` }}
+              >
+                <SceneDesignWidthContext.Provider value={sceneDesignWidth}>
+                  <SceneViewportWidthContext.Provider value={sceneViewportWidth}>
+                    <SceneViewportHeightContext.Provider value={sceneViewportHeight}>
+                      <AppScreenContent screen={screen} backgroundOverride={activeBackgroundOverride} />
+                      <AppScreenLayers screen={screen} />
+                    </SceneViewportHeightContext.Provider>
+                  </SceneViewportWidthContext.Provider>
+                </SceneDesignWidthContext.Provider>
+              </div>
             </motion.div>
           </AnimatePresence>
 
@@ -213,7 +234,12 @@ export default function App() {
         </div>
 
         {/* DEV floating remote (temporarily visible in production per request) */}
-        <DevRemote screen={screen} onSelect={setScreen} />
+        <DevRemote screen={screen} onSelect={setScreen} onOpenEditor={() => setShowSceneEditor(true)} viewportPresetId={viewportPresetId} onViewportPresetChange={setViewportPresetId} />
+
+        {import.meta.env.DEV && showSceneEditor && <SceneEditor initialViewportPresetId={viewportPresetId} onClose={() => setShowSceneEditor(false)} renderNativeScreen={(nativeScreen, background) => {
+          const defaultBackground = DEFAULT_SCENE_PROJECT.pages.find(page => page.gameScreen === nativeScreen)?.background
+          return <AppScreenContent screen={nativeScreen} backgroundOverride={background === defaultBackground ? undefined : background} />
+        }} />}
 
         {/* Background music player (DEV toggle visible; plays on user gesture) */}
         <BgmPlayer />
@@ -225,10 +251,107 @@ export default function App() {
           <LevelUpPopup levelUp={pendingLevelUp} onClose={claimPendingLevelUpRewards} />
         )}
 
-        {/* Resolution guard overlay (height <= 874px) */}
-        <ResolutionOverlay />
       </div>
     </MotionConfig>
+  )
+}
+
+function AppScreenContent({ screen, backgroundOverride }: { screen: GameScreen; backgroundOverride?: string }) {
+  return (
+    <Suspense fallback={<LoadingScreen />}>
+      <div className="scene-native-screen-root" data-scene-screen-root={screen}>
+        {backgroundOverride !== undefined && <div className="scene-native-screen-background" style={{ backgroundImage: backgroundOverride ? `url("${resolveSceneAsset(backgroundOverride).replace(/"/g, '%22')}")` : 'none' }} />}
+        <div className={`scene-native-screen-content${backgroundOverride !== undefined && screen !== 'main' ? ' scene-background-overridden' : ''}`} data-screen-rendered>{renderGameScreen(screen)}</div>
+      </div>
+    </Suspense>
+  )
+}
+
+function renderGameScreen(screen: GameScreen) {
+  return screen === 'loading' ? <LoadingScreen />
+        : screen === 'expedition' ? <ExpeditionScreen />
+          : screen === 'book' ? <BookScreen />
+            : screen === 'craft' ? <CraftScreen />
+              : screen === 'craftResult' ? <CraftResultScreen />
+                : screen === 'bag' ? <InventoryScreen />
+                  : screen === 'profile' ? <ProfileScreen />
+                    : screen === 'license' ? <LicenseScreen />
+                      : screen === 'map1' ? <Map1Screen />
+                        : screen === 'map2' ? <Map2Screen />
+                          : screen === 'map3' ? <Map3Screen />
+                            : screen === 'map4' ? <Map4Screen />
+                              : screen === 'map5' ? <Map5Screen />
+                                : screen === 'spiritDetail' ? <SpiritDetailScreen />
+                                  : screen === 'exchange' ? <ExchangeScreen />
+                                    : <MainScreen />
+}
+
+function AppScreenLayers({ screen }: { screen: GameScreen }) {
+  const project = useSyncExternalStore(subscribeToEditorProject, getEditorProject, getEditorProject)
+  const setScreen = useAppStore(state => state.setScreen)
+  const viewportWidth = useSceneViewportWidth()
+  const sceneWidth = useSceneDesignWidth()
+  const page = project.pages.find(item => item.gameScreen === screen)
+  const hasStaleImportedLayers = Boolean(page?.layers.some(layer => layer.sourceSelector) && page?.elementImportRevision !== SCENE_ELEMENT_IMPORT_REVISION)
+  const layers = hasStaleImportedLayers ? [] : screen === 'main' ? page?.layers.filter(layer => Boolean(layer.sourceSelector)) : page?.layers
+  const sourceSelectors = [...new Set([
+    ...(hasStaleImportedLayers ? [] : page?.hiddenSourceSelectors ?? []),
+    ...(!hasStaleImportedLayers ? layers?.map(layer => layer.sourceSelector).filter((value): value is string => Boolean(value)) ?? [] : []),
+  ])]
+  const sourceSelectorKey = sourceSelectors.join('\n')
+  const groupBackgrounds = new Map<string, NonNullable<SceneLayer['groupBackground']>>()
+  for (const layer of layers ?? []) {
+    if (layer.groupId && layer.groupBackground) groupBackgrounds.set(layer.groupId, layer.groupBackground)
+  }
+
+  useEffect(() => {
+    const root = document.querySelector<HTMLElement>(`[data-scene-screen-root="${screen}"] [data-screen-rendered]`)
+    if (!root) return
+    const originals = sourceSelectors.flatMap(selector => {
+      try {
+        const element = root.querySelector<HTMLElement>(selector)
+        if (!element) return []
+        const originalVisibility = element.style.visibility
+        element.style.visibility = 'hidden'
+        return [{ element, originalVisibility }]
+      } catch {
+        return []
+      }
+    })
+    return () => originals.forEach(({ element, originalVisibility }) => { element.style.visibility = originalVisibility })
+  }, [screen, sourceSelectorKey])
+
+  if (!page || !layers?.length) return null
+
+  const sceneRoot = () => document.querySelector<HTMLElement>(`[data-scene-screen-root="${screen}"]`)
+  const textSourceRoot = sceneRoot()?.querySelector<HTMLElement>('[data-screen-rendered]') ?? null
+
+  return (
+    <div className="pointer-events-none absolute inset-0 z-[70] overflow-hidden">
+      {Array.from(groupBackgrounds, ([groupId, background]) => <div key={groupId} aria-hidden className="pointer-events-none absolute" style={{ left: `${getSceneLayerLeft(background, sceneWidth)}px`, top: `${background.y}px`, width: `${background.width}px`, height: `${background.height}px`, zIndex: background.z, ...background.style }} />)}
+      {layers.filter(layer => layer.kind === 'text' || Boolean(getLayerImage(layer))).map(layer => {
+        const imageSource = layer.kind === 'image' ? findSceneImageSource(textSourceRoot ?? document, layer) : null
+        const textStyle = layer.kind === 'text' ? getSceneTextStyle(findSceneTextSource(textSourceRoot ?? document, layer), viewportWidth, layer.textStyle) : undefined
+        return <motion.button
+          key={layer.id}
+          type="button"
+          aria-label={layer.name}
+          style={getLayerStyle(layer, sceneWidth)}
+          className="pointer-events-auto absolute overflow-hidden p-0"
+          whileTap={layer.effect === 'none' ? undefined : { scale: layer.effect === 'press' ? 0.94 : 1 }}
+          onClick={() => {
+            if (layer.tapSound) void new Audio(resolveSceneAsset(layer.tapSound)).play().catch(() => undefined)
+            const destination = project.pages.find(item => item.id === layer.destinationPageId)
+            if (destination?.gameScreen) setScreen(destination.gameScreen)
+            else if (layer.sourceSelector) sceneRoot()?.querySelector<HTMLElement>(layer.sourceSelector)?.click()
+          }}
+        >
+          {layer.kind === 'text'
+            ? <span className="flex h-full w-full items-center" style={{ ...textStyle, lineHeight: `${textStyle?.lineHeight ?? 1.2}px`, justifyContent: textStyle?.textAlign === 'left' ? 'flex-start' : textStyle?.textAlign === 'right' ? 'flex-end' : 'center' }}>{layer.text}</span>
+            : <img src={resolveSceneAsset(getLayerImage(layer))} alt="" draggable={false} className="h-full w-full" style={getSceneImageStyle(imageSource, layer)} />}
+        </motion.button>
+      })}
+    </div>
   )
 }
 
@@ -414,24 +537,3 @@ function CountUpNumber({
   return <>{displayValue}</>
 }
 
-function ResolutionOverlay() {
-  const [tooSmall, setTooSmall] = useState(false)
-  useEffect(() => {
-    const check = () => setTooSmall(window.innerHeight < 800)
-    check()
-    window.addEventListener('resize', check)
-    window.addEventListener('orientationchange', check)
-    return () => {
-      window.removeEventListener('resize', check)
-      window.removeEventListener('orientationchange', check)
-    }
-  }, [])
-  if (!tooSmall) return null
-  return (
-    <div className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-[1px] flex items-center justify-center select-none">
-      <div className="text-center px-6">
-        <p className="text-white text-[16px] sm:text-[18px] font-semibold tracking-wide">해상도가 제한됩니다.</p>
-      </div>
-    </div>
-  )
-}

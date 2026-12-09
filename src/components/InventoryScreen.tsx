@@ -201,6 +201,7 @@ export default function InventoryScreen() {
       <img
         src={a('assets/background/book.png')}
         alt="Inventory background"
+        data-screen-editor-background
         className="absolute inset-0 w-full h-full object-cover"
         onError={(e) => {
           (e.currentTarget as HTMLImageElement).src = a('assets/background/main_back_em.png')

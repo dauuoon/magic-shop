@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import useAppStore from '../lib/store'
+import { DEFAULT_SCENE_PROJECT, getEditorProject, resolveSceneAsset, subscribeToEditorProject } from '../lib/screenEditor'
 
 const BGM_SRC_1 = `${import.meta.env.BASE_URL}assets/sound/bgm1.mp3`
 const BGM_SRC_2 = `${import.meta.env.BASE_URL}assets/sound/magic_bgm.mp3`
@@ -26,6 +27,13 @@ export default function BgmPlayer() {
   const [temporarilyPaused, setTemporarilyPaused] = useState(false)
   const screen = useAppStore(s => s.screen)
   const activeHiddenStage = useAppStore(s => s.activeHiddenStage)
+  const editorProject = useSyncExternalStore(subscribeToEditorProject, getEditorProject, getEditorProject)
+  const editorMainPage = screen === 'main' ? editorProject.pages.find(page => page.id === 'main') : undefined
+  const hasEditorMainPage = Boolean(editorMainPage)
+  const mainPageBgm = editorMainPage?.bgm
+  const editorScreenPage = screen === 'main' ? undefined : editorProject.pages.find(page => page.gameScreen === screen)
+  const defaultScreenPage = DEFAULT_SCENE_PROJECT.pages.find(page => page.gameScreen === screen)
+  const hasCustomScreenBgm = Boolean(editorScreenPage && editorScreenPage.bgm !== defaultScreenPage?.bgm)
 
   const isMapScreen = screen === 'map1' || screen === 'map2' || screen === 'map3' || screen === 'map4' || screen === 'map5'
   const shouldUseHiddenBgm = isMapScreen && activeHiddenStage !== null
@@ -186,6 +194,15 @@ export default function BgmPlayer() {
       return
     }
 
+    if (screen !== 'main' && editorScreenPage && hasCustomScreenBgm) {
+      a1?.pause(); a2?.pause(); ae?.pause(); aeh?.pause(); am1?.pause(); am2?.pause(); am3?.pause(); am4?.pause(); am5?.pause()
+      if (editorScreenPage.bgm && a1) {
+        a1.src = resolveSceneAsset(editorScreenPage.bgm)
+        void a1.play().catch(() => undefined)
+      }
+      return
+    }
+
     if (screen === 'expedition' || screen === 'map1' || screen === 'map2' || screen === 'map3' || screen === 'map4' || screen === 'map5') {
       a1?.pause(); a2?.pause()
       pauseExpeditionBgms()
@@ -197,12 +214,25 @@ export default function BgmPlayer() {
     } else {
       pauseExpeditionBgms()
       pauseAllMapAmbients()
-      void Promise.allSettled([
-        a1?.play() ?? Promise.resolve(),
-        a2?.play() ?? Promise.resolve(),
-      ])
+      if (hasEditorMainPage) {
+        a1?.pause()
+        a2?.pause()
+        if (a1 && mainPageBgm) {
+          a1.src = resolveSceneAsset(mainPageBgm)
+          void a1.play().catch(() => undefined)
+        }
+      } else {
+        if (a1) {
+          a1.pause()
+          a1.src = BGM_SRC_1
+        }
+        void Promise.allSettled([
+          a1?.play() ?? Promise.resolve(),
+          a2?.play() ?? Promise.resolve(),
+        ])
+      }
     }
-  }, [enabled, screen, temporarilyPaused, shouldUseHiddenBgm])
+  }, [enabled, screen, temporarilyPaused, shouldUseHiddenBgm, hasEditorMainPage, mainPageBgm, editorScreenPage, hasCustomScreenBgm])
 
   useEffect(() => {
     const onPauseTemp = () => setTemporarilyPaused(true)
