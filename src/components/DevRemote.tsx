@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import useAppStore from '../lib/store'
 import { EXP_TO_NEXT } from '../data/levels'
 import { CRAFTING_MATERIALS, ETC_ITEMS } from '../data/items'
@@ -16,6 +17,7 @@ type Props = {
 }
 
 export default function DevRemote({ screen, onSelect, onOpenEditor, viewportPresetId, onViewportPresetChange }: Props) {
+  const [isOpen, setIsOpen] = useState(false)
   const level = useAppStore(s => s.level)
   const setLevel = useAppStore(s => s.setLevel)
   const expInLevel = useAppStore(s => s.expInLevel)
@@ -66,11 +68,11 @@ export default function DevRemote({ screen, onSelect, onOpenEditor, viewportPres
 
   return (
     <>
-    <div className="fixed top-1/2 right-0 -translate-y-1/2 z-[60] select-none group">
-      {/* Panel slides in on hover; a thin handle stays visible */}
-      <div className="translate-x-[calc(100%-16px)] group-hover:translate-x-0 transition-all duration-300 rounded-l-xl bg-black/50 border border-white/10 backdrop-blur-md shadow-[0_6px_30px_rgba(0,0,0,0.35)] p-2 pr-3 flex flex-col gap-2 relative">
-        {/* Handle */}
-        <div className="absolute -left-[16px] top-1/2 -translate-y-1/2 w-[16px] h-12 bg-white/10 border border-white/15 border-r-0 rounded-l-md" />
+    <div className="fixed top-1/2 right-0 -translate-y-1/2 z-[60] select-none">
+      <div className={`${isOpen ? 'translate-x-0' : 'translate-x-[calc(100%-16px)]'} transition-transform duration-200 rounded-l-xl bg-black/50 border border-white/10 backdrop-blur-md shadow-[0_6px_30px_rgba(0,0,0,0.35)] p-2 pr-3 flex flex-col gap-2 relative`}>
+        <button type="button" aria-label={isOpen ? '리모콘 닫기' : '리모콘 열기'} aria-expanded={isOpen} onClick={() => setIsOpen(open => !open)} className="absolute -left-[16px] top-1/2 -translate-y-1/2 grid h-12 w-4 place-items-center rounded-l border border-r-0 border-white/15 bg-white/10 text-[10px] text-white/70">
+          {isOpen ? '›' : '‹'}
+        </button>
         <div className="text-[10px] text-white/60 tracking-widest text-center">DEV</div>
         <label className="flex flex-col gap-1 text-[9px] text-white/55">
           <span>화면 해상도</span>
