@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import TopBar from './TopBar'
 import ParticlesCanvas from './ParticlesCanvas'
 import { ITEMS } from '../data/items'
@@ -35,6 +35,7 @@ export default function InventoryScreen() {
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null)
   const [entrySeenOwnedItemIds] = useState<string[]>(() => seenOwnedItemIds)
   const detailSheetRef = useRef<HTMLDivElement | null>(null)
+  const scrollRef = useRef<HTMLDivElement | null>(null)
   const getCategory = (id: string): '재료' | '기타' => ITEMS.find((it) => it.id === id)?.category ?? '재료'
   const getRarity = (id: string): SpiritRarity => getRarityByItemId(id, getCategory(id))
   const getDescription = (id: string): string => {
@@ -58,6 +59,10 @@ export default function InventoryScreen() {
   useEffect(() => {
     acknowledgeBagNotifications()
   }, [acknowledgeBagNotifications])
+
+  useLayoutEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0
+  }, [tab])
 
   useEffect(() => {
     if (!selectedItemId) return
@@ -262,8 +267,8 @@ export default function InventoryScreen() {
       </div>
 
       {/* content */}
-      <div className="absolute inset-0 z-[6] pt-[260px] pb-6 px-5 overflow-y-auto book-scroll">
-        <motion.div layout className="grid grid-cols-4 gap-x-3 gap-y-2">
+      <div ref={scrollRef} className="absolute inset-0 z-[6] pt-[240px] pb-6 px-5 overflow-y-auto book-scroll">
+        <motion.div layout className="grid grid-cols-4 justify-items-center gap-x-3 gap-y-2">
           <AnimatePresence initial={false} mode="popLayout">
             {visibleItems.map((it) => {
               const count = inventory[it.id] ?? 0
@@ -279,11 +284,11 @@ export default function InventoryScreen() {
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: -8, scale: 0.97 }}
                   transition={{ duration: 0.22, ease: 'easeOut' }}
-                  className="select-none bg-transparent border-0 p-0 text-left min-h-[114px]"
+                  className="select-none bg-transparent border-0 p-0 text-left min-h-[126px]"
                 >
                   <div
-                    className="relative w-full h-[86px] overflow-visible bg-center bg-cover bg-no-repeat flex items-center justify-center"
-                    style={{ backgroundImage: `url(${a(INVENTORY_RARITY_UI[rarity].bgImage)})` }}
+                    className="relative mx-auto w-full max-w-[86px] overflow-visible bg-center bg-cover bg-no-repeat flex items-center justify-center"
+                    style={{ aspectRatio: '1 / 1', backgroundImage: `url(${a(INVENTORY_RARITY_UI[rarity].bgImage)})` }}
                   >
                     {newlyOwnedItemIds.has(it.id) && (
                       <span

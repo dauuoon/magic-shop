@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import useAppStore from '../lib/store'
 import { DEFAULT_SPIRIT_DETAIL_META, SPIRIT_DETAIL_META } from '../data/spiritDetails'
 import { getSpiritAnimationFrames, getSpiritArtworkPath, sortSpiritsByDiscoveryOrder, SPIRITS } from '../data/spirits'
@@ -18,6 +18,11 @@ export default function BookScreen() {
   const tabs = ['전체', '발견', '미발견'] as const
   const [tab, setTab] = useState<(typeof tabs)[number]>('전체')
   const [entrySeenDiscoveredSpiritIds] = useState<string[]>(() => seenDiscoveredSpiritIds)
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+
+  useLayoutEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0
+  }, [tab])
 
   useEffect(() => {
     acknowledgeBookNotifications()
@@ -156,7 +161,7 @@ export default function BookScreen() {
       <TopBar onBack={() => setScreen('main')} />
 
       {/* content (grid scroll area) */}
-      <div className="absolute inset-0 z-[6] p-5 pt-[240px] overflow-y-auto book-scroll">
+      <div ref={scrollRef} className="absolute inset-0 z-[6] p-5 pt-[320px] overflow-y-auto book-scroll">
         {/* top overlay image moved outside scroll; keep spacer if needed */}
 
         {/* 3-col grid placeholder: positioned well under the top overlay */}
