@@ -12,6 +12,26 @@ import { REGIONS } from '../data/regions'
 
 const AWAKEN_FRAGMENT_REQUIRED = 50
 const HIDDEN_TRACE_REQUIRED = 10
+const INVENTORY_ICON_SCALE_BY_FILE: Record<string, number> = {
+  'it_flower.png': 0.95,
+  'it_leaf.png': 1.16,
+  'it_soil.png': 0.86,
+  'it_water.png': 1.31,
+  'it_fire.png': 0.91,
+  'it_wind.png': 1.14,
+  'it_star.png': 1.18,
+  'it_moon.png': 1.02,
+  'it_light.png': 1.09,
+  'it_magic.png': 0.94,
+  'it_ether.png': 1.08,
+  'it_gem.png': 1.03,
+  'it_soul.png': 0.74,
+  'it_forestmap.png': 0.67,
+  'it_windmap.png': 0.63,
+  'it_lakemap.png': 0.65,
+  'it_ruinsmap.png': 0.66,
+  'it_finalmap.png': 0.62,
+}
 
 const ITEM_DESCRIPTION_BY_ID: Record<string, string> = {
   forest_trace: '숲 지역을 탐험하며 남긴 흔적입니다.',
@@ -267,12 +287,14 @@ export default function InventoryScreen() {
       </div>
 
       {/* content */}
-      <div ref={scrollRef} className="absolute inset-0 z-[6] pt-[240px] pb-6 px-5 overflow-y-auto book-scroll">
-        <motion.div layout className="grid grid-cols-4 justify-items-center gap-x-3 gap-y-2">
+      <div ref={scrollRef} className="absolute inset-0 z-[6] pt-[220px] pb-6 px-5 overflow-y-auto book-scroll">
+        <motion.div layout className="grid grid-cols-4 gap-x-3 gap-y-2">
           <AnimatePresence initial={false} mode="popLayout">
             {visibleItems.map((it) => {
               const count = inventory[it.id] ?? 0
               const iconSrc = a(it.icon ?? `assets/item/it/it_${it.id}.png`)
+              const iconFileName = iconSrc.split('/').pop() ?? ''
+              const iconScale = INVENTORY_ICON_SCALE_BY_FILE[iconFileName] ?? 1
               const rarity = getRarity(it.id)
               return (
                 <motion.button
@@ -284,7 +306,7 @@ export default function InventoryScreen() {
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: -8, scale: 0.97 }}
                   transition={{ duration: 0.22, ease: 'easeOut' }}
-                  className="select-none bg-transparent border-0 p-0 text-left min-h-[126px]"
+                  className="select-none w-full bg-transparent border-0 p-0 text-left min-h-[126px]"
                 >
                   <div
                     className="relative mx-auto w-full max-w-[86px] overflow-visible bg-center bg-cover bg-no-repeat flex items-center justify-center"
@@ -302,6 +324,7 @@ export default function InventoryScreen() {
                       src={iconSrc}
                       alt={it.name}
                       className="w-[62px] h-[62px] object-contain pointer-events-none select-none"
+                      style={{ transform: `scale(${iconScale})` }}
                       draggable={false}
                       onError={(e) => {
                         const el = e.currentTarget as HTMLImageElement
