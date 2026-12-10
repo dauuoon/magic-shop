@@ -59,7 +59,7 @@ export default function App() {
   const [showSceneEditor, setShowSceneEditor] = useState(false)
   const [gameSceneScale, setGameSceneScale] = useState(1)
   const [deviceViewportWidth, setDeviceViewportWidth] = useState(() => window.innerWidth)
-  const [deviceViewportHeight, setDeviceViewportHeight] = useState(() => window.innerHeight)
+  const [deviceViewportHeight, setDeviceViewportHeight] = useState(() => window.visualViewport?.height ?? window.innerHeight)
   const [viewportPresetId, setViewportPresetId] = useState<SceneViewportPresetId>('current')
   const viewportRef = useRef<HTMLDivElement | null>(null)
   const warmedUpScreenChunksRef = useRef(false)
@@ -74,8 +74,8 @@ export default function App() {
   const availableViewportWidth = Math.max(1, deviceViewportWidth - 16)
   const availableViewportHeight = Math.max(1, deviceViewportHeight - 16)
   const frameScale = Math.min(availableViewportWidth / frameAspectWidth, availableViewportHeight / frameAspectHeight)
-  const viewportFrameWidth = frameAspectWidth * frameScale
-  const viewportFrameHeight = frameAspectHeight * frameScale
+  const viewportFrameWidth = viewportPresetId === 'current' ? deviceViewportWidth : frameAspectWidth * frameScale
+  const viewportFrameHeight = viewportPresetId === 'current' ? availableViewportHeight : frameAspectHeight * frameScale
   const sceneDesignWidth = SCENE_DESIGN_HEIGHT * viewportFrameWidth / viewportFrameHeight
 
   useEffect(() => {
@@ -88,13 +88,19 @@ export default function App() {
     const resize = () => {
       const bounds = viewport.getBoundingClientRect()
       setDeviceViewportWidth(window.innerWidth)
-      setDeviceViewportHeight(window.innerHeight)
+      setDeviceViewportHeight(window.visualViewport?.height ?? window.innerHeight)
       setGameSceneScale(bounds.height / SCENE_DESIGN_HEIGHT)
     }
     const observer = new ResizeObserver(resize)
     observer.observe(viewport)
+    window.addEventListener('resize', resize)
+    window.visualViewport?.addEventListener('resize', resize)
     resize()
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', resize)
+      window.visualViewport?.removeEventListener('resize', resize)
+    }
   }, [])
 
   useEffect(() => {
@@ -332,12 +338,17 @@ function AppScreenLayers({ screen }: { screen: GameScreen }) {
       {layers.filter(layer => layer.kind === 'text' || Boolean(getLayerImage(layer))).map(layer => {
         const imageSource = layer.kind === 'image' ? findSceneImageSource(textSourceRoot ?? document, layer) : null
         const textStyle = layer.kind === 'text' ? getSceneTextStyle(findSceneTextSource(textSourceRoot ?? document, layer), viewportWidth, layer.textStyle) : undefined
+        const destination = project.pages.find(item => item.id === layer.destinationPageId)
+        const isInteractive = Boolean(destination?.gameScreen || layer.sourceSelector)
         return <motion.button
           key={layer.id}
           type="button"
           aria-label={layer.name}
+          aria-hidden={!isInteractive}
+          tabIndex={isInteractive ? undefined : -1}
+          disabled={!isInteractive}
           style={getLayerStyle(layer, sceneWidth)}
-          className="pointer-events-auto absolute overflow-hidden p-0"
+          className={`absolute overflow-hidden p-0 ${isInteractive ? 'pointer-events-auto' : 'pointer-events-none'}`}
           whileTap={layer.effect === 'none' ? undefined : { scale: layer.effect === 'press' ? 0.94 : 1 }}
           onClick={() => {
             if (layer.tapSound) void new Audio(resolveSceneAsset(layer.tapSound)).play().catch(() => undefined)
