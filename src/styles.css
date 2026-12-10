@@ -91,6 +91,8 @@ html, body, #root {
 /* Fonts and smoothing */
 html, body, #root {
   height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 .scene-native-screen-background {
@@ -107,6 +109,13 @@ html, body, #root {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  overscroll-behavior: none;
+}
+
+.scene-native-screen-root [class~="overflow-y-auto"],
+.scene-native-screen-root [class~="overflow-auto"],
+.scene-native-screen-root [class~="overflow-scroll"] {
+  overscroll-behavior-y: contain;
 }
 
 .scene-native-screen-content {

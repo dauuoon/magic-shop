@@ -68,11 +68,7 @@ export default function DevRemote({ screen, onSelect, onOpenEditor, viewportPres
 
   return (
     <>
-    <div className="fixed top-1/2 right-0 -translate-y-1/2 z-[60] select-none">
-      <div className={`${isOpen ? 'translate-x-0' : 'translate-x-[calc(100%-16px)]'} transition-transform duration-200 rounded-l-xl bg-black/50 border border-white/10 backdrop-blur-md shadow-[0_6px_30px_rgba(0,0,0,0.35)] p-2 pr-3 flex flex-col gap-2 relative`}>
-        <button type="button" aria-label={isOpen ? '리모콘 닫기' : '리모콘 열기'} aria-expanded={isOpen} onClick={() => setIsOpen(open => !open)} className="absolute left-0 top-1/2 -translate-y-1/2 grid h-12 w-4 place-items-center rounded-l border border-r-0 border-white/15 bg-white/10 text-[10px] text-white/70">
-          {isOpen ? '›' : '‹'}
-        </button>
+    {isOpen && <div className="fixed bottom-16 left-3 z-[60] max-h-[calc(100dvh-5rem)] w-[min(176px,calc(100vw-24px))] overflow-y-auto overscroll-contain select-none rounded-xl border border-white/10 bg-black/70 p-2 pr-3 shadow-[0_6px_30px_rgba(0,0,0,0.35)] backdrop-blur-md">
         <div className="text-[10px] text-white/60 tracking-widest text-center">DEV</div>
         <label className="flex flex-col gap-1 text-[9px] text-white/55">
           <span>화면 해상도</span>
@@ -269,8 +265,10 @@ export default function DevRemote({ screen, onSelect, onOpenEditor, viewportPres
         >
           Profile
         </button>
-      </div>
-    </div>
+    </div>}
+    <button type="button" aria-label={isOpen ? '리모콘 닫기' : '리모콘 열기'} aria-expanded={isOpen} onClick={() => setIsOpen(open => !open)} className="fixed bottom-4 left-3 z-[61] grid h-11 min-w-11 place-items-center rounded-full border border-white/20 bg-black/75 px-3 text-[10px] font-bold tracking-widest text-white shadow-lg backdrop-blur-md">
+      {isOpen ? '닫기' : 'DEV'}
+    </button>
     {import.meta.env.DEV && <button type="button" onClick={onOpenEditor} className="fixed right-3 bottom-14 z-[75] rounded border border-[#d19a61]/70 bg-[#151e1c]/95 px-3 py-2 text-xs font-semibold text-[#f3c991] shadow-lg backdrop-blur" aria-label="개발자 화면 편집기 열기">화면 편집</button>}
     </>
   )

@@ -200,7 +200,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="never">
-      <div className="min-h-[100dvh] w-full bg-black flex items-center justify-center pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
+      <div className="fixed inset-0 h-[100dvh] w-full overflow-hidden overscroll-none bg-black flex items-center justify-center pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
         {/* Mobile viewport (9:20) */}
         <div ref={viewportRef} data-viewport-simulation={viewportPresetId} className="max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-16px)] overflow-hidden relative touch-manipulation" style={{ width: viewportFrameWidth, height: viewportFrameHeight, backgroundColor: viewportPresetId === 'current' ? undefined : 'rgba(29, 24, 42, 0.96)', outline: viewportPresetId === 'current' ? undefined : '1px solid rgba(220, 202, 255, 0.5)', outlineOffset: '-1px' }}>
           <AnimatePresence mode="wait" initial={false}>
