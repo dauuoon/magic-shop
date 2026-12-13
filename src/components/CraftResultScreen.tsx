@@ -2,10 +2,9 @@ import { AnimatePresence, animate, motion } from 'framer-motion'
 import { useEffect, useMemo, useState } from 'react'
 import TopBar from './TopBar'
 import useAppStore from '../lib/store'
-import { CRAFT_FAILURE_EXP, CRAFT_FAILURE_FRAGMENT_AMOUNT, CRAFT_FAILURE_GOLD_MAX, CRAFT_FAILURE_GOLD_MIN, CRAFT_SUCCESS_EXP_MAX, CRAFT_SUCCESS_EXP_MIN, CRAFT_SUCCESS_FIRST_DISCOVERY_GEM, CRAFT_SUCCESS_GOLD_MAX, CRAFT_SUCCESS_GOLD_MIN } from '../data/economy'
-import { ITEMS } from '../data/items'
+import { CRAFT_FAILURE_EXP, CRAFT_FAILURE_GOLD_MAX, CRAFT_FAILURE_GOLD_MIN, CRAFT_SUCCESS_EXP_MAX, CRAFT_SUCCESS_EXP_MIN, CRAFT_SUCCESS_FIRST_DISCOVERY_GEM, CRAFT_SUCCESS_GOLD_MAX, CRAFT_SUCCESS_GOLD_MIN } from '../data/economy'
 import { RECIPES } from '../data/recipes'
-import { getRarityByItemId, RESULT_RARITY_UI, SPIRIT_RARITY_TOKENS } from '../data/rarity'
+import { RESULT_RARITY_UI, SPIRIT_RARITY_TOKENS } from '../data/rarity'
 import { getSpiritAnimationFrames, getSpiritArtworkPath, SPIRITS } from '../data/spirits'
 import { DEFAULT_SPIRIT_DETAIL_META, SPIRIT_DETAIL_META } from '../data/spiritDetails'
 import type { SpiritRarity } from '../types/game'
@@ -278,15 +277,11 @@ export default function CraftResultScreen() {
     if (rewardClaimed) return
 
     if (isFailure) {
-      const fragmentSpirit = SPIRITS[Math.floor(Math.random() * SPIRITS.length)]
-      const fragmentItemId = `fragment_${fragmentSpirit.id}`
-      const fragmentItem = ITEMS.find((item) => item.id === fragmentItemId)
       const goldGain = randomIntInclusive(CRAFT_FAILURE_GOLD_MIN, CRAFT_FAILURE_GOLD_MAX)
       const totalGoldGain = goldGain + questRewardGold
 
       gainExp(CRAFT_FAILURE_EXP)
       addCoins(totalGoldGain)
-      if (fragmentItem) addItem(fragmentItem.id, CRAFT_FAILURE_FRAGMENT_AMOUNT)
 
       // 실패 보상 수령 시 별도 실패 효과음은 재생하지 않음 (요구사항)
       setRewardSummary({
@@ -294,16 +289,7 @@ export default function CraftResultScreen() {
         exp: CRAFT_FAILURE_EXP,
         gold: totalGoldGain,
         mana: 0,
-        itemRewards: fragmentItem
-          ? [{
-              id: fragmentItem.id,
-              name: fragmentItem.name,
-              count: CRAFT_FAILURE_FRAGMENT_AMOUNT,
-              iconSrc: a(fragmentItem.icon ?? 'assets/item/it/it_soul.png'),
-              category: fragmentItem.category,
-              rarity: getRarityByItemId(fragmentItem.id, fragmentItem.category),
-            }]
-          : [],
+        itemRewards: [],
       })
       setRewardClaimed(true)
       return
@@ -313,32 +299,11 @@ export default function CraftResultScreen() {
     const goldGain = randomIntInclusive(CRAFT_SUCCESS_GOLD_MIN, CRAFT_SUCCESS_GOLD_MAX)
     const totalGoldGain = goldGain + questRewardGold
     const manaGain = canClaimFirstDiscoveryMana ? CRAFT_SUCCESS_FIRST_DISCOVERY_GEM : 0
-    const duplicateDiscoveryBonusCount = 10
-    const bonusFragmentReward = (() => {
-      if (!craftedSpirit || canClaimFirstDiscoveryMana) return null
-      const undiscoveredSpirits = SPIRITS.filter((spiritItem) => !discoveredSpiritIds.includes(spiritItem.id))
-      if (undiscoveredSpirits.length <= 0) return null
-
-      const randomSpirit = undiscoveredSpirits[Math.floor(Math.random() * undiscoveredSpirits.length)]
-      const fragmentItemId = `fragment_${randomSpirit.id}`
-      const fragmentItem = ITEMS.find((item) => item.id === fragmentItemId)
-      if (!fragmentItem) return null
-
-      addItem(fragmentItem.id, duplicateDiscoveryBonusCount)
-      return {
-        id: fragmentItem.id,
-        name: fragmentItem.name,
-        count: duplicateDiscoveryBonusCount,
-        iconSrc: a(fragmentItem.icon ?? 'assets/item/it/it_soul.png'),
-        category: fragmentItem.category,
-        rarity: getRarityByItemId(fragmentItem.id, fragmentItem.category),
-      } satisfies RewardItem
-    })()
-
     gainExp(expGain)
     addCoins(totalGoldGain)
     if (manaGain > 0) addMana(manaGain)
     if (craftedSpirit) {
+      addItem(craftedSpirit.id, 1)
       recordSpiritSummon(craftedSpirit.id)
       markSpiritDiscovered(craftedSpirit.id)
     }
@@ -351,7 +316,7 @@ export default function CraftResultScreen() {
       exp: expGain,
       gold: totalGoldGain,
       mana: manaGain,
-      itemRewards: bonusFragmentReward ? [bonusFragmentReward] : [],
+      itemRewards: [],
     })
     setRewardClaimed(true)
   }
@@ -611,20 +576,6 @@ export default function CraftResultScreen() {
                     <span className="text-[12px] font-semibold text-[#eadcca]">의뢰서</span>
                     <img src={a('assets/particle/history.png')} alt="의뢰서 열기" className="h-4 w-4 object-contain opacity-90" draggable={false} />
                   </button>
-                </div>
-              </motion.div>
-            )}
-
-            {isFailure && (
-              <motion.div variants={resultSectionVariants} className="mt-2 rounded-[14px] bg-[rgba(240,220,194,0.05)] px-4 py-[6px] text-[13px] text-[#e6ebf3]">
-                <div className="translate-y-[1px] inline-flex items-center justify-center gap-1 text-[12px] leading-[1.5]">
-                  <img
-                    src={a('assets/item/it/it_soul.png')}
-                    alt="정령의 조각"
-                    className="h-4 w-4 object-contain"
-                    draggable={false}
-                  />
-                  <span>[확정] 정령의 조각 X5</span>
                 </div>
               </motion.div>
             )}

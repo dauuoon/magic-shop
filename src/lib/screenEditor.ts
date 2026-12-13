@@ -5,7 +5,7 @@ export type LayerAnchor = 'scene' | 'bottom'
 export type SceneHorizontalAnchor = 'left' | 'center' | 'right'
 export type LayerVisualState = 'default' | 'pressed' | 'active' | 'disabled'
 export type TapEffect = 'none' | 'press' | 'glow'
-export type GameScreen = 'loading' | 'main' | 'expedition' | 'book' | 'craft' | 'craftResult' | 'bag' | 'profile' | 'license' | 'map1' | 'map2' | 'map3' | 'map4' | 'map5' | 'spiritDetail' | 'exchange'
+export type GameScreen = 'loading' | 'main' | 'expedition' | 'book' | 'craft' | 'craftResult' | 'bag' | 'profile' | 'license' | 'map1' | 'map2' | 'map3' | 'map4' | 'map5' | 'spiritDetail' | 'exchange' | 'wagon' | 'schedule'
 export type SceneLayerKind = 'image' | 'text'
 
 export type SceneImageStyle = Pick<CSSProperties, 'objectFit' | 'objectPosition' | 'opacity' | 'filter' | 'borderRadius' | 'clipPath' | 'transform' | 'transformOrigin'> & { rotation?: number }
@@ -277,6 +277,8 @@ export const DEFAULT_SCENE_PROJECT: SceneProject = {
     { id: 'screen-map5', name: '어둠 늪 (Map5Screen.tsx)', background: 'assets/background/map5_back.png', backgroundFileName: 'map5_back.png', bgm: 'assets/sound/expedition_bgm.mp3', bgmFileName: 'expedition_bgm.mp3', gameScreen: 'map5', layers: [] },
     { id: 'screen-spirit-detail', name: '정령 상세 (SpiritDetailScreen.tsx)', background: 'assets/background/book.png', backgroundFileName: 'book.png', bgm: 'assets/sound/magic_bgm.mp3', bgmFileName: 'magic_bgm.mp3', gameScreen: 'spiritDetail', layers: [] },
     { id: 'screen-exchange', name: '교환소 (ExchangeScreen.tsx)', background: 'assets/background/book.png', backgroundFileName: 'book.png', bgm: 'assets/sound/magic_bgm.mp3', bgmFileName: 'magic_bgm.mp3', gameScreen: 'exchange', layers: [] },
+    { id: 'screen-wagon', name: '마차 (WagonScreen.tsx)', background: 'assets/background/main_back_em.png', backgroundFileName: 'main_back_em.png', bgm: 'assets/sound/magic_bgm.mp3', bgmFileName: 'magic_bgm.mp3', gameScreen: 'wagon', layers: [] },
+    { id: 'screen-schedule', name: '출장 일정 (ScheduleScreen.tsx)', background: '', bgm: 'assets/sound/magic_bgm.mp3', gameScreen: 'schedule', layers: [] },
   ],
 }
 
@@ -315,7 +317,7 @@ function migrateResponsiveText(project: SceneProject): SceneProject {
       const text = layer.text?.trim()
       let responsiveFont: SceneTextStyle['responsiveFont']
       if (text === '교환소 가기' || text === '탐험 가기') responsiveFont = { min: 12, max: 15, vwRatio: 0.03 }
-      else if (text === '정령 빚기') responsiveFont = { min: 13, max: 16, vwRatio: 0.032 }
+      else if (text === '아이템 제작') responsiveFont = { min: 13, max: 16, vwRatio: 0.032 }
       else if (['의뢰서', '도감', '가방', '탐험'].includes(text ?? '')) responsiveFont = { min: 14, max: 14, vwRatio: 0, compactBelow: 360, compactFontSize: 13 }
       else if (text === '1,250' || text === '5') responsiveFont = { min: 14, max: 14, vwRatio: 0, compactBelow: 360, compactFontSize: 12 }
       return responsiveFont ? { ...layer, textStyle: { ...layer.textStyle!, responsiveFont } } : layer

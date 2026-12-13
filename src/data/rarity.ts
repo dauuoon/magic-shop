@@ -41,7 +41,6 @@ export const SPIRIT_RARITY_TOKENS: Record<SpiritRarity, SpiritRarityToken> = {
 
 export function getRarityByItemId(itemId: string, category: '재료' | '기타'): SpiritRarity {
   if (category === '재료') return 'common'
-  if (itemId.startsWith('fragment_spirit_')) return 'legendary'
   if (itemId === 'final_trace') return 'legendary'
   if (itemId === 'lake_trace' || itemId === 'ruins_trace') return 'epic'
   if (itemId === 'forest_trace' || itemId === 'wind_trace') return 'rare'

@@ -31,8 +31,6 @@ export default function TutorialOverlay({ onComplete }: Props) {
       }
 
       const selectorMap: Record<string, string> = {
-        quest: '[data-tutorial-target="quest"]',
-        hint: '[data-tutorial-target="hint"]',
         explore: '.main-dungeon-cta',
         materials: '[data-tutorial-target="materials"]',
         'craft-slots': '[data-tutorial-target="craft-slots"]',

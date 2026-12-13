@@ -1,6 +1,6 @@
 import type { RecipeDef } from '../types/game'
 
-// Generated from balance/Spiria_Game_spirit.xlsx (조합 순서 column).
+// Spirit recipes retain their authored order; item recipes match ingredient sets regardless of selection order.
 export const RECIPES: readonly RecipeDef[] = [
   { id: 'recipe_spirit_soyo', resultItemId: 'spirit_soyo', ingredientIds: ['star', 'flower', 'magic'] },
   { id: 'recipe_spirit_rua', resultItemId: 'spirit_rua', ingredientIds: ['wind', 'leaf', 'star'] },
@@ -14,4 +14,5 @@ export const RECIPES: readonly RecipeDef[] = [
   { id: 'recipe_spirit_nubi', resultItemId: 'spirit_nubi', ingredientIds: ['magic', 'ether', 'gem'] },
   { id: 'recipe_spirit_erion', resultItemId: 'spirit_erion', ingredientIds: ['water', 'moon', 'ether'] },
   { id: 'recipe_spirit_orvis', resultItemId: 'spirit_orvis', ingredientIds: ['magic', 'light', 'gem'] },
+  { id: 'recipe_star_footprint', resultItemId: 'star_footprint', ingredientIds: ['star', 'soil', 'wind'] },
 ] as const

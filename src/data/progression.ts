@@ -1,15 +1,6 @@
-import type { HiddenStageReward, RegionTrace, SpiritFragment } from '../types/game'
-import { SPIRITS } from './spirits'
+import type { HiddenStageReward, RegionTrace } from '../types/game'
 
-export const SPIRIT_FRAGMENT_REQUIRED_AMOUNT = 50 as const
 export const HIDDEN_STAGE_TRACE_REQUIRED_AMOUNT = 10 as const
-
-export const SPIRIT_FRAGMENTS: readonly SpiritFragment[] = SPIRITS.map((spirit) => ({
-  fragmentId: `fragment_${spirit.id}`,
-  spiritId: spirit.id,
-  ownedAmount: 0,
-  requiredAmount: SPIRIT_FRAGMENT_REQUIRED_AMOUNT,
-})) as readonly SpiritFragment[]
 
 export const REGION_TRACES: readonly RegionTrace[] = [
   {
@@ -57,45 +48,32 @@ export const REGION_TRACES: readonly RegionTrace[] = [
 export const HIDDEN_STAGE_REWARD_DRAFT: readonly HiddenStageReward[] = [
   {
     regionId: 'starlight_forest',
-    guaranteedSpiritFragmentAmount: 'TBD',
     mana: 'TBD',
     gold: 'TBD',
     exp: 'TBD',
   },
   {
     regionId: 'wind_canyon',
-    guaranteedSpiritFragmentAmount: 'TBD',
     mana: 'TBD',
     gold: 'TBD',
     exp: 'TBD',
   },
   {
     regionId: 'frozen_lake',
-    guaranteedSpiritFragmentAmount: 'TBD',
     mana: 'TBD',
     gold: 'TBD',
     exp: 'TBD',
   },
   {
     regionId: 'flame_ruins',
-    guaranteedSpiritFragmentAmount: 'TBD',
     mana: 'TBD',
     gold: 'TBD',
     exp: 'TBD',
   },
   {
     regionId: 'dark_swamp',
-    guaranteedSpiritFragmentAmount: 'TBD',
     mana: 'TBD',
     gold: 'TBD',
     exp: 'TBD',
   },
 ] as const
-
-export const SPIRIT_FRAGMENT_ITEM_BY_STAGE = {
-  1: 'fragment_spirit_soyo',
-  2: 'fragment_spirit_rua',
-  3: 'fragment_spirit_pleo',
-  4: 'fragment_spirit_stellio',
-  5: 'fragment_spirit_porina',
-} as const

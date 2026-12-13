@@ -15,6 +15,7 @@ import type { GameScreen, SceneLayer, SceneViewportPresetId } from './lib/screen
 const ExpeditionScreen = lazy(() => import('./components/ExpeditionScreen'))
 const CraftScreen = lazy(() => import('./components/CraftScreen'))
 const CraftResultScreen = lazy(() => import('./components/CraftResultScreen'))
+const ItemCraftResultScreen = lazy(() => import('./components/ItemCraftResultScreen'))
 const BookScreen = lazy(() => import('./components/BookScreen'))
 const InventoryScreen = lazy(() => import('./components/InventoryScreen'))
 const ProfileScreen = lazy(() => import('./components/ProfileScreen'))
@@ -26,6 +27,8 @@ const Map4Screen = lazy(() => import('./components/Map4Screen'))
 const Map5Screen = lazy(() => import('./components/Map5Screen'))
 const SpiritDetailScreen = lazy(() => import('./components/SpiritDetailScreen'))
 const ExchangeScreen = lazy(() => import('./components/ExchangeScreen'))
+const WagonScreen = lazy(() => import('./components/WagonScreen'))
+const ScheduleScreen = lazy(() => import('./components/ScheduleScreen'))
 
 const LEVEL_UP_PARTICLES = [
   { x: -84, y: -46, size: 10, delay: 0 },
@@ -42,14 +45,12 @@ const LEVEL_UP_PARTICLES = [
   { x: 0, y: -118, size: 11, delay: 0.33 },
 ] as const
 
-const TAB_SESSION_RESET_FLAG_KEY = 'spiria.tab-session-reset.v1'
-
 export default function App() {
   const setProgress = useAppStore(s => s.setProgress)
   const screen = useAppStore(s => s.screen)
+  const scheduleState = useAppStore(s => s.scheduleState)
   const sceneProject = useSyncExternalStore(subscribeToEditorProject, getEditorProject, getEditorProject)
   const setScreen = useAppStore(s => s.setScreen)
-  const resetGameData = useAppStore(s => s.resetGameData)
   const pendingLevelUp = useAppStore(s => s.pendingLevelUp)
   const showLevelUpPopup = useAppStore(s => s.showLevelUpPopup)
   const claimPendingLevelUpRewards = useAppStore(s => s.claimPendingLevelUpRewards)
@@ -57,6 +58,8 @@ export default function App() {
   const completeTutorial = useAppStore(s => s.completeTutorial)
   const [showTutorial, setShowTutorial] = useState(!tutorialCompleted)
   const [showSceneEditor, setShowSceneEditor] = useState(false)
+  const [bgmEnabled, setBgmEnabled] = useState(true)
+  const [isScheduleEditorOpen, setIsScheduleEditorOpen] = useState(false)
   const [gameSceneScale, setGameSceneScale] = useState(1)
   const [deviceViewportWidth, setDeviceViewportWidth] = useState(() => window.innerWidth)
   const [deviceViewportHeight, setDeviceViewportHeight] = useState(() => window.visualViewport?.height ?? window.innerHeight)
@@ -64,6 +67,10 @@ export default function App() {
   const viewportRef = useRef<HTMLDivElement | null>(null)
   const warmedUpScreenChunksRef = useRef(false)
   const activeScenePage = sceneProject.pages.find(page => page.gameScreen === screen)
+  const activeScheduleAssignment = scheduleState.trip.activeDay
+    ? scheduleState.trip.assignments[scheduleState.trip.activeDay]
+    : null
+  const isScheduledTradeScreen = screen === 'wagon' && activeScheduleAssignment?.activity === 'trade'
   const defaultScreenBackground = DEFAULT_SCENE_PROJECT.pages.find(page => page.gameScreen === screen)?.background
   const activeBackgroundOverride = activeScenePage?.background === defaultScreenBackground ? undefined : activeScenePage?.background
   const viewportPreset = SCENE_VIEWPORT_PRESETS.find(preset => preset.id === viewportPresetId) ?? SCENE_VIEWPORT_PRESETS[0]
@@ -102,24 +109,6 @@ export default function App() {
       window.visualViewport?.removeEventListener('resize', resize)
     }
   }, [])
-
-  useEffect(() => {
-    let shouldReset = true
-    try {
-      shouldReset = sessionStorage.getItem(TAB_SESSION_RESET_FLAG_KEY) !== '1'
-    } catch {
-      shouldReset = true
-    }
-
-    if (!shouldReset) return
-
-    resetGameData()
-    try {
-      sessionStorage.setItem(TAB_SESSION_RESET_FLAG_KEY, '1')
-    } catch {
-      // ignore storage errors
-    }
-  }, [resetGameData])
 
   // Preload critical startup assets and reflect real progress on loading screen.
   useEffect(() => {
@@ -187,6 +176,7 @@ export default function App() {
         import('./components/ExpeditionScreen'),
         import('./components/CraftScreen'),
         import('./components/CraftResultScreen'),
+        import('./components/ItemCraftResultScreen'),
         import('./components/BookScreen'),
         import('./components/InventoryScreen'),
         import('./components/ProfileScreen'),
@@ -219,7 +209,7 @@ export default function App() {
                 <SceneDesignWidthContext.Provider value={sceneDesignWidth}>
                   <SceneViewportWidthContext.Provider value={sceneViewportWidth}>
                     <SceneViewportHeightContext.Provider value={sceneViewportHeight}>
-                      <AppScreenContent screen={screen} backgroundOverride={activeBackgroundOverride} />
+                      <AppScreenContent screen={screen} backgroundOverride={activeBackgroundOverride} onScheduleEditorOpenChange={setIsScheduleEditorOpen} />
                       <AppScreenLayers screen={screen} />
                     </SceneViewportHeightContext.Provider>
                   </SceneViewportWidthContext.Provider>
@@ -240,15 +230,15 @@ export default function App() {
         </div>
 
         {/* DEV floating remote (temporarily visible in production per request) */}
-        <DevRemote screen={screen} onSelect={setScreen} onOpenEditor={() => setShowSceneEditor(true)} viewportPresetId={viewportPresetId} onViewportPresetChange={setViewportPresetId} />
+        {!isScheduleEditorOpen && !isScheduledTradeScreen && <DevRemote screen={screen} onSelect={setScreen} onOpenEditor={() => setShowSceneEditor(true)} bgmEnabled={bgmEnabled} onToggleBgm={() => setBgmEnabled(enabled => !enabled)} viewportPresetId={viewportPresetId} onViewportPresetChange={setViewportPresetId} />}
 
-        {import.meta.env.DEV && showSceneEditor && <SceneEditor initialViewportPresetId={viewportPresetId} onClose={() => setShowSceneEditor(false)} renderNativeScreen={(nativeScreen, background) => {
+        {import.meta.env.DEV && showSceneEditor && !isScheduleEditorOpen && !isScheduledTradeScreen && <SceneEditor initialViewportPresetId={viewportPresetId} onClose={() => setShowSceneEditor(false)} renderNativeScreen={(nativeScreen, background) => {
           const defaultBackground = DEFAULT_SCENE_PROJECT.pages.find(page => page.gameScreen === nativeScreen)?.background
           return <AppScreenContent screen={nativeScreen} backgroundOverride={background === defaultBackground ? undefined : background} />
         }} />}
 
-        {/* Background music player (DEV toggle visible; plays on user gesture) */}
-        <BgmPlayer />
+        {/* Background music player */}
+        {!isScheduledTradeScreen && <BgmPlayer enabled={bgmEnabled} />}
 
         {/* Global tap SFX (plays on pointerdown / Enter / Space) */}
         <TapSfx />
@@ -262,23 +252,24 @@ export default function App() {
   )
 }
 
-function AppScreenContent({ screen, backgroundOverride }: { screen: GameScreen; backgroundOverride?: string }) {
+function AppScreenContent({ screen, backgroundOverride, onScheduleEditorOpenChange }: { screen: GameScreen; backgroundOverride?: string; onScheduleEditorOpenChange?: (isOpen: boolean) => void }) {
+  const isItemCraftResult = useAppStore((state) => state.craftResult?.resultMode === 'itemCraft')
   return (
     <Suspense fallback={<LoadingScreen />}>
       <div className="scene-native-screen-root" data-scene-screen-root={screen}>
         {backgroundOverride !== undefined && <div className="scene-native-screen-background" style={{ backgroundImage: backgroundOverride ? `url("${resolveSceneAsset(backgroundOverride).replace(/"/g, '%22')}")` : 'none' }} />}
-        <div className={`scene-native-screen-content${backgroundOverride !== undefined && screen !== 'main' ? ' scene-background-overridden' : ''}`} data-screen-rendered>{renderGameScreen(screen)}</div>
+        <div className={`scene-native-screen-content${backgroundOverride !== undefined && screen !== 'main' ? ' scene-background-overridden' : ''}`} data-screen-rendered>{renderGameScreen(screen, onScheduleEditorOpenChange, isItemCraftResult)}</div>
       </div>
     </Suspense>
   )
 }
 
-function renderGameScreen(screen: GameScreen) {
+function renderGameScreen(screen: GameScreen, onScheduleEditorOpenChange?: (isOpen: boolean) => void, isItemCraftResult = false) {
   return screen === 'loading' ? <LoadingScreen />
         : screen === 'expedition' ? <ExpeditionScreen />
           : screen === 'book' ? <BookScreen />
             : screen === 'craft' ? <CraftScreen />
-              : screen === 'craftResult' ? <CraftResultScreen />
+              : screen === 'craftResult' ? isItemCraftResult ? <ItemCraftResultScreen /> : <CraftResultScreen />
                 : screen === 'bag' ? <InventoryScreen />
                   : screen === 'profile' ? <ProfileScreen />
                     : screen === 'license' ? <LicenseScreen />
@@ -289,7 +280,9 @@ function renderGameScreen(screen: GameScreen) {
                               : screen === 'map5' ? <Map5Screen />
                                 : screen === 'spiritDetail' ? <SpiritDetailScreen />
                                   : screen === 'exchange' ? <ExchangeScreen />
-                                    : <MainScreen />
+                                    : screen === 'wagon' ? <WagonScreen />
+                                                              : screen === 'schedule' ? <ScheduleScreen onEditorOpenChange={onScheduleEditorOpenChange} />
+                                                                : <MainScreen />
 }
 
 function AppScreenLayers({ screen }: { screen: GameScreen }) {
@@ -547,4 +540,3 @@ function CountUpNumber({
 
   return <>{displayValue}</>
 }
-

@@ -7,9 +7,6 @@ export const DROPS: readonly DropDef[] = [] as const
 export const EXPEDITION_REWARD_DRAFT = {
   traceDropAmountMin: 1,
   traceDropAmountMax: 2,
-  spiritFragmentDropChance: 0.72,
-  spiritFragmentDropAmountMin: 1,
-  spiritFragmentDropAmountMax: 2,
   manaSingleDropChancePerExpedition: 0.0001,
   manaRewardMin: 0,
   manaRewardMax: 1,

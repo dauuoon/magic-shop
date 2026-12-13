@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { MANA_PER_EXPLORE } from '../data/constants'
 import { TRACE_ITEM_BY_STAGE } from '../data/items'
 import { HIDDEN_STAGE_BALANCE } from '../data/hiddenStage'
+import { SCHEDULE_WEEKDAYS } from '../data/schedule'
 
 type MapScreen = 'map1' | 'map2' | 'map3' | 'map4' | 'map5'
 
@@ -46,14 +47,19 @@ export default function ExpeditionScreen() {
   const spendMana = useAppStore(s => s.spendMana)
   const consumeItem = useAppStore(s => s.consumeItem)
   const setActiveHiddenStage = useAppStore(s => s.setActiveHiddenStage)
+  const scheduleState = useAppStore(s => s.scheduleState)
   const pendingHiddenStageJump = useAppStore(s => s.pendingHiddenStageJump)
   const clearPendingHiddenStageJump = useAppStore(s => s.clearPendingHiddenStageJump)
   const acknowledgeExpeditionMapUnlockNotifications = useAppStore(s => s.acknowledgeExpeditionMapUnlockNotifications)
   const [entryTarget, setEntryTarget] = useState<EntryTarget | null>(null)
+  const [scheduleNotice, setScheduleNotice] = useState('')
   const entryActionLockRef = useRef(false)
   const a = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`
   const isUnlocked = (stage: number) => level >= DUNGEONS[stage - 1]?.unlockLv
   const hasMana = mana > 0
+  const activeScheduleDay = scheduleState.trip.activeDay
+  const activeScheduleAssignment = activeScheduleDay ? scheduleState.trip.assignments[activeScheduleDay] : null
+  const isScheduledExploration = activeScheduleAssignment?.activity === 'explore'
   const playLockSfx = () => {
     try {
       const audio = new Audio(a('assets/sound/lock.mp3'))
@@ -96,6 +102,12 @@ export default function ExpeditionScreen() {
   }
 
   const requestEnter = (stage: 1 | 2 | 3 | 4 | 5, screen: MapScreen) => {
+    if (isScheduledExploration && activeScheduleAssignment.regionId !== DUNGEONS[stage - 1]?.id) {
+      setScheduleNotice(`출장 일정에 등록된 ${DUNGEONS.find(dungeon => dungeon.id === activeScheduleAssignment.regionId)?.name ?? '지역'}만 시작할 수 있어요.`)
+      playLockSfx()
+      return
+    }
+    setScheduleNotice('')
     if (!isUnlocked(stage)) { playLockSfx(); return }
     if (!hasMana) { playLockSfx(); return }
     const info = hiddenTraceInfoByStage[stage]
@@ -194,6 +206,13 @@ export default function ExpeditionScreen() {
 
       {/* top bar */}
       <TopBar onBack={() => setScreen('main')} />
+      {isScheduledExploration && (
+        <div className="absolute left-1/2 top-[70px] z-[12] w-[min(360px,calc(100%-32px))] -translate-x-1/2 rounded-lg border border-[#e1bd7c]/35 bg-[rgba(17,21,28,0.82)] px-3 py-2 text-center text-[11px] leading-relaxed text-[#f2dfbd]">
+          출장 일정 · {SCHEDULE_WEEKDAYS.find(day => day.id === activeScheduleDay)?.label} · {DUNGEONS.find(dungeon => dungeon.id === activeScheduleAssignment.regionId)?.name}
+          <div className="text-[9px] text-white/65">등록된 지역에서만 일정을 시작할 수 있어요.</div>
+        </div>
+      )}
+      {scheduleNotice && <div role="status" className="absolute left-1/2 top-[138px] z-[13] w-[min(360px,calc(100%-32px))] -translate-x-1/2 rounded-lg bg-[#492a42]/95 px-3 py-2 text-center text-[11px] text-[#ffe4d0]">{scheduleNotice}</div>}
 
       {/* subtle particles like main */}
       <div className="absolute inset-0 z-[3] opacity-60 pointer-events-none">

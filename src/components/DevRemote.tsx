@@ -6,17 +6,19 @@ import { SPIRITS } from '../data/spirits'
 import { SCENE_VIEWPORT_PRESETS } from '../lib/screenEditor'
 import type { SceneViewportPresetId } from '../lib/screenEditor'
 
-type Screen = 'loading' | 'main' | 'expedition' | 'book' | 'craft' | 'craftResult' | 'bag' | 'profile' | 'license' | 'map1' | 'map2' | 'map3' | 'map4' | 'map5' | 'spiritDetail' | 'exchange'
+type Screen = 'loading' | 'main' | 'expedition' | 'book' | 'craft' | 'craftResult' | 'bag' | 'profile' | 'license' | 'map1' | 'map2' | 'map3' | 'map4' | 'map5' | 'spiritDetail' | 'exchange' | 'wagon' | 'schedule'
 
 type Props = {
   screen: Screen
   onSelect: (s: Screen) => void
   onOpenEditor: () => void
+  bgmEnabled: boolean
+  onToggleBgm: () => void
   viewportPresetId: SceneViewportPresetId
   onViewportPresetChange: (presetId: SceneViewportPresetId) => void
 }
 
-export default function DevRemote({ screen, onSelect, onOpenEditor, viewportPresetId, onViewportPresetChange }: Props) {
+export default function DevRemote({ screen, onSelect, onOpenEditor, bgmEnabled, onToggleBgm, viewportPresetId, onViewportPresetChange }: Props) {
   const [isOpen, setIsOpen] = useState(false)
   const level = useAppStore(s => s.level)
   const setLevel = useAppStore(s => s.setLevel)
@@ -53,9 +55,6 @@ export default function DevRemote({ screen, onSelect, onOpenEditor, viewportPres
     }
 
     for (const item of ETC_ITEMS) {
-      if (item.id.startsWith('fragment_spirit_')) {
-        setItemCount(item.id, 99)
-      }
       if (item.id.endsWith('_trace')) {
         setItemCount(item.id, 19)
       }
@@ -70,6 +69,15 @@ export default function DevRemote({ screen, onSelect, onOpenEditor, viewportPres
     <>
     {isOpen && <div className="fixed bottom-16 left-3 z-[60] max-h-[calc(100dvh-5rem)] w-[min(176px,calc(100vw-24px))] overflow-y-auto overscroll-contain select-none rounded-xl border border-white/10 bg-black/70 p-2 pr-3 shadow-[0_6px_30px_rgba(0,0,0,0.35)] backdrop-blur-md">
         <div className="text-[10px] text-white/60 tracking-widest text-center">DEV</div>
+        <button
+          type="button"
+          onClick={onToggleBgm}
+          aria-label="배경 음악 토글"
+          aria-pressed={bgmEnabled}
+          className="my-1 w-full rounded border border-white/20 bg-white/10 px-2 py-1.5 text-[11px] text-white/85 hover:bg-white/15"
+        >
+          {bgmEnabled ? 'BGM ON' : 'BGM OFF'}
+        </button>
         <label className="flex flex-col gap-1 text-[9px] text-white/55">
           <span>화면 해상도</span>
           <select aria-label="리모콘 화면 해상도" value={viewportPresetId} onChange={event => onViewportPresetChange(event.target.value as SceneViewportPresetId)} className="w-full rounded border border-white/15 bg-[#111820] px-1.5 py-1.5 text-[10px] text-white/85">
@@ -265,11 +273,33 @@ export default function DevRemote({ screen, onSelect, onOpenEditor, viewportPres
         >
           Profile
         </button>
+        <button
+          type="button"
+          onClick={() => onSelect('wagon')}
+          className={`px-3 py-1 rounded text-[11px] border transition ${
+            screen === 'wagon'
+              ? 'bg-white/20 text-white border-white/30'
+              : 'bg-white/10 text-white/80 hover:bg-white/15 border-white/20'
+          }`}
+        >
+          Wagon
+        </button>
+        <button
+          type="button"
+          onClick={() => onSelect('schedule')}
+          className={`px-3 py-1 rounded text-[11px] border transition ${
+            screen === 'schedule'
+              ? 'bg-white/20 text-white border-white/30'
+              : 'bg-white/10 text-white/80 hover:bg-white/15 border-white/20'
+          }`}
+        >
+          Schedule
+        </button>
     </div>}
-    <button type="button" aria-label={isOpen ? '리모콘 닫기' : '리모콘 열기'} aria-expanded={isOpen} onClick={() => setIsOpen(open => !open)} className="fixed bottom-4 left-3 z-[61] grid h-11 min-w-11 place-items-center rounded-full border border-white/20 bg-black/75 px-3 text-[10px] font-bold tracking-widest text-white shadow-lg backdrop-blur-md">
+    <button type="button" aria-label={isOpen ? '리모콘 닫기' : '리모콘 열기'} aria-expanded={isOpen} onClick={() => setIsOpen(open => !open)} className={`fixed left-3 z-[61] grid h-11 min-w-11 place-items-center rounded-full border border-white/20 bg-black/75 px-3 text-[10px] font-bold tracking-widest text-white shadow-lg backdrop-blur-md ${screen === 'craft' ? 'top-[68px]' : 'bottom-4'}`}>
       {isOpen ? '닫기' : 'DEV'}
     </button>
-    {import.meta.env.DEV && <button type="button" onClick={onOpenEditor} className="fixed right-3 bottom-14 z-[75] rounded border border-[#d19a61]/70 bg-[#151e1c]/95 px-3 py-2 text-xs font-semibold text-[#f3c991] shadow-lg backdrop-blur" aria-label="개발자 화면 편집기 열기">화면 편집</button>}
+    {import.meta.env.DEV && <button type="button" onClick={onOpenEditor} className={`fixed z-[75] h-11 rounded border border-[#d19a61]/70 bg-[#151e1c]/95 px-3 text-xs font-semibold text-[#f3c991] shadow-lg backdrop-blur ${screen === 'craft' ? 'left-[68px] top-[68px]' : 'right-3 bottom-4'}`} aria-label="개발자 화면 편집기 열기">화면 편집</button>}
     </>
   )
 }

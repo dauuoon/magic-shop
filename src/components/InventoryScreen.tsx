@@ -6,11 +6,9 @@ import { ITEMS } from '../data/items'
 import useAppStore from '../lib/store'
 import { getRarityByItemId, INVENTORY_RARITY_UI, SPIRIT_RARITY_TOKENS } from '../data/rarity'
 import type { SpiritRarity } from '../types/game'
-import { SPIRITS } from '../data/spirits'
 import { TRACE_ITEM_BY_STAGE } from '../data/items'
 import { REGIONS } from '../data/regions'
 
-const AWAKEN_FRAGMENT_REQUIRED = 50
 const HIDDEN_TRACE_REQUIRED = 10
 const INVENTORY_ICON_SCALE_BY_FILE: Record<string, number> = {
   'it_flower.png': 0.95,
@@ -25,7 +23,6 @@ const INVENTORY_ICON_SCALE_BY_FILE: Record<string, number> = {
   'it_magic.png': 0.94,
   'it_ether.png': 1.08,
   'it_gem.png': 1.03,
-  'it_soul.png': 0.74,
   'it_forestmap.png': 0.67,
   'it_windmap.png': 0.63,
   'it_lakemap.png': 0.65,
@@ -44,8 +41,6 @@ const ITEM_DESCRIPTION_BY_ID: Record<string, string> = {
 export default function InventoryScreen() {
   const a = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^[\/]?/, '')}`
   const inventory = useAppStore(s => s.inventory)
-  const consumeItem = useAppStore(s => s.consumeItem)
-  const openCraftResult = useAppStore(s => s.openCraftResult)
   const setScreen = useAppStore(s => s.setScreen)
   const requestHiddenStageJump = useAppStore(s => s.requestHiddenStageJump)
   const seenOwnedItemIds = useAppStore(s => s.seenOwnedItemIds)
@@ -65,11 +60,6 @@ export default function InventoryScreen() {
         return `${fixed}\n10개가 모이면 숨겨진 흔적이 이어집니다.`
       }
       return fixed
-    }
-    if (id.startsWith('fragment_spirit_')) {
-      const itemName = ITEMS.find((item) => item.id === id)?.name ?? '정령의 조각'
-      const spiritName = itemName.replace(/의 조각$/, '')
-      return `${spiritName} 정령을 해금하기 위한 조각입니다.\n50개가 모이면 잠든 정령이 깨어납니다.`
     }
     return getCategory(id) === '재료'
       ? '정령 제작에 사용하는 기본 재료입니다.'
@@ -141,13 +131,6 @@ export default function InventoryScreen() {
     if (!traceRegion) return []
     return [{ stage: traceStage, name: traceRegion.name, weight: 0 }]
   }, [selectedItem])
-  const awakenSpirit = useMemo(() => {
-    if (!selectedItem) return null
-    if (!selectedItem.id.startsWith('fragment_spirit_')) return null
-    const spiritId = selectedItem.id.replace(/^fragment_/, '')
-    return SPIRITS.find((spirit) => spirit.id === spiritId) ?? null
-  }, [selectedItem])
-  const canAwakenSpirit = Boolean(awakenSpirit && selectedCount >= AWAKEN_FRAGMENT_REQUIRED)
   const traceStageByItemId = useMemo(() => {
     return {
       [TRACE_ITEM_BY_STAGE[1]]: 1,
@@ -159,23 +142,6 @@ export default function InventoryScreen() {
   }, [])
   const selectedTraceStage = selectedItem ? traceStageByItemId[selectedItem.id as keyof typeof traceStageByItemId] ?? null : null
   const canGoHiddenPlace = Boolean(selectedTraceStage && selectedCount >= HIDDEN_TRACE_REQUIRED)
-
-  const awakenSpiritFromFragment = () => {
-    if (!selectedItem || !awakenSpirit) return
-    if (selectedCount < AWAKEN_FRAGMENT_REQUIRED) return
-
-    consumeItem(selectedItem.id, AWAKEN_FRAGMENT_REQUIRED)
-    setSelectedItemId(null)
-    openCraftResult({
-      spiritId: awakenSpirit.id,
-      requestText: '',
-      success: true,
-      candidateSpiritIds: [],
-      materialIds: ['flower', 'leaf', 'soil'],
-      matchRate: 100,
-      resultMode: 'awakening',
-    })
-  }
 
   const moveToHiddenStageFromTrace = () => {
     if (!selectedTraceStage) return
@@ -238,56 +204,19 @@ export default function InventoryScreen() {
         <ParticlesCanvas density={0.00006} baseAlpha={0.18} swingAlpha={0.65} sizeScale={1.2} />
       </div>
 
-      {/* top book overlay image (prevents scroll-over) */}
-      <div className="absolute top-0 left-0 right-0 z-[12] pointer-events-none">
-        <img
-          src={a('assets/background/book_top.png')}
-          alt=""
-          className="block w-full h-auto object-cover"
-          onError={(e) => {
-            (e.currentTarget as HTMLImageElement).style.display = 'none'
-          }}
-        />
-      </div>
-      {/* solid gradient mask under the overlay to fully block items */}
-      <div
-        className="absolute top-0 left-0 right-0 h-[220px] z-[11] pointer-events-none bg-gradient-to-b from-[rgba(10,12,30,0.98)] via-[rgba(10,12,30,0.92)] to-[rgba(10,12,30,0)]"
-      />
-
-      {/* top bar */}
-      <TopBar />
-
-      {/* header like Book (정령 도감) + tabs placed at top */}
-      <div className="absolute left-5 right-5 top-[70px] z-[20]">
-        <div className="mb-2">
-          <h2 className="text-[#b78960] text-[26px] font-medium drop-shadow-[0_2px_10px_rgba(0,0,0,0.5)]">아이템 가방</h2>
-          <p className="mt-[6px] text-[#b78960] text-[12px] drop-shadow-[0_2px_8px_rgba(0,0,0,0.45)]">
-            재료와 기타 아이템을 확인할 수 있습니다.
-          </p>
+      <div className="absolute inset-0 z-[6] flex flex-col pointer-events-none">
+        <div className="relative min-h-[220px] shrink-0">
+          <div className="absolute inset-x-0 top-0 h-[220px] bg-gradient-to-b from-[rgba(10,12,30,0.98)] via-[rgba(10,12,30,0.92)] to-[rgba(10,12,30,0)]" />
+          <img
+            src={a('assets/background/book_top.png')}
+            alt=""
+            className="block w-full h-auto object-cover"
+            onError={(e) => {
+              (e.currentTarget as HTMLImageElement).style.display = 'none'
+            }}
+          />
         </div>
-        {/* filters: moved to header top region */}
-        <div className="mt-[20px] mb-1 flex items-center gap-2">
-          {filters.map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setTab(t)}
-              aria-pressed={tab === t}
-              className={
-                `px-4 py-2 rounded-full text-[12px] transition-colors border ` +
-                (tab === t
-                  ? 'text-white bg-[linear-gradient(180deg,#6F49C6_0%,#8C66E8_100%)] border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_6px_18px_rgba(78,41,141,0.45)]'
-                  : 'text-[#E3BD87]/80 bg-white/[0.04] border-[#6A59A8]/30 hover:bg-white/[0.08]')
-              }
-            >
-              {t}{'('}{t === '전체' ? ownedCounts.total : ownedCounts[t]}{')'}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* content */}
-      <div ref={scrollRef} className="absolute inset-0 z-[6] pt-[220px] pb-6 px-5 overflow-y-auto book-scroll">
+      <div ref={scrollRef} className="pointer-events-auto min-h-0 flex-1 pt-3 pb-6 px-5 overflow-y-auto book-scroll">
         <motion.div layout className="grid grid-cols-4 gap-x-3 gap-y-2">
           <AnimatePresence initial={false} mode="popLayout">
             {visibleItems.map((it) => {
@@ -349,6 +278,36 @@ export default function InventoryScreen() {
           )}
         </motion.div>
       </div>
+      </div>
+
+      <TopBar />
+
+      <div className="absolute left-5 right-5 top-[70px] z-[20]">
+        <div className="mb-2">
+          <h2 className="text-[#b78960] text-[26px] font-medium drop-shadow-[0_2px_10px_rgba(0,0,0,0.5)]">아이템 가방</h2>
+          <p className="mt-[6px] text-[#b78960] text-[12px] drop-shadow-[0_2px_8px_rgba(0,0,0,0.45)]">
+            재료와 기타 아이템을 확인할 수 있습니다.
+          </p>
+        </div>
+        <div className="mt-[20px] mb-1 flex items-center gap-2">
+          {filters.map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setTab(t)}
+              aria-pressed={tab === t}
+              className={
+                `px-4 py-2 rounded-full text-[12px] transition-colors border ` +
+                (tab === t
+                  ? 'text-white bg-[linear-gradient(180deg,#6F49C6_0%,#8C66E8_100%)] border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_6px_18px_rgba(78,41,141,0.45)]'
+                  : 'text-[#E3BD87]/80 bg-white/[0.04] border-[#6A59A8]/30 hover:bg-white/[0.08]')
+              }
+            >
+              {t}{'('}{t === '전체' ? ownedCounts.total : ownedCounts[t]}{')'}
+            </button>
+          ))}
+        </div>
+      </div>
 
       <AnimatePresence>
         {selectedItem && selectedCategory && selectedRarity && selectedDescription && (
@@ -383,7 +342,7 @@ export default function InventoryScreen() {
                   draggable={false}
                 />
                 <div className="min-w-0">
-                  <div className={`text-[17px] font-semibold truncate ${INVENTORY_RARITY_UI[selectedRarity].titleClass}`}>
+                  <div className={`text-[17px] font-semibold leading-tight [word-break:keep-all] ${INVENTORY_RARITY_UI[selectedRarity].titleClass}`}>
                     {selectedItem.name} ({selectedCount})
                   </div>
                   <div className="mt-2 flex items-center gap-2 text-[12px]">
@@ -413,15 +372,6 @@ export default function InventoryScreen() {
                       ))}
                       <span className="text-white">에서 높은 확률로 볼 수 있다.</span>
                     </div>
-                  )}
-                  {canAwakenSpirit && (
-                    <button
-                      type="button"
-                      onClick={awakenSpiritFromFragment}
-                      className="mt-3 inline-flex h-8 items-center justify-center rounded-full border border-[#e4cda1]/45 bg-[rgba(132,99,56,0.6)] px-3 text-[12px] font-semibold text-[#f8e4c3]"
-                    >
-                      정령 깨우기 ({AWAKEN_FRAGMENT_REQUIRED})
-                    </button>
                   )}
                   {canGoHiddenPlace && (
                     <button

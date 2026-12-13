@@ -49,13 +49,6 @@ export type CurrencyType = 'exp' | 'gold' | 'mana'
 
 export type SpiritRarity = 'common' | 'rare' | 'epic' | 'legendary'
 
-export interface SpiritFragment {
-  fragmentId: string
-  spiritId: string
-  ownedAmount: number
-  requiredAmount: number
-}
-
 export interface RegionTrace {
   regionId: string
   itemId: string
@@ -127,7 +120,6 @@ export interface CraftingMaterialCost {
 
 export interface HiddenStageReward {
   regionId: string
-  guaranteedSpiritFragmentAmount: BalanceValue
   mana: BalanceValue
   gold: BalanceValue
   exp: BalanceValue

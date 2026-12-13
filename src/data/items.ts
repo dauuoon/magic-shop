@@ -16,19 +16,10 @@ export const CRAFTING_MATERIALS: readonly CraftingMaterial[] = [
 ] as const
 
 export const ETC_ITEMS: readonly ItemDef[] = [
-	{ id: 'fragment_spirit_soyo', name: '소요의 조각', category: '기타', icon: 'assets/item/it/it_soul.png' },
-	{ id: 'fragment_spirit_rua', name: '루아의 조각', category: '기타', icon: 'assets/item/it/it_soul.png' },
-	{ id: 'fragment_spirit_tera', name: '테라의 조각', category: '기타', icon: 'assets/item/it/it_soul.png' },
-	{ id: 'fragment_spirit_pleo', name: '플레오의 조각', category: '기타', icon: 'assets/item/it/it_soul.png' },
-	{ id: 'fragment_spirit_stellio', name: '스텔리오의 조각', category: '기타', icon: 'assets/item/it/it_soul.png' },
-	{ id: 'fragment_spirit_porina', name: '포리나의 조각', category: '기타', icon: 'assets/item/it/it_soul.png' },
-	{ id: 'fragment_spirit_igni', name: '이그니의 조각', category: '기타', icon: 'assets/item/it/it_soul.png' },
-	{ id: 'fragment_spirit_nova', name: '노바의 조각', category: '기타', icon: 'assets/item/it/it_soul.png' },
-	{ id: 'fragment_spirit_lumen', name: '루멘의 조각', category: '기타', icon: 'assets/item/it/it_soul.png' },
-	{ id: 'fragment_spirit_solaris', name: '솔라스의 조각', category: '기타', icon: 'assets/item/it/it_soul.png' },
-	{ id: 'fragment_spirit_nubi', name: '누비의 조각', category: '기타', icon: 'assets/item/it/it_soul.png' },
-	{ id: 'fragment_spirit_erion', name: '에리온의 조각', category: '기타', icon: 'assets/item/it/it_soul.png' },
-	{ id: 'fragment_spirit_orvis', name: '오르비스의 조각', category: '기타', icon: 'assets/item/it/it_soul.png' },
+	{ id: 'star_footprint', name: '별의 발자국', category: '기타', icon: 'assets/item/it/it_star.png' },
+	{ id: 'star_footprint_bright', name: '밝게 빛나는 별의 발자국', category: '기타', icon: 'assets/item/it/it_star.png' },
+	{ id: 'star_footprint_old', name: '오래된 별의 발자국', category: '기타', icon: 'assets/item/it/it_star.png' },
+	{ id: 'star_footprint_deep', name: '깊게 패인 별의 발자국', category: '기타', icon: 'assets/item/it/it_star.png' },
 	{ id: 'forest_trace', name: '숲의 잔향', category: '기타', icon: 'assets/item/it/it_forestmap.png' },
 	{ id: 'wind_trace', name: '바람의 메아리', category: '기타', icon: 'assets/item/it/it_windmap.png' },
 	{ id: 'lake_trace', name: '설원의 기억', category: '기타', icon: 'assets/item/it/it_lakemap.png' },

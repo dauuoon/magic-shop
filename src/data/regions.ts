@@ -48,7 +48,7 @@ export const REGIONS: readonly RegionDef[] = [
         gameType: 'timing',
         title: '시든 별꽃 곁의 정령',
         description: '별꽃이 시들어 정령이 힘을 잃고 있습니다.\n빛이 하나로 모이는 순간 별꽃을 깨워주세요',
-        reward: { fragmentMin: 4, fragmentMax: 7, expMin: 4, expMax: 7, goldMin: 2, goldMax: 5, traceChance: 0.12 },
+        reward: { expMin: 4, expMax: 7, goldMin: 2, goldMax: 5, traceChance: 0.12 },
       },
       {
         id: 'spirit_leaf_hidden',
@@ -56,7 +56,7 @@ export const REGIONS: readonly RegionDef[] = [
         gameType: 'matching',
         title: '낙엽 아래 숨은 정령',
         description: '낙엽 사이에 흩어진 같은 문양을 찾아\n정령이 숨은 곳을 밝혀 주세요.',
-        reward: { fragmentMin: 3, fragmentMax: 6, expMin: 4, expMax: 6, leafMin: 1, leafMax: 2 },
+        reward: { expMin: 4, expMax: 6, leafMin: 1, leafMax: 2 },
       },
       {
         id: 'spirit_sleeping_forest',
@@ -64,7 +64,7 @@ export const REGIONS: readonly RegionDef[] = [
         gameType: 'fortune',
         title: '잠든 숲의 정령',
         description: '잠든 정령이 자신을 깨울 빛을 기다리고 있습니다.',
-        reward: { fragmentMin: 6, fragmentMax: 10, expMin: 6, expMax: 9, goldMin: 4, goldMax: 8, traceChance: 0.2 },
+        reward: { expMin: 6, expMax: 9, goldMin: 4, goldMax: 8, traceChance: 0.2 },
       },
       {
         id: 'regional_glowing_mushroom',
@@ -158,7 +158,7 @@ export const REGIONS: readonly RegionDef[] = [
         gameType: 'fortune',
         title: '길을 잃은 바람의 정령',
         description: '작은 회오리가 길을 잃었습니다.\n바람이 불어갈 방향을 선택해 주세요.',
-        reward: { fragmentMin: 5, fragmentMax: 8, expMin: 5, expMax: 8, goldMin: 4, goldMax: 7, traceChance: 0.12 },
+        reward: { expMin: 5, expMax: 8, goldMin: 4, goldMax: 7, traceChance: 0.12 },
       },
       {
         id: 'spirit_broken_windmill',
@@ -166,7 +166,7 @@ export const REGIONS: readonly RegionDef[] = [
         gameType: 'timing',
         title: '멈춘 바람 풍차',
         description: '멈춘 풍차에 다시 바람을 불어넣어 주세요.\n가장 강한 바람의 순간을 맞춰 보세요.',
-        reward: { fragmentMin: 4, fragmentMax: 7, expMin: 5, expMax: 7, windMin: 1, windMax: 2 },
+        reward: { expMin: 5, expMax: 7, windMin: 1, windMax: 2 },
       },
       {
         id: 'spirit_cloud_above',
@@ -174,7 +174,7 @@ export const REGIONS: readonly RegionDef[] = [
         gameType: 'matching',
         title: '구름 위의 정령',
         description: '흩어진 구름 조각을 찾아\n정령의 쉼터를 완성해 주세요.',
-        reward: { fragmentMin: 7, fragmentMax: 11, expMin: 7, expMax: 10, goldMin: 6, goldMax: 10, traceChance: 0.2 },
+        reward: { expMin: 7, expMax: 10, goldMin: 6, goldMax: 10, traceChance: 0.2 },
       },
       {
         id: 'regional_rattling_windmill',
@@ -268,7 +268,7 @@ export const REGIONS: readonly RegionDef[] = [
         gameType: 'timing',
         title: '얼어붙은 달의 정령',
         description: '차가운 눈보라가 정령의 빛을 얼리고 있습니다.\n가장 따뜻한 순간에 달빛을 비춰 주세요.',
-        reward: { fragmentMin: 6, fragmentMax: 9, expMin: 7, expMax: 10, goldMin: 6, goldMax: 10, traceChance: 0.12 },
+        reward: { expMin: 7, expMax: 10, goldMin: 6, goldMax: 10, traceChance: 0.12 },
       },
       {
         id: 'spirit_lost_snowflower',
@@ -276,7 +276,7 @@ export const REGIONS: readonly RegionDef[] = [
         gameType: 'fortune',
         title: '길 잃은 눈꽃 정령',
         description: '눈보라가 정령의 발자국을 지웠습니다.\n눈보라가 잠잠해질 방향을 선택해 주세요.',
-        reward: { fragmentMin: 5, fragmentMax: 8, expMin: 6, expMax: 9, moonMin: 1, moonMax: 2 },
+        reward: { expMin: 6, expMax: 9, moonMin: 1, moonMax: 2 },
       },
       {
         id: 'spirit_sleeping_lake',
@@ -284,7 +284,7 @@ export const REGIONS: readonly RegionDef[] = [
         gameType: 'matching',
         title: '잠든 설원의 정령',
         description: '흩어진 얼음 조각을 찾아\n잠든 정령의 호수를 완성해 주세요.',
-        reward: { fragmentMin: 8, fragmentMax: 12, expMin: 8, expMax: 11, goldMin: 8, goldMax: 12, traceChance: 0.2 },
+        reward: { expMin: 8, expMax: 11, goldMin: 8, goldMax: 12, traceChance: 0.2 },
       },
       {
         id: 'regional_ice_crystal',
@@ -378,7 +378,7 @@ export const REGIONS: readonly RegionDef[] = [
         gameType: 'timing',
         title: '꺼져가는 불꽃 정령',
         description: '작은 불꽃이 점점 꺼져가고 있습니다.\n가장 뜨거운 순간에 불꽃을 되살려 주세요.',
-        reward: { fragmentMin: 8, fragmentMax: 12, expMin: 9, expMax: 13, goldMin: 10, goldMax: 15, traceChance: 0.12 },
+        reward: { expMin: 9, expMax: 13, goldMin: 10, goldMax: 15, traceChance: 0.12 },
       },
       {
         id: 'spirit_lava_trapped',
@@ -386,7 +386,7 @@ export const REGIONS: readonly RegionDef[] = [
         gameType: 'matching',
         title: '용암에 갇힌 정령',
         description: '흩어진 용암 조각을 찾아\n정령이 갇힌 틈을 열어 주세요.',
-        reward: { fragmentMin: 7, fragmentMax: 11, expMin: 8, expMax: 12, lightMin: 1, lightMax: 2 },
+        reward: { expMin: 8, expMax: 12, lightMin: 1, lightMax: 2 },
       },
       {
         id: 'spirit_sun_core',
@@ -394,7 +394,7 @@ export const REGIONS: readonly RegionDef[] = [
         gameType: 'fortune',
         title: '태양의 정령',
         description: '태양의 힘이 세 갈래로 흩어졌습니다.\n정령에게 가장 강한 태양의 빛을 전해 주세요.',
-        reward: { fragmentMin: 10, fragmentMax: 15, expMin: 11, expMax: 15, goldMin: 12, goldMax: 18, traceChance: 0.2 },
+        reward: { expMin: 11, expMax: 15, goldMin: 12, goldMax: 18, traceChance: 0.2 },
       },
       {
         id: 'regional_erupting_lava',
@@ -488,7 +488,7 @@ export const REGIONS: readonly RegionDef[] = [
         gameType: 'matching',
         title: '사라지는 기억의 정령',
         description: '흩어진 기억 조각의 짝을 찾아\n정령의 기억을 되돌려 주세요.',
-        reward: { fragmentMin: 10, fragmentMax: 15, expMin: 11, expMax: 15, goldMin: 12, goldMax: 18, traceChance: 0.12 },
+        reward: { expMin: 11, expMax: 15, goldMin: 12, goldMax: 18, traceChance: 0.12 },
       },
       {
         id: 'spirit_lost_shadow',
@@ -496,7 +496,7 @@ export const REGIONS: readonly RegionDef[] = [
         gameType: 'fortune',
         title: '길을 잃은 그림자 정령',
         description: '짙은 안개가 정령의 감각을 가리고 있습니다.\n정령을 이끌 신호를 선택해 주세요.',
-        reward: { fragmentMin: 9, fragmentMax: 14, expMin: 10, expMax: 14, etherMin: 1, etherMax: 2 },
+        reward: { expMin: 10, expMax: 14, etherMin: 1, etherMax: 2 },
       },
       {
         id: 'spirit_sleeping_ancient',
@@ -504,7 +504,7 @@ export const REGIONS: readonly RegionDef[] = [
         gameType: 'timing',
         title: '잠든 고대 정령',
         description: '오랜 잠에 빠진 고대 정령의 빛이 희미하게 깜박이고 있습니다.\n빛이 가장 강해지는 순간 정령을 깨워 주세요.',
-        reward: { fragmentMin: 12, fragmentMax: 18, expMin: 13, expMax: 17, goldMin: 15, goldMax: 22, traceChance: 0.2 },
+        reward: { expMin: 13, expMax: 17, goldMin: 15, goldMax: 22, traceChance: 0.2 },
       },
       {
         id: 'regional_soul_lantern',

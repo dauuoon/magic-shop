@@ -2,23 +2,38 @@ import { create } from 'zustand'
 import { DUNGEONS } from '../data/dungeons'
 import { ITEMS } from '../data/items'
 import { CRAFTING_MATERIALS } from '../data/items'
+import { RECIPES } from '../data/recipes'
+import { getCraftResultItemId, isValidCraftRatios } from '../data/itemCrafting'
+import type { CraftRatios } from '../data/itemCrafting'
 import { INITIAL_MANA, LEGACY_ENERGY_STORAGE_KEY, MANA_REGEN_MS, MANA_STORAGE_KEY, MAX_MANA, MANA_PER_EXPLORE } from '../data/constants'
 import { EXP_TO_NEXT } from '../data/levels'
 import { getLevelUpRewardsForLevel } from '../data/economy'
 import { getLevelTitle } from '../data/levelTitles'
 import { REGIONS } from '../data/regions'
 import { SPIRITS } from '../data/spirits'
+import {
+  createEmptyScheduleState,
+  createEmptyScheduleMarketState,
+  getLocalDateKey,
+  getScheduleActivityCost,
+  SCHEDULE_WEEKDAYS,
+  sanitizeScheduleMarketState,
+  SCHEDULE_ACTION_SETTINGS,
+  sanitizeScheduleState,
+  validateScheduleAssignment,
+} from '../data/schedule'
+import type { ScheduleAssignment, ScheduleMarketState, ScheduleState, ScheduleValidationError, ScheduleWeekday } from '../data/schedule'
 import { clearSpiritSummonHistory } from './spiritSummonHistory'
 import { PROFILE_NICKNAME_STORAGE_KEY } from './profile'
 
-type Screen = 'loading' | 'main' | 'expedition' | 'book' | 'craft' | 'craftResult' | 'bag' | 'profile' | 'license' | 'map1' | 'map2' | 'map3' | 'map4' | 'map5' | 'spiritDetail' | 'exchange'
+type Screen = 'loading' | 'main' | 'expedition' | 'book' | 'craft' | 'craftResult' | 'bag' | 'profile' | 'license' | 'map1' | 'map2' | 'map3' | 'map4' | 'map5' | 'spiritDetail' | 'exchange' | 'wagon' | 'schedule'
 
 export const EXCHANGE_CYCLE_MS = 20 * 60 * 1000
 export const EXCHANGE_REFRESH_COSTS = [30, 60, 90] as const
 export const EXCHANGE_MAX_REFRESH_PER_CYCLE = EXCHANGE_REFRESH_COSTS.length
 export const SPIRIT_COMMUNICATION_DAILY_LIMIT = 3
 
-type ExchangeOfferKind = 'material' | 'fragment'
+type ExchangeOfferKind = 'material'
 
 export type ExchangeOffer = {
   id: string
@@ -57,14 +72,19 @@ export type SpiritCommunicationRewardResult = {
 
 type CraftResult = {
   spiritId: string | null
+  craftedItemId?: string | null
   requestText: string
   success: boolean
   candidateSpiritIds: string[]
   materialIds: [string, string, string]
   matchRate?: number | null
-  resultMode?: 'craft' | 'awakening'
+  resultMode?: 'craft' | 'awakening' | 'itemCraft'
   questRewardGold?: number
 }
+
+type ItemCraftResult =
+  | { ok: true; itemId: string }
+  | { ok: false; reason: 'invalidSelection' | 'unknownRecipe' | 'insufficientMaterials' | 'storage' }
 
 type PersistedGameState = {
   level: number
@@ -73,6 +93,8 @@ type PersistedGameState = {
   inventory: Record<string, number>
   mana: number
   manaUpdatedAt: number | null
+  preparedScheduleTradeIds?: string[]
+  scheduleMarket?: ScheduleMarketState
 }
 
 type PersistedNotificationSeenState = {
@@ -158,6 +180,7 @@ type AppState = {
   setItemCount: (id: string, count: number) => void
   addItem: (id: string, delta?: number) => void
   consumeItem: (id: string, delta?: number) => void
+  craftItemFromMaterials: (materialIds: [string, string, string], ratios: CraftRatios) => ItemCraftResult
   coins: number
   addCoins: (delta?: number) => void
   spendCoins: (delta?: number) => number
@@ -170,6 +193,15 @@ type AppState = {
   tutorialCompleted: boolean
   completeTutorial: () => void
   resetTutorial: () => void
+  scheduleState: ScheduleState
+  scheduleMarket: ScheduleMarketState
+  preparedScheduleTradeIds: string[]
+  saveScheduleAssignment: (day: ScheduleWeekday, assignment: ScheduleAssignment | null) => ScheduleValidationError | null
+  confirmScheduleTrip: () => ScheduleValidationError | null
+  startScheduleActivity: (day: ScheduleWeekday) => ScheduleValidationError | null
+  closeScheduleMarket: () => boolean
+  finishScheduleDay: (day: ScheduleWeekday) => boolean
+  clearActiveScheduleActivity: () => void
   resetGameData: () => void
 }
 
@@ -209,6 +241,7 @@ const NOTIFICATION_SEEN_STORAGE_KEY = 'spiria.notification-seen.v1'
 const EXCHANGE_STORAGE_KEY = 'spiria.exchange.v1'
 const SPIRIT_COMM_REWARD_STORAGE_KEY = 'spiria.spirit-communication-reward.v1'
 const TUTORIAL_COMPLETED_STORAGE_KEY = 'spiria.tutorial-completed.v1'
+const SCHEDULE_STORAGE_KEY = 'spiria.schedule.v1'
 const INITIAL_LEVEL = 1
 const INITIAL_COINS = 1250
 
@@ -237,6 +270,10 @@ const loadGameState = (): PersistedGameState | null => {
       inventory: parsed.inventory ?? {},
       mana: Math.max(0, Math.floor(parsed.mana ?? INITIAL_MANA)),
       manaUpdatedAt: parsed.manaUpdatedAt ?? null,
+      preparedScheduleTradeIds: Array.isArray(parsed.preparedScheduleTradeIds)
+        ? parsed.preparedScheduleTradeIds.filter((value): value is string => typeof value === 'string')
+        : [],
+      scheduleMarket: sanitizeScheduleMarketState(parsed.scheduleMarket),
     }
   } catch {
     return null
@@ -245,10 +282,41 @@ const loadGameState = (): PersistedGameState | null => {
 
 const saveGameState = (state: PersistedGameState) => {
   try {
-    localStorage.setItem(GAME_STATE_STORAGE_KEY, JSON.stringify(state))
+    const raw = localStorage.getItem(GAME_STATE_STORAGE_KEY)
+    const previous = raw ? JSON.parse(raw) as Partial<PersistedGameState> : {}
+    localStorage.setItem(GAME_STATE_STORAGE_KEY, JSON.stringify({
+      ...previous,
+      ...state,
+      preparedScheduleTradeIds: state.preparedScheduleTradeIds ?? previous.preparedScheduleTradeIds ?? [],
+      scheduleMarket: state.scheduleMarket ?? sanitizeScheduleMarketState(previous.scheduleMarket),
+    }))
   } catch {
     // ignore
   }
+}
+
+const saveGameStateStrict = (state: PersistedGameState) => {
+  const raw = localStorage.getItem(GAME_STATE_STORAGE_KEY)
+  const previous = raw ? JSON.parse(raw) as Partial<PersistedGameState> : {}
+  localStorage.setItem(GAME_STATE_STORAGE_KEY, JSON.stringify({
+    ...previous,
+    ...state,
+    preparedScheduleTradeIds: state.preparedScheduleTradeIds ?? previous.preparedScheduleTradeIds ?? [],
+    scheduleMarket: state.scheduleMarket ?? sanitizeScheduleMarketState(previous.scheduleMarket),
+  }))
+}
+
+const loadScheduleState = (): ScheduleState => {
+  try {
+    const raw = localStorage.getItem(SCHEDULE_STORAGE_KEY)
+    return raw ? sanitizeScheduleState(JSON.parse(raw)) : createEmptyScheduleState()
+  } catch {
+    return createEmptyScheduleState()
+  }
+}
+
+const saveScheduleState = (state: ScheduleState) => {
+  localStorage.setItem(SCHEDULE_STORAGE_KEY, JSON.stringify(state))
 }
 
 const loadDiscoveredSpiritIds = (): string[] => {
@@ -282,7 +350,6 @@ const createInitialInventory = () => {
       water: 4,
       fire: 2,
       gem: 1,
-      fragment_spirit_soyo: 6,
       forest_trace: 2,
       wind_trace: 1,
     })
@@ -298,6 +365,8 @@ const createFreshGameState = (): PersistedGameState => ({
   inventory: Object.fromEntries(ITEMS.map((it) => [it.id, 0])) as Record<string, number>,
   mana: INITIAL_MANA,
   manaUpdatedAt: null,
+  preparedScheduleTradeIds: [],
+  scheduleMarket: createEmptyScheduleMarketState(),
 })
 
 const createEmptyExplorationProgress = (): ExplorationProgress => ({
@@ -440,26 +509,6 @@ const createMaterialOffer = (itemId: string, category: 'nature' | 'element' | 's
   }
 }
 
-const createFragmentOffer = (spiritId: string, spiritRarity: string | undefined, slot: number): ExchangeOffer => {
-  const amount = randomInt(2, 5)
-  const rarityBonus = spiritRarity === 'legendary'
-    ? 50
-    : spiritRarity === 'epic'
-      ? 30
-      : spiritRarity === 'rare'
-        ? 20
-        : 10
-  const cost = amount * 25 + rarityBonus
-  return {
-    id: `fragment-${slot}`,
-    kind: 'fragment',
-    receiveItemId: `fragment_${spiritId}`,
-    receiveAmount: amount,
-    costCoins: cost,
-    purchased: false,
-  }
-}
-
 const generateExchangeOffers = (): ExchangeOffer[] => {
   const materialWeightsByCategory = {
     nature: 1.8,
@@ -472,17 +521,7 @@ const generateExchangeOffers = (): ExchangeOffer[] => {
     (item) => materialWeightsByCategory[item.materialCategory],
     3,
   )
-  const materialOffers = materialPicks.map((item, index) => createMaterialOffer(item.id, item.materialCategory, index + 1))
-
-  const spiritPool = SPIRITS.filter((spirit) => ITEMS.some((item) => item.id === `fragment_${spirit.id}`))
-  const fragmentPicks = pickUniqueWeighted(
-    spiritPool,
-    (spirit) => spirit.rarity === 'legendary' ? 0.55 : spirit.rarity === 'epic' ? 0.8 : spirit.rarity === 'rare' ? 1.15 : 1.4,
-    3,
-  )
-  const fragmentOffers = fragmentPicks.map((spirit, index) => createFragmentOffer(spirit.id, spirit.rarity, index + 1))
-
-  return [...materialOffers, ...fragmentOffers]
+  return materialPicks.map((item, index) => createMaterialOffer(item.id, item.materialCategory, index + 1))
 }
 
 const createExchangeState = (startedAt = Date.now()): ExchangeState => ({
@@ -499,15 +538,20 @@ const loadExchangeState = (): ExchangeState | null => {
     const parsed = JSON.parse(raw) as Partial<ExchangeState>
     if (!parsed || typeof parsed !== 'object') return null
     if (typeof parsed.cycleStartedAt !== 'number' || typeof parsed.cycleEndsAt !== 'number') return null
-    if (!Array.isArray(parsed.offers) || parsed.offers.length !== 6) return null
+    if (!Array.isArray(parsed.offers)) return null
+    const materialOffers = parsed.offers.filter((offer) => (
+      offer?.kind === 'material'
+      && CRAFTING_MATERIALS.some((item) => item.id === offer.receiveItemId)
+    ))
+    if (materialOffers.length !== 3) return null
     return {
       cycleStartedAt: parsed.cycleStartedAt,
       cycleEndsAt: parsed.cycleEndsAt,
       refreshUsedCount: Math.max(0, Math.min(EXCHANGE_MAX_REFRESH_PER_CYCLE, Math.floor(parsed.refreshUsedCount ?? 0))),
-      offers: parsed.offers.map((offer, index) => ({
+      offers: materialOffers.map((offer, index) => ({
         id: typeof offer.id === 'string' ? offer.id : `offer-${index + 1}`,
-        kind: offer.kind === 'fragment' ? 'fragment' : 'material',
-        receiveItemId: typeof offer.receiveItemId === 'string' ? offer.receiveItemId : 'flower',
+        kind: 'material',
+        receiveItemId: offer.receiveItemId,
         receiveAmount: Math.max(1, Math.floor(offer.receiveAmount ?? 1)),
         costCoins: Math.max(1, Math.floor(offer.costCoins ?? 1)),
         purchased: offer.purchased === true,
@@ -609,6 +653,9 @@ const loadedExchangeState = loadExchangeState()
 const initialExchangeState = ensureExchangeStateFresh(loadedExchangeState ?? createExchangeState())
 const initialSpiritCommunicationRewards = loadSpiritCommunicationRewardState()
 const initialTutorialCompleted = loadTutorialCompleted()
+const initialScheduleState = loadScheduleState()
+const initialScheduleMarket = persistedGameState?.scheduleMarket ?? createEmptyScheduleMarketState()
+const initialPreparedScheduleTradeIds = persistedGameState?.preparedScheduleTradeIds ?? []
 const initialNotificationSeenState = loadNotificationSeenState({
   seenDiscoveredSpiritCount: persistedDiscoveredSpiritIds.length,
   seenOwnedItemTypeCount: countOwnedItemType(initialInventoryWithPersisted),
@@ -1139,6 +1186,202 @@ const useAppStore = create<AppState>((set, get) => ({
     saveTutorialCompleted(false)
     set({ tutorialCompleted: false })
   },
+  scheduleState: initialScheduleState,
+  scheduleMarket: initialScheduleMarket,
+  preparedScheduleTradeIds: initialPreparedScheduleTradeIds,
+  saveScheduleAssignment: (day, assignment) => {
+    const current = get().scheduleState
+    if (current.trip.status === 'inProgress' || current.trip.status === 'completed') return 'tripInProgress'
+    if (assignment) {
+      const error = validateScheduleAssignment(assignment, get().level)
+      if (error) return error
+    }
+    const trip = {
+      ...current.trip,
+      status: current.trip.status === 'confirmed' ? 'draft' as const : current.trip.status,
+      assignments: { ...current.trip.assignments, [day]: assignment },
+      confirmedAt: current.trip.status === 'confirmed' ? null : current.trip.confirmedAt,
+    }
+    const next = { ...current, trip }
+    try {
+      saveScheduleState(next)
+    } catch {
+      return 'storage'
+    }
+    set({ scheduleState: next })
+    return null
+  },
+  confirmScheduleTrip: () => {
+    const current = get().scheduleState
+    if (current.trip.status === 'inProgress' || current.trip.status === 'completed') return 'tripInProgress'
+    for (const assignment of Object.values(current.trip.assignments)) {
+      if (!assignment) return 'missingDays'
+      const error = validateScheduleAssignment(assignment, get().level)
+      if (error) return error
+    }
+    const next = {
+      ...current,
+      trip: { ...current.trip, status: 'confirmed' as const, confirmedAt: Date.now() },
+    }
+    try {
+      saveScheduleState(next)
+    } catch {
+      return 'storage'
+    }
+    set({ scheduleState: next })
+    return null
+  },
+  startScheduleActivity: (day) => {
+    const current = get().scheduleState
+    if (current.trip.status !== 'confirmed' && current.trip.status !== 'inProgress') return 'notConfirmed'
+    if (current.trip.activeDay === day) return null
+    if (current.trip.startedDays.includes(day)) return 'alreadyStarted'
+    const currentDay = current.trip.currentDay ?? (current.trip.status === 'confirmed' ? SCHEDULE_WEEKDAYS[0].id : null)
+    if (currentDay !== day) return 'notConfirmed'
+    for (const assignment of Object.values(current.trip.assignments)) {
+      if (!assignment) return 'missingDays'
+      const error = validateScheduleAssignment(assignment, get().level)
+      if (error) return error
+    }
+    const assignment = current.trip.assignments[day]
+    if (!assignment) return 'missingDays'
+    const validationError = validateScheduleAssignment(assignment, get().level)
+    if (validationError) return validationError
+
+    const actionDateKey = `${getLocalDateKey()}:${day}`
+    const usage = current.actionUsage.dateKey === actionDateKey
+      ? current.actionUsage
+      : { dateKey: actionDateKey, used: 0 }
+    const cost = getScheduleActivityCost(assignment.activity)
+    if (usage.used + cost > SCHEDULE_ACTION_SETTINGS.dailyLimit) return 'dailyLimit'
+
+    let nextMarket = get().scheduleMarket
+    if (assignment.activity === 'trade') {
+      if (nextMarket.tripId !== current.trip.id || nextMarket.day !== day) {
+        nextMarket = {
+          tripId: current.trip.id,
+          day,
+          phase: 'stocking',
+          displayedProductId: null,
+          salesCount: 0,
+          revenue: 0,
+          returnedCount: 0,
+        }
+      }
+      const state = get()
+      try {
+        saveGameStateStrict({
+          level: state.level,
+          expInLevel: state.expInLevel,
+          coins: state.coins,
+          inventory: state.inventory,
+          mana: state.mana,
+          manaUpdatedAt: state.manaUpdatedAt,
+          preparedScheduleTradeIds: state.preparedScheduleTradeIds,
+          scheduleMarket: nextMarket,
+        })
+      } catch {
+        return 'storage'
+      }
+      set({ scheduleMarket: nextMarket })
+    }
+
+    const next: ScheduleState = {
+      actionUsage: { ...usage, used: usage.used + cost },
+      trip: {
+        ...current.trip,
+        status: 'inProgress',
+        startedDays: [...current.trip.startedDays, day],
+        currentDay,
+        activeDay: day,
+      },
+    }
+    try {
+      saveScheduleState(next)
+    } catch {
+      return 'storage'
+    }
+    set({
+      scheduleState: next,
+      ...(assignment.activity === 'trade'
+        ? { scheduleMarket: nextMarket }
+        : {}),
+    })
+    return null
+  },
+  closeScheduleMarket: () => {
+    const state = get()
+    const market = state.scheduleMarket
+    const trip = state.scheduleState.trip
+    const activeDay = trip.activeDay
+    if (!activeDay || market.tripId !== trip.id || market.day !== activeDay) return false
+    if (market.phase === 'settlement') return true
+    if (market.phase !== 'stocking' && market.phase !== 'selling') return false
+    const nextMarket: ScheduleMarketState = {
+      ...market,
+      phase: 'settlement',
+      displayedProductId: null,
+    }
+    try {
+      saveGameStateStrict({
+        level: state.level,
+        expInLevel: state.expInLevel,
+        coins: state.coins,
+        inventory: state.inventory,
+        mana: state.mana,
+        manaUpdatedAt: state.manaUpdatedAt,
+        preparedScheduleTradeIds: state.preparedScheduleTradeIds,
+        scheduleMarket: nextMarket,
+      })
+    } catch {
+      return false
+    }
+    set({ scheduleMarket: nextMarket })
+    return true
+  },
+  finishScheduleDay: (day) => {
+    const current = get().scheduleState
+    if (current.trip.status !== 'inProgress' || current.trip.currentDay !== day || current.trip.activeDay !== day) return false
+    const assignment = current.trip.assignments[day]
+    if (!assignment) return false
+    if (assignment.activity === 'trade') {
+      const market = get().scheduleMarket
+      if (market.tripId !== current.trip.id || market.day !== day || market.phase !== 'settlement') return false
+    }
+    const currentIndex = SCHEDULE_WEEKDAYS.findIndex(item => item.id === day)
+    const nextDay = SCHEDULE_WEEKDAYS[currentIndex + 1]?.id ?? null
+    const next: ScheduleState = {
+      ...current,
+      actionUsage: nextDay
+        ? { dateKey: `${getLocalDateKey()}:${nextDay}`, used: 0 }
+        : current.actionUsage,
+      trip: {
+        ...current.trip,
+        status: nextDay ? 'inProgress' : 'completed',
+        completedDays: [...current.trip.completedDays, day],
+        currentDay: nextDay,
+        activeDay: null,
+      },
+    }
+    try {
+      saveScheduleState(next)
+    } catch {
+      return false
+    }
+    set({ scheduleState: next })
+    return true
+  },
+  clearActiveScheduleActivity: () => {
+    const current = get().scheduleState
+    if (current.trip.activeDay === null) return
+    const next = { ...current, trip: { ...current.trip, activeDay: null } }
+    try {
+      saveScheduleState(next)
+    } catch {
+      return
+    }
+    set({ scheduleState: next })
+  },
   resetGameData: () => {
     const fresh = createFreshGameState()
     try {
@@ -1154,6 +1397,7 @@ const useAppStore = create<AppState>((set, get) => ({
       localStorage.removeItem(SPIRIT_COMM_REWARD_STORAGE_KEY)
       localStorage.removeItem(TUTORIAL_COMPLETED_STORAGE_KEY)
       localStorage.removeItem(PROFILE_NICKNAME_STORAGE_KEY)
+      localStorage.removeItem(SCHEDULE_STORAGE_KEY)
     } catch {
       // ignore storage errors
     }
@@ -1168,6 +1412,8 @@ const useAppStore = create<AppState>((set, get) => ({
     saveGameState(fresh)
     saveExchangeState(refreshedExchange)
     saveSpiritCommunicationRewardState(refreshedCommunicationRewards)
+    const freshScheduleState = createEmptyScheduleState()
+    saveScheduleState(freshScheduleState)
     const freshNotificationSeenState = {
       seenDiscoveredSpiritCount: 0,
       seenOwnedItemTypeCount: countOwnedItemType(fresh.inventory),
@@ -1179,6 +1425,9 @@ const useAppStore = create<AppState>((set, get) => ({
     set({
       progress: 0,
       screen: 'loading',
+      scheduleState: freshScheduleState,
+      scheduleMarket: fresh.scheduleMarket ?? createEmptyScheduleMarketState(),
+      preparedScheduleTradeIds: fresh.preparedScheduleTradeIds ?? [],
       craftResult: null,
       pendingLevelUp: null,
       showLevelUpPopup: false,
@@ -1235,6 +1484,49 @@ const useAppStore = create<AppState>((set, get) => ({
       mana: get().mana,
       manaUpdatedAt: get().manaUpdatedAt,
     })
+  },
+  craftItemFromMaterials: (materialIds, ratios) => {
+    const distinctMaterials = new Set(materialIds)
+    if (materialIds.length !== 3 || distinctMaterials.size !== 3 || !isValidCraftRatios(ratios) || materialIds.some((id) => !CRAFTING_MATERIALS.some((material) => material.id === id))) {
+      return { ok: false, reason: 'invalidSelection' }
+    }
+
+    const selectedKey = [...materialIds].sort().join('|')
+    const recipe = RECIPES.find((entry) => (
+      entry.resultItemId === 'star_footprint'
+      && [...entry.ingredientIds].sort().join('|') === selectedKey
+    ))
+    const resultItemId = getCraftResultItemId(materialIds, ratios)
+    if (!recipe || !resultItemId || !ITEMS.some((item) => item.id === resultItemId)) {
+      return { ok: false, reason: 'unknownRecipe' }
+    }
+
+    const state = get()
+    if (materialIds.some((id) => (state.inventory[id] ?? 0) < 1)) {
+      return { ok: false, reason: 'insufficientMaterials' }
+    }
+
+    const nextInventory = { ...state.inventory }
+    for (const id of materialIds) nextInventory[id] -= 1
+    nextInventory[resultItemId] = (nextInventory[resultItemId] ?? 0) + 1
+
+    try {
+      saveGameStateStrict({
+        level: state.level,
+        expInLevel: state.expInLevel,
+        coins: state.coins,
+        inventory: nextInventory,
+        mana: state.mana,
+        manaUpdatedAt: state.manaUpdatedAt,
+        preparedScheduleTradeIds: state.preparedScheduleTradeIds,
+        scheduleMarket: state.scheduleMarket,
+      })
+    } catch {
+      return { ok: false, reason: 'storage' }
+    }
+
+    set({ inventory: nextInventory })
+    return { ok: true, itemId: resultItemId }
   },
 }))
 

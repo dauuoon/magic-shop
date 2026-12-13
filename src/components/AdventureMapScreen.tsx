@@ -10,9 +10,8 @@ import SoftGlow from './SoftGlow'
 import { ITEMS, MATERIAL_ITEM_IDS, TRACE_ITEM_BY_STAGE } from '../data/items'
 import { EXPEDITION_REWARD_DRAFT } from '../data/drops'
 import { HIDDEN_STAGE_BALANCE } from '../data/hiddenStage'
-import { SPIRIT_FRAGMENT_ITEM_BY_STAGE } from '../data/progression'
 import { getRarityByItemId, RESULT_RARITY_UI, SPIRIT_RARITY_TOKENS } from '../data/rarity'
-import { SPIRITS } from '../data/spirits'
+import { SCHEDULE_WEEKDAYS } from '../data/schedule'
 import type { SpiritRarity } from '../types/game'
 
 type AdventureMapScreenProps = {
@@ -416,19 +415,28 @@ export default function AdventureMapScreen({
 }: AdventureMapScreenProps) {
   const viewportWidth = useSceneViewportWidth()
   const setScreen = useAppStore((s) => s.setScreen)
+  const clearActiveScheduleActivity = useAppStore((s) => s.clearActiveScheduleActivity)
+  const scheduleState = useAppStore((s) => s.scheduleState)
+  const finishScheduleDay = useAppStore((s) => s.finishScheduleDay)
   const activeHiddenStage = useAppStore((s) => s.activeHiddenStage)
   const addItem = useAppStore((s) => s.addItem)
   const consumeItem = useAppStore((s) => s.consumeItem)
   const addCoins = useAppStore((s) => s.addCoins)
   const addMana = useAppStore((s) => s.addMana)
   const gainExp = useAppStore((s) => s.gainExp)
-  const discoveredSpiritIds = useAppStore((s) => s.discoveredSpiritIds)
   const hiddenStageFirstClearByRegion = useAppStore((s) => s.hiddenStageFirstClearByRegion)
   const markHiddenStageFirstClear = useAppStore((s) => s.markHiddenStageFirstClear)
   const markExplorationDiscovery = useAppStore((s) => s.markExplorationDiscovery)
   const explorationProgress = useAppStore((s) => s.explorationProgressByStage[stage])
   const explorationProgressByStage = useAppStore((s) => s.explorationProgressByStage)
   const a = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`
+  const activeScheduleDay = scheduleState.trip.activeDay
+  const activeScheduleAssignment = activeScheduleDay ? scheduleState.trip.assignments[activeScheduleDay] : null
+  const isScheduledExploration = activeScheduleAssignment?.activity === 'explore'
+    && activeScheduleAssignment.regionId === DUNGEONS[stage - 1]?.id
+  const nextScheduleDayLabel = activeScheduleDay
+    ? SCHEDULE_WEEKDAYS[SCHEDULE_WEEKDAYS.findIndex(day => day.id === activeScheduleDay) + 1]?.label ?? '출장 완료'
+    : '다음 날'
 
   const [used, setUsed] = useState(0)
   const [showExitConfirm, setShowExitConfirm] = useState(false)
@@ -895,13 +903,7 @@ export default function AdventureMapScreen({
 
     const traceItemId = TRACE_ITEM_BY_STAGE[stage]
     const traceDef = getItemDef(traceItemId)
-    const fragmentItemId = SPIRIT_FRAGMENT_ITEM_BY_STAGE[stage]
-    const fragmentDef = getItemDef(fragmentItemId)
-
     const traceCount = EXPEDITION_REWARD_DRAFT.traceDropAmountMin + Math.floor(Math.random() * (EXPEDITION_REWARD_DRAFT.traceDropAmountMax - EXPEDITION_REWARD_DRAFT.traceDropAmountMin + 1))
-    const fragmentCount = Math.random() < EXPEDITION_REWARD_DRAFT.spiritFragmentDropChance
-      ? EXPEDITION_REWARD_DRAFT.spiritFragmentDropAmountMin + Math.floor(Math.random() * (EXPEDITION_REWARD_DRAFT.spiritFragmentDropAmountMax - EXPEDITION_REWARD_DRAFT.spiritFragmentDropAmountMin + 1))
-      : 0
 
     const etcRewards: ExploreResult['etcRewards'] = []
     if (traceDef) {
@@ -913,16 +915,6 @@ export default function AdventureMapScreen({
         rarity: getRarityByItemId(traceDef.id, '기타'),
       })
     }
-    if (fragmentDef && fragmentCount > 0) {
-      etcRewards.push({
-        id: fragmentDef.id,
-        name: fragmentDef.name,
-        count: fragmentCount,
-        iconSrc: a(fragmentDef.icon ?? 'assets/item/it/it_soul.png'),
-        rarity: getRarityByItemId(fragmentDef.id, '기타'),
-      })
-    }
-
     const itemRewards: ExploreResult['itemRewards'] = []
     if (matDef) {
       itemRewards.push({
@@ -963,21 +955,6 @@ export default function AdventureMapScreen({
   const buildHiddenStageRewardResult = useCallback((isFirstClear: boolean): ExploreResult => {
     const profile = isFirstClear ? HIDDEN_STAGE_BALANCE.firstClear : HIDDEN_STAGE_BALANCE.repeatClear
 
-    const fragmentItemBySpiritId = new Map(
-      ITEMS
-        .filter((item) => item.id.startsWith('fragment_spirit_'))
-        .map((item) => [item.id.replace(/^fragment_/, ''), item] as const),
-    )
-
-    const validSpiritIds = SPIRITS
-      .map((spirit) => spirit.id)
-      .filter((spiritId) => fragmentItemBySpiritId.has(spiritId))
-
-    const undiscoveredSpiritIds = validSpiritIds.filter((spiritId) => !discoveredSpiritIds.includes(spiritId))
-    const candidateSpiritIds = undiscoveredSpiritIds.length > 0 ? undiscoveredSpiritIds : validSpiritIds
-    const selectedSpiritId = candidateSpiritIds[Math.floor(Math.random() * candidateSpiritIds.length)]
-    const selectedFragmentItem = selectedSpiritId ? fragmentItemBySpiritId.get(selectedSpiritId) ?? null : null
-
     const materialTypeCount = randomIntInclusive(profile.materialTotalMin, profile.materialTotalMax)
     const materialAmountPerType = 5
     const materialCounts = new Map<string, number>()
@@ -998,17 +975,6 @@ export default function AdventureMapScreen({
       }
     })
 
-    const fragmentRewards: ExploreResult['itemRewards'] = selectedFragmentItem
-      ? [{
-          id: selectedFragmentItem.id,
-          name: selectedFragmentItem.name,
-          count: profile.fragmentAmount,
-          iconSrc: a(selectedFragmentItem.icon ?? 'assets/item/it/it_soul.png'),
-          category: '기타' as const,
-          rarity: getRarityByItemId(selectedFragmentItem.id, '기타'),
-        }]
-      : []
-
     const mana = Math.random() < HIDDEN_STAGE_BALANCE.manaBonusChance ? HIDDEN_STAGE_BALANCE.manaBonusAmount : 0
     const materialTotal = Array.from(materialCounts.values()).reduce((sum, count) => sum + count, 0)
 
@@ -1017,16 +983,10 @@ export default function AdventureMapScreen({
       gold: profile.gold,
       materials: materialTotal,
       mana,
-      etcRewards: fragmentRewards.map((reward) => ({
-        id: reward.id,
-        name: reward.name,
-        count: reward.count,
-        iconSrc: reward.iconSrc,
-        rarity: reward.rarity,
-      })),
-      itemRewards: [...materialRewards, ...fragmentRewards],
+      etcRewards: [],
+      itemRewards: materialRewards,
     }
-  }, [a, discoveredSpiritIds, getItemDef, randomIntInclusive])
+  }, [a, getItemDef, randomIntInclusive])
 
   const randomAngle = () => (Math.random() < 0.5 ? -1 : 1) * (0.35 + Math.random() * 0.35)
 
@@ -2464,6 +2424,7 @@ export default function AdventureMapScreen({
           onCancel={() => setShowExitConfirm(false)}
           onExit={() => {
             setShowExitConfirm(false)
+            if (!isScheduledExploration) clearActiveScheduleActivity()
             setScreen('expedition')
           }}
         />
@@ -2474,12 +2435,27 @@ export default function AdventureMapScreen({
           a={a}
           result={result}
           showLevelUpBadge={showLevelUpBadge}
+          scheduleNextDayLabel={isScheduledExploration ? nextScheduleDayLabel : undefined}
           onGoMain={() => {
+            if (isScheduledExploration && activeScheduleDay) {
+              if (!finishScheduleDay(activeScheduleDay)) return
+              setShowResult(false)
+              setScreen('schedule')
+              return
+            }
             setShowResult(false)
+            clearActiveScheduleActivity()
             setScreen('main')
           }}
           onGoExpeditionMap={() => {
+            if (isScheduledExploration && activeScheduleDay) {
+              if (!finishScheduleDay(activeScheduleDay)) return
+              setShowResult(false)
+              setScreen('schedule')
+              return
+            }
             setShowResult(false)
+            clearActiveScheduleActivity()
             setScreen('expedition')
           }}
         />
@@ -3500,12 +3476,14 @@ function ResultModal({
   a,
   result,
   showLevelUpBadge,
+  scheduleNextDayLabel,
   onGoMain,
   onGoExpeditionMap,
 }: {
   a: (path: string) => string
   result: ExploreResult
   showLevelUpBadge: boolean
+  scheduleNextDayLabel?: string
   onGoMain: () => void
   onGoExpeditionMap: () => void
 }) {
@@ -3601,6 +3579,26 @@ function ResultModal({
           </div>
 
           <div className="relative z-[1] mt-3 w-full max-w-[360px] flex items-center justify-center gap-2">
+            {scheduleNextDayLabel ? (
+              <button
+                type="button"
+                onClick={() => {
+                  playSfx(TAP_SFX_PATH, 0.85)
+                  onGoMain()
+                }}
+                data-suppress-tap-sfx="true"
+                className="relative h-11 w-[176px] max-w-full rounded-xl overflow-hidden border border-[#e4cda1]/40 bg-[rgba(132,99,56,0.45)] text-white transition-transform duration-100 active:scale-95"
+              >
+                <img
+                  src={a('assets/particle/btn_bg_brown.png')}
+                  alt=""
+                  className="absolute inset-0 w-full h-full object-cover opacity-62"
+                  draggable={false}
+                />
+                <span className="relative z-[1] inline-block -translate-y-[3px] text-[15px] font-bold tracking-wide">{scheduleNextDayLabel} 확인</span>
+              </button>
+            ) : (
+            <>
             <button
               type="button"
               onClick={() => {
@@ -3636,6 +3634,8 @@ function ResultModal({
               />
               <span className="relative z-[1] inline-block -translate-y-[3px] text-[15px] font-bold tracking-wide">탐험 맵으로</span>
             </button>
+            </>
+            )}
           </div>
         </div>
       </motion.div>

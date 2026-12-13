@@ -2,7 +2,6 @@
 // Source of truth: balance/Spiria_Game_Balance_v1.0.xlsx (09_Economy hidden_stage_* keys)
 
 export type HiddenStageClearReward = {
-  fragmentAmount: number
   exp: number
   gold: number
   materialTotalMin: number
@@ -14,14 +13,12 @@ export const HIDDEN_STAGE_BALANCE = {
   manaBonusAmount: 1,
   manaBonusChance: 0.05,
   firstClear: {
-    fragmentAmount: 30,
     exp: 230,
     gold: 200,
     materialTotalMin: 5,
     materialTotalMax: 5,
   },
   repeatClear: {
-    fragmentAmount: 20,
     exp: 120,
     gold: 100,
     materialTotalMin: 3,

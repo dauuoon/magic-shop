@@ -12,7 +12,7 @@ const AMB_MAP3_ICE = `${import.meta.env.BASE_URL}assets/sound/ice.mp3`
 const AMB_MAP4_FIRE = `${import.meta.env.BASE_URL}assets/sound/fire.mp3`
 const AMB_MAP5_WATER = `${import.meta.env.BASE_URL}assets/sound/water.mp3`
 
-export default function BgmPlayer() {
+export default function BgmPlayer({ enabled }: { enabled: boolean }) {
   const audioRef1 = useRef<HTMLAudioElement | null>(null)
   const audioRef2 = useRef<HTMLAudioElement | null>(null)
   const expeditionRef = useRef<HTMLAudioElement | null>(null)
@@ -23,7 +23,6 @@ export default function BgmPlayer() {
   const ambMap4Ref = useRef<HTMLAudioElement | null>(null)
   const ambMap5Ref = useRef<HTMLAudioElement | null>(null)
   const interactionHooked = useRef(false)
-  const [enabled, setEnabled] = useState(true)
   const [temporarilyPaused, setTemporarilyPaused] = useState(false)
   const screen = useAppStore(s => s.screen)
   const activeHiddenStage = useAppStore(s => s.activeHiddenStage)
@@ -249,15 +248,5 @@ export default function BgmPlayer() {
 
   if (!import.meta.env.DEV) return null
 
-  return (
-    <button
-      type="button"
-      onClick={() => setEnabled(v => !v)}
-      className="fixed left-2 bottom-2 z-[70] px-2 py-1 rounded text-[10px] tracking-tight bg-white/10 text-white/70 hover:bg-white/20 hover:text-white/90 transition"
-      aria-label="배경 음악 토글"
-      title={enabled ? 'BGM: ON' : 'BGM: OFF'}
-    >
-      {enabled ? 'BGM ON' : 'BGM OFF'}
-    </button>
-  )
+  return null
 }

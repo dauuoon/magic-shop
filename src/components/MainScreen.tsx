@@ -316,7 +316,7 @@ export default function MainScreen() {
                 />
                 <div className="absolute inset-0 flex items-center justify-center">
                   <span className="-translate-y-[2px] inline-block font-semibold tracking-wide text-[#fff1b3]" style={{ fontSize: `${Math.min(16, Math.max(13, viewportWidth * 0.032))}px` }}>
-                    정령 빚기
+                    아이템 제작
                   </span>
                 </div>
               </div>
@@ -328,6 +328,15 @@ export default function MainScreen() {
             <img src={resolveSceneAsset(getLayerImage(layer))} alt={layer.name} draggable={false} className="h-full w-full" style={{ objectFit: layer.imageFit ?? 'contain' }} />
           </motion.button>
         ))}
+        <motion.button
+          type="button"
+          aria-label="출장 일정"
+          whileTap={{ scale: 0.96 }}
+          onClick={() => setScreen('schedule')}
+          className="absolute left-1/2 top-[385px] z-[10] flex h-[58px] w-[156px] -translate-x-1/2 items-center justify-center rounded-md border border-[#d6b88f]/55 bg-[rgba(17,21,28,0.82)] text-[16px] font-semibold text-[#f2dfbd] shadow-[0_8px_24px_rgba(0,0,0,0.35)] backdrop-blur-sm"
+        >
+          출장 일정
+        </motion.button>
       </div>
 
     </div>

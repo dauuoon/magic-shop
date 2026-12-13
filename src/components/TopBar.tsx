@@ -5,9 +5,11 @@ type Props = {
   onBack?: () => void
   title?: string
   hideResources?: boolean
+  backDisabled?: boolean
+  backImage?: string
 }
 
-export default function TopBar({ onBack, title, hideResources = false }: Props) {
+export default function TopBar({ onBack, title, hideResources = false, backDisabled = false, backImage = 'assets/particle/back.png' }: Props) {
   const setScreen = useAppStore((s) => s.setScreen)
   const mana = useAppStore((s) => s.mana)
   const coins = useAppStore((s) => s.coins)
@@ -20,13 +22,14 @@ export default function TopBar({ onBack, title, hideResources = false }: Props) 
       <div className="flex items-center gap-3">
         <motion.button
           type="button"
-          whileTap={{ scale: 0.95 }}
+          disabled={backDisabled}
+          whileTap={backDisabled ? undefined : { scale: 0.95 }}
           onClick={handleBack}
-          className="relative inline-flex items-center justify-center w-[48px] h-[48px] p-0 bg-transparent border-0 text-white shadow-none"
+          className={`relative inline-flex items-center justify-center w-[48px] h-[48px] p-0 bg-transparent border-0 text-white shadow-none ${backDisabled ? 'cursor-not-allowed opacity-45' : ''}`}
           aria-label="뒤로"
         >
           <span aria-hidden className="pointer-events-none absolute -inset-1 rounded-full bg-[radial-gradient(closest-side,rgba(227,189,135,0.45),rgba(227,189,135,0)_75%)] blur-[12px]" />
-          <img src={a('assets/particle/back.png')} alt="뒤로" className="w-[48px] h-[48px] object-contain" draggable={false} />
+          <img src={a(backImage)} alt="뒤로" className="w-[48px] h-[48px] object-contain" draggable={false} />
         </motion.button>
         {title && (
           <div className="text-[#d5bd8a] text-[16px] font-extrabold tracking-wide drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]">

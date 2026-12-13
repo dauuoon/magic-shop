@@ -4,7 +4,6 @@ import TopBar from './TopBar'
 import ParticlesCanvas from './ParticlesCanvas'
 import useAppStore, { EXCHANGE_MAX_REFRESH_PER_CYCLE, EXCHANGE_REFRESH_COSTS } from '../lib/store'
 import { ITEMS } from '../data/items'
-import { SPIRITS } from '../data/spirits'
 
 type UiMessage = {
   id: number
@@ -53,17 +52,12 @@ export default function ExchangeScreen() {
     return new Map(ITEMS.map((item) => [item.id, item]))
   }, [])
 
-  const spiritNameByFragmentId = useMemo(() => {
-    return new Map(SPIRITS.map((spirit) => [`fragment_${spirit.id}`, spirit.name]))
-  }, [])
-
   const nextRefreshCost = exchange.refreshUsedCount < EXCHANGE_MAX_REFRESH_PER_CYCLE
     ? EXCHANGE_REFRESH_COSTS[exchange.refreshUsedCount]
     : null
   const canRefresh = nextRefreshCost !== null && coins >= nextRefreshCost
 
   const materialOffers = exchange.offers.filter((offer) => offer.kind === 'material')
-  const fragmentOffers = exchange.offers.filter((offer) => offer.kind === 'fragment')
   const remainText = formatRemaining(exchange.cycleEndsAt - nowMs)
 
   const playExchangeSfx = () => {
@@ -171,7 +165,6 @@ export default function ExchangeScreen() {
                 return (
                   <OfferRow
                     key={offer.id}
-                    kind="material"
                     goldIcon={goldIcon}
                     brownButtonBg={brownButtonBg}
                     silverButtonBg={silverButtonBg}
@@ -188,31 +181,6 @@ export default function ExchangeScreen() {
             </div>
           </section>
 
-          <section className="mt-[35px]">
-            <h3 className="px-1 text-[14px] font-semibold text-[#f6d7ab]">정령 조각 교환</h3>
-            <div className="mt-2 space-y-2">
-              {fragmentOffers.map((offer) => {
-                const item = byId.get(offer.receiveItemId)
-                const spiritName = spiritNameByFragmentId.get(offer.receiveItemId)
-                return (
-                  <OfferRow
-                    key={offer.id}
-                    kind="fragment"
-                    goldIcon={goldIcon}
-                    brownButtonBg={brownButtonBg}
-                    silverButtonBg={silverButtonBg}
-                    icon={item?.icon ? a(item.icon) : a('assets/item/it/it_soul.png')}
-                    name={item?.name ?? `${spiritName ?? '정령'}의 조각`}
-                    amount={offer.receiveAmount}
-                    cost={offer.costCoins}
-                    purchased={offer.purchased}
-                    disabled={offer.purchased || coins < offer.costCoins}
-                    onBuy={() => onBuy(offer.id)}
-                  />
-                )
-              })}
-            </div>
-          </section>
         </div>
       </div>
 
@@ -232,7 +200,6 @@ export default function ExchangeScreen() {
 }
 
 function OfferRow({
-  kind,
   goldIcon,
   brownButtonBg,
   silverButtonBg,
@@ -244,7 +211,6 @@ function OfferRow({
   disabled,
   onBuy,
 }: {
-  kind: 'material' | 'fragment'
   goldIcon: string
   brownButtonBg: string
   silverButtonBg: string
@@ -256,10 +222,6 @@ function OfferRow({
   disabled: boolean
   onBuy: () => void
 }) {
-  const activeButtonClass = kind === 'material'
-    ? 'text-[#f4d98a]'
-    : 'text-[#f4d98a]'
-
   return (
     <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-[rgba(9,12,26,0.62)] px-3 py-2">
       <img src={icon} alt={name} className="h-12 w-12 object-contain" />
@@ -276,7 +238,7 @@ function OfferRow({
             ? 'text-[#d2d5da]'
             : disabled
               ? 'text-[#9f967f]'
-              : activeButtonClass
+              : 'text-[#f4d98a]'
         }`}
         style={{
           backgroundImage: `url(${purchased ? silverButtonBg : brownButtonBg})`,

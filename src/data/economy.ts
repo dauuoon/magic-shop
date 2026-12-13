@@ -12,7 +12,6 @@ export const CRAFT_SUCCESS_EXP_MAX = 36 as const
 export const CRAFT_SUCCESS_GOLD_MIN = 20 as const
 export const CRAFT_SUCCESS_GOLD_MAX = 40 as const
 export const CRAFT_SUCCESS_FIRST_DISCOVERY_GEM = 1 as const
-export const CRAFT_FAILURE_FRAGMENT_AMOUNT = 5 as const
 export const CRAFT_FAILURE_EXP = 12 as const
 export const CRAFT_FAILURE_GOLD_MIN = 5 as const
 export const CRAFT_FAILURE_GOLD_MAX = 10 as const
