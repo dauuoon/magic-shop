@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import { CRAFTING_MATERIALS } from '../data/items'
+import { MATERIAL_COLORS } from '../data/materialColors'
 import { moveCraftBoundary } from '../data/itemCrafting'
 import type { CraftRatios } from '../data/itemCrafting'
 
@@ -8,21 +9,6 @@ type Props = {
   materialIds: string[]
   ratios: CraftRatios
   onChange: (ratios: CraftRatios) => void
-}
-
-const MATERIAL_COLORS: Record<string, string> = {
-  flower: 'linear-gradient(#c97c9e,#88445f)',
-  ether: 'linear-gradient(#c97c9e,#88445f)',
-  leaf: 'linear-gradient(#76a96f,#476c45)',
-  soil: 'linear-gradient(#ab805d,#72513d)',
-  water: 'linear-gradient(#739bd2,#3d6198)',
-  wind: 'linear-gradient(#739bd2,#3d6198)',
-  fire: 'linear-gradient(#c9716b,#913f3e)',
-  star: 'linear-gradient(#d5ad5c,#957039)',
-  light: 'linear-gradient(#d5ad5c,#957039)',
-  moon: 'linear-gradient(#9b80c3,#604982)',
-  magic: 'linear-gradient(#9b80c3,#604982)',
-  gem: 'linear-gradient(#9b80c3,#604982)',
 }
 
 export default function CraftRatioSlider({ materialIds, ratios, onChange }: Props) {

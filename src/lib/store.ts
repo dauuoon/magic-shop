@@ -2,8 +2,8 @@ import { create } from 'zustand'
 import { DUNGEONS } from '../data/dungeons'
 import { ITEMS } from '../data/items'
 import { CRAFTING_MATERIALS } from '../data/items'
-import { RECIPES } from '../data/recipes'
-import { getCraftResultItemId, isValidCraftRatios } from '../data/itemCrafting'
+import { createCraftedItem, isValidCraftRatios } from '../data/itemCrafting'
+import type { CraftedItemDef } from '../data/itemCrafting'
 import type { CraftRatios } from '../data/itemCrafting'
 import { INITIAL_MANA, LEGACY_ENERGY_STORAGE_KEY, MANA_REGEN_MS, MANA_STORAGE_KEY, MAX_MANA, MANA_PER_EXPLORE } from '../data/constants'
 import { EXP_TO_NEXT } from '../data/levels'
@@ -84,7 +84,7 @@ type CraftResult = {
 
 type ItemCraftResult =
   | { ok: true; itemId: string }
-  | { ok: false; reason: 'invalidSelection' | 'unknownRecipe' | 'insufficientMaterials' | 'storage' }
+  | { ok: false; reason: 'invalidSelection' | 'insufficientMaterials' | 'storage' }
 
 type PersistedGameState = {
   level: number
@@ -95,6 +95,7 @@ type PersistedGameState = {
   manaUpdatedAt: number | null
   preparedScheduleTradeIds?: string[]
   scheduleMarket?: ScheduleMarketState
+  craftedItems?: Record<string, CraftedItemDef>
 }
 
 type PersistedNotificationSeenState = {
@@ -177,6 +178,7 @@ type AppState = {
   spendMana: (n?: number) => boolean
   recomputeMana: () => void
   inventory: Record<string, number>
+  craftedItems: Record<string, CraftedItemDef>
   setItemCount: (id: string, count: number) => void
   addItem: (id: string, delta?: number) => void
   consumeItem: (id: string, delta?: number) => void
@@ -245,13 +247,52 @@ const SCHEDULE_STORAGE_KEY = 'spiria.schedule.v1'
 const INITIAL_LEVEL = 1
 const INITIAL_COINS = 1250
 
-const countOwnedItemType = (inventory: Record<string, number>) => (
-  ITEMS.reduce((count, item) => count + ((inventory[item.id] ?? 0) > 0 ? 1 : 0), 0)
+const countOwnedItemType = (inventory: Record<string, number>, craftedItems: Record<string, CraftedItemDef> = {}) => (
+  [...ITEMS, ...Object.values(craftedItems)].reduce((count, item) => count + ((inventory[item.id] ?? 0) > 0 ? 1 : 0), 0)
 )
 
-const getOwnedItemIds = (inventory: Record<string, number>) => (
-  ITEMS.filter((item) => (inventory[item.id] ?? 0) > 0).map((item) => item.id)
+const getOwnedItemIds = (inventory: Record<string, number>, craftedItems: Record<string, CraftedItemDef> = {}) => (
+  [...ITEMS, ...Object.values(craftedItems)].filter((item) => (inventory[item.id] ?? 0) > 0).map((item) => item.id)
 )
+
+const sanitizeCraftedItems = (value: unknown): Record<string, CraftedItemDef> => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  return Object.entries(value as Record<string, unknown>).reduce<Record<string, CraftedItemDef>>((items, [id, entry]) => {
+    if (!id.startsWith('crafted_') || !entry || typeof entry !== 'object' || Array.isArray(entry)) return items
+    const item = entry as Partial<CraftedItemDef>
+    if (item.id !== id || typeof item.name !== 'string' || item.category !== '기타') return items
+    const idParts = id.slice('crafted_'.length).split('_')
+    const inferredMaterialIds = idParts.slice(0, 3)
+    const inferredModifierId = idParts[3]
+    const craftedMaterialIds = Array.isArray(item.craftedMaterialIds) && item.craftedMaterialIds.length === 3
+      ? item.craftedMaterialIds
+      : inferredMaterialIds
+    const modifierMaterialId = typeof item.modifierMaterialId === 'string' ? item.modifierMaterialId : inferredModifierId
+    if (
+      craftedMaterialIds.length !== 3
+      || new Set(craftedMaterialIds).size !== 3
+      || craftedMaterialIds.some((materialId) => !CRAFTING_MATERIALS.some((material) => material.id === materialId))
+      || !CRAFTING_MATERIALS.some((material) => material.id === modifierMaterialId)
+    ) return items
+    items[id] = {
+      id,
+      name: item.name,
+      category: '기타',
+      ...(typeof item.icon === 'string' ? { icon: item.icon } : {}),
+      craftedMaterialIds: [craftedMaterialIds[0], craftedMaterialIds[1], craftedMaterialIds[2]],
+      modifierMaterialId,
+    }
+    return items
+  }, {})
+}
+
+const LEGACY_REMOVED_ITEM_IDS = ['star_footprint', 'star_footprint_bright', 'star_footprint_old', 'star_footprint_deep'] as const
+
+const migrateRemovedItemInventory = (inventory: Record<string, number>) => {
+  const next = { ...inventory }
+  LEGACY_REMOVED_ITEM_IDS.forEach((id) => { delete next[id] })
+  return next
+}
 
 const getUnlockedStageCount = (level: number) => (
   DUNGEONS.reduce((count, dungeon) => count + (level >= dungeon.unlockLv ? 1 : 0), 0)
@@ -267,13 +308,14 @@ const loadGameState = (): PersistedGameState | null => {
       level: Math.max(1, Math.floor(parsed.level ?? INITIAL_LEVEL)),
       expInLevel: Math.max(0, Math.floor(parsed.expInLevel ?? 0)),
       coins: Math.max(0, Math.floor(parsed.coins ?? INITIAL_COINS)),
-      inventory: parsed.inventory ?? {},
+      inventory: migrateRemovedItemInventory(parsed.inventory ?? {}),
       mana: Math.max(0, Math.floor(parsed.mana ?? INITIAL_MANA)),
       manaUpdatedAt: parsed.manaUpdatedAt ?? null,
       preparedScheduleTradeIds: Array.isArray(parsed.preparedScheduleTradeIds)
         ? parsed.preparedScheduleTradeIds.filter((value): value is string => typeof value === 'string')
         : [],
       scheduleMarket: sanitizeScheduleMarketState(parsed.scheduleMarket),
+      craftedItems: sanitizeCraftedItems(parsed.craftedItems),
     }
   } catch {
     return null
@@ -289,6 +331,7 @@ const saveGameState = (state: PersistedGameState) => {
       ...state,
       preparedScheduleTradeIds: state.preparedScheduleTradeIds ?? previous.preparedScheduleTradeIds ?? [],
       scheduleMarket: state.scheduleMarket ?? sanitizeScheduleMarketState(previous.scheduleMarket),
+      craftedItems: state.craftedItems ?? previous.craftedItems ?? {},
     }))
   } catch {
     // ignore
@@ -303,6 +346,7 @@ const saveGameStateStrict = (state: PersistedGameState) => {
     ...state,
     preparedScheduleTradeIds: state.preparedScheduleTradeIds ?? previous.preparedScheduleTradeIds ?? [],
     scheduleMarket: state.scheduleMarket ?? sanitizeScheduleMarketState(previous.scheduleMarket),
+    craftedItems: state.craftedItems ?? previous.craftedItems ?? {},
   }))
 }
 
@@ -647,6 +691,7 @@ const persistedGameState = loadGameState()
 const persistedDiscoveredSpiritIds = loadDiscoveredSpiritIds()
 const persistedHiddenStageFirstClearByRegion = loadHiddenStageFirstClearByRegion()
 const persistedInventory = persistedGameState?.inventory ?? {}
+const persistedCraftedItems = persistedGameState?.craftedItems ?? {}
 const initialInventory = createInitialInventory()
 const initialInventoryWithPersisted = { ...initialInventory, ...persistedInventory }
 const loadedExchangeState = loadExchangeState()
@@ -658,10 +703,10 @@ const initialScheduleMarket = persistedGameState?.scheduleMarket ?? createEmptyS
 const initialPreparedScheduleTradeIds = persistedGameState?.preparedScheduleTradeIds ?? []
 const initialNotificationSeenState = loadNotificationSeenState({
   seenDiscoveredSpiritCount: persistedDiscoveredSpiritIds.length,
-  seenOwnedItemTypeCount: countOwnedItemType(initialInventoryWithPersisted),
+  seenOwnedItemTypeCount: countOwnedItemType(initialInventoryWithPersisted, persistedCraftedItems),
   seenUnlockedStageCount: getUnlockedStageCount(persistedGameState?.level ?? INITIAL_LEVEL),
   seenDiscoveredSpiritIds: [...persistedDiscoveredSpiritIds],
-  seenOwnedItemIds: getOwnedItemIds(initialInventoryWithPersisted),
+  seenOwnedItemIds: getOwnedItemIds(initialInventoryWithPersisted, persistedCraftedItems),
 })
 
 const useAppStore = create<AppState>((set, get) => ({
@@ -722,8 +767,8 @@ const useAppStore = create<AppState>((set, get) => ({
     return nextSeenState
   }),
   acknowledgeBagNotifications: () => set((state) => {
-    const nextSeenOwnedItemTypeCount = countOwnedItemType(state.inventory)
-    const nextSeenOwnedItemIds = getOwnedItemIds(state.inventory)
+    const nextSeenOwnedItemTypeCount = countOwnedItemType(state.inventory, state.craftedItems)
+    const nextSeenOwnedItemIds = getOwnedItemIds(state.inventory, state.craftedItems)
     if (
       nextSeenOwnedItemTypeCount === state.seenOwnedItemTypeCount
       && nextSeenOwnedItemIds.length === state.seenOwnedItemIds.length
@@ -1438,6 +1483,7 @@ const useAppStore = create<AppState>((set, get) => ({
       exchange: refreshedExchange,
       spiritCommunicationRewards: refreshedCommunicationRewards,
       inventory: fresh.inventory,
+      craftedItems: {},
       mana: fresh.mana,
       manaUpdatedAt: fresh.manaUpdatedAt,
       discoveredSpiritIds: [],
@@ -1452,6 +1498,7 @@ const useAppStore = create<AppState>((set, get) => ({
     })
   },
   inventory: initialInventoryWithPersisted,
+  craftedItems: persistedCraftedItems,
   setItemCount: (id, count) => {
     set((st) => ({ inventory: { ...st.inventory, [id]: Math.max(0, Math.floor(count)) } }))
     saveGameState({
@@ -1491,24 +1538,17 @@ const useAppStore = create<AppState>((set, get) => ({
       return { ok: false, reason: 'invalidSelection' }
     }
 
-    const selectedKey = [...materialIds].sort().join('|')
-    const recipe = RECIPES.find((entry) => (
-      entry.resultItemId === 'star_footprint'
-      && [...entry.ingredientIds].sort().join('|') === selectedKey
-    ))
-    const resultItemId = getCraftResultItemId(materialIds, ratios)
-    if (!recipe || !resultItemId || !ITEMS.some((item) => item.id === resultItemId)) {
-      return { ok: false, reason: 'unknownRecipe' }
-    }
-
     const state = get()
     if (materialIds.some((id) => (state.inventory[id] ?? 0) < 1)) {
       return { ok: false, reason: 'insufficientMaterials' }
     }
 
+    const craftedItem = createCraftedItem(materialIds, ratios)
+    if (!craftedItem) return { ok: false, reason: 'invalidSelection' }
+    const nextCraftedItems = { ...state.craftedItems, [craftedItem.id]: craftedItem }
     const nextInventory = { ...state.inventory }
     for (const id of materialIds) nextInventory[id] -= 1
-    nextInventory[resultItemId] = (nextInventory[resultItemId] ?? 0) + 1
+    nextInventory[craftedItem.id] = (nextInventory[craftedItem.id] ?? 0) + 1
 
     try {
       saveGameStateStrict({
@@ -1520,13 +1560,14 @@ const useAppStore = create<AppState>((set, get) => ({
         manaUpdatedAt: state.manaUpdatedAt,
         preparedScheduleTradeIds: state.preparedScheduleTradeIds,
         scheduleMarket: state.scheduleMarket,
+        craftedItems: nextCraftedItems,
       })
     } catch {
       return { ok: false, reason: 'storage' }
     }
 
-    set({ inventory: nextInventory })
-    return { ok: true, itemId: resultItemId }
+    set({ inventory: nextInventory, craftedItems: nextCraftedItems })
+    return { ok: true, itemId: craftedItem.id }
   },
 }))
 

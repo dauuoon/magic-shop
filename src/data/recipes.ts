@@ -14,5 +14,4 @@ export const RECIPES: readonly RecipeDef[] = [
   { id: 'recipe_spirit_nubi', resultItemId: 'spirit_nubi', ingredientIds: ['magic', 'ether', 'gem'] },
   { id: 'recipe_spirit_erion', resultItemId: 'spirit_erion', ingredientIds: ['water', 'moon', 'ether'] },
   { id: 'recipe_spirit_orvis', resultItemId: 'spirit_orvis', ingredientIds: ['magic', 'light', 'gem'] },
-  { id: 'recipe_star_footprint', resultItemId: 'star_footprint', ingredientIds: ['star', 'soil', 'wind'] },
 ] as const

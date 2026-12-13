@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import useAppStore from '../lib/store'
-import { CRAFTING_MATERIALS, ITEMS } from '../data/items'
-import { getCraftResultItemId, INITIAL_CRAFT_RATIOS } from '../data/itemCrafting'
+import { CRAFTING_MATERIALS } from '../data/items'
+import { getCraftNamePreview, INITIAL_CRAFT_RATIOS } from '../data/itemCrafting'
 import type { CraftRatios } from '../data/itemCrafting'
 import CraftRatioSlider from './CraftRatioSlider'
 import SoftGlow from './SoftGlow'
@@ -23,8 +23,7 @@ export default function CraftScreen() {
   const craftLockRef = useRef(false)
   const a = (path: string) => `${import.meta.env.BASE_URL}${path.replace(/^\//, '')}`
   const selectedMaterialIds = selectedSlots.filter((id): id is string => Boolean(id))
-  const previewItemId = getCraftResultItemId(selectedMaterialIds, ratios)
-  const itemResult = ITEMS.find((item) => item.id === previewItemId)
+  const craftNamePreview = getCraftNamePreview(selectedMaterialIds, ratios)
   const canCraft = selectedMaterialIds.length === 3 && !isCraftPending
 
   const toggleMaterial = (materialId: string) => {
@@ -50,11 +49,9 @@ export default function CraftScreen() {
     if (!result.ok) {
       const notice = result.reason === 'insufficientMaterials'
         ? '재료가 부족합니다. 필요한 재료를 확인해 주세요.'
-        : result.reason === 'unknownRecipe'
-          ? '등록된 레시피가 없는 조합입니다. 재료를 다시 선택해 주세요.'
-          : result.reason === 'storage'
-            ? '제작 결과를 저장하지 못했습니다. 저장 공간을 확인한 뒤 다시 시도해 주세요.'
-            : '재료를 세 종류 선택해 주세요.'
+        : result.reason === 'storage'
+          ? '제작 결과를 저장하지 못했습니다. 저장 공간을 확인한 뒤 다시 시도해 주세요.'
+          : '서로 다른 재료 세 종류와 올바른 배합 비율을 선택해 주세요.'
       setSystemNotice(notice)
       craftLockRef.current = false
       setIsCraftPending(false)
@@ -115,9 +112,11 @@ export default function CraftScreen() {
       </div>
 
       <div className="absolute inset-0 z-[6] p-4 pt-16">
-        {itemResult && (
+        {craftNamePreview && (
           <div aria-live="polite" className="pointer-events-none absolute left-1/2 top-[28%] w-[90%] -translate-x-1/2 text-center text-[13px] text-[#fff1d2] drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)]">
-            {itemResult.name}
+            {craftNamePreview.candidateNames.length === 1
+              ? craftNamePreview.candidateNames[0]
+              : `${craftNamePreview.candidateNames.join(' / ')} 중 하나`}
           </div>
         )}
         <motion.button

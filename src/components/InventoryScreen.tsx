@@ -7,6 +7,8 @@ import useAppStore from '../lib/store'
 import { getRarityByItemId, INVENTORY_RARITY_UI, SPIRIT_RARITY_TOKENS } from '../data/rarity'
 import type { SpiritRarity } from '../types/game'
 import { TRACE_ITEM_BY_STAGE } from '../data/items'
+import { isCraftedItem } from '../data/itemCrafting'
+import CraftedItemIcon from './CraftedItemIcon'
 import { REGIONS } from '../data/regions'
 
 const HIDDEN_TRACE_REQUIRED = 10
@@ -41,6 +43,7 @@ const ITEM_DESCRIPTION_BY_ID: Record<string, string> = {
 export default function InventoryScreen() {
   const a = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^[\/]?/, '')}`
   const inventory = useAppStore(s => s.inventory)
+  const craftedItems = useAppStore(s => s.craftedItems)
   const setScreen = useAppStore(s => s.setScreen)
   const requestHiddenStageJump = useAppStore(s => s.requestHiddenStageJump)
   const seenOwnedItemIds = useAppStore(s => s.seenOwnedItemIds)
@@ -51,7 +54,8 @@ export default function InventoryScreen() {
   const [entrySeenOwnedItemIds] = useState<string[]>(() => seenOwnedItemIds)
   const detailSheetRef = useRef<HTMLDivElement | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
-  const getCategory = (id: string): '재료' | '기타' => ITEMS.find((it) => it.id === id)?.category ?? '재료'
+  const allItems = useMemo(() => [...ITEMS, ...Object.values(craftedItems)], [craftedItems])
+  const getCategory = (id: string): '재료' | '기타' => allItems.find((it) => it.id === id)?.category ?? '재료'
   const getRarity = (id: string): SpiritRarity => getRarityByItemId(id, getCategory(id))
   const getDescription = (id: string): string => {
     const fixed = ITEM_DESCRIPTION_BY_ID[id]
@@ -63,7 +67,9 @@ export default function InventoryScreen() {
     }
     return getCategory(id) === '재료'
       ? '정령 제작에 사용하는 기본 재료입니다.'
-      : '탐험을 통해 얻을 수 있는 특별한 아이템입니다.'
+      : craftedItems[id]
+        ? '공방에서 재료를 배합해 만든 임시 아이템입니다.'
+        : '탐험을 통해 얻을 수 있는 특별한 아이템입니다.'
   }
 
   useEffect(() => {
@@ -91,8 +97,8 @@ export default function InventoryScreen() {
   }, [selectedItemId])
 
   const selectedItem = useMemo(
-    () => ITEMS.find((it) => it.id === selectedItemId) ?? null,
-    [selectedItemId],
+    () => allItems.find((it) => it.id === selectedItemId) ?? null,
+    [allItems, selectedItemId],
   )
   const selectedCount = selectedItem ? (inventory[selectedItem.id] ?? 0) : 0
   const selectedCategory = selectedItem ? getCategory(selectedItem.id) : null
@@ -158,14 +164,14 @@ export default function InventoryScreen() {
   }
 
   const visibleItems = useMemo(() => {
-    const owned = ITEMS.filter((it) => (inventory[it.id] ?? 0) > 0)
+    const owned = allItems.filter((it) => (inventory[it.id] ?? 0) > 0)
     return tab === '전체' ? owned : owned.filter((it) => getCategory(it.id) === tab)
-  }, [tab, inventory])
+  }, [tab, inventory, allItems])
   
   // owned counts per category and total (types owned with count > 0)
   const ownedCounts = useMemo(() => {
     let mat = 0, etc = 0, total = 0
-    for (const it of ITEMS) {
+    for (const it of allItems) {
       const cnt = inventory[it.id] ?? 0
       if (cnt > 0) {
         const cat = getCategory(it.id)
@@ -175,11 +181,11 @@ export default function InventoryScreen() {
       }
     }
     return { total, '재료': mat, '기타': etc } as const
-  }, [inventory])
+  }, [inventory, allItems])
 
   const ownedItemIds = useMemo(() => {
-    return ITEMS.filter((it) => (inventory[it.id] ?? 0) > 0).map((it) => it.id)
-  }, [inventory])
+    return allItems.filter((it) => (inventory[it.id] ?? 0) > 0).map((it) => it.id)
+  }, [inventory, allItems])
 
   const newlyOwnedItemIds = useMemo(() => {
     const seenOwnedItemIdSet = new Set(entrySeenOwnedItemIds)
@@ -249,17 +255,25 @@ export default function InventoryScreen() {
                         N
                       </span>
                     )}
-                    <img
-                      src={iconSrc}
-                      alt={it.name}
-                      className="w-[62px] h-[62px] object-contain pointer-events-none select-none"
-                      style={{ transform: `scale(${iconScale})` }}
-                      draggable={false}
-                      onError={(e) => {
-                        const el = e.currentTarget as HTMLImageElement
-                        el.style.display = 'none'
-                      }}
-                    />
+                    {isCraftedItem(it) ? (
+                      <CraftedItemIcon
+                        materialIds={it.craftedMaterialIds}
+                        modifierMaterialId={it.modifierMaterialId}
+                        className="pointer-events-none h-[70px] w-[70px] select-none"
+                      />
+                    ) : (
+                      <img
+                        src={iconSrc}
+                        alt={it.name}
+                        className="w-[62px] h-[62px] object-contain pointer-events-none select-none"
+                        style={{ transform: `scale(${iconScale})` }}
+                        draggable={false}
+                        onError={(e) => {
+                          const el = e.currentTarget as HTMLImageElement
+                          el.style.display = 'none'
+                        }}
+                      />
+                    )}
                     <span className="absolute left-1/2 -bottom-[2px] -translate-x-1/2 min-w-[38px] px-2.5 h-[20px] rounded-full border border-[#b7afe1]/25 bg-[rgba(10,12,30,0.82)] text-[12px] font-semibold text-[#ebc8ab] leading-[18px] text-center pointer-events-none select-none tabular-nums">
                       {count}
                     </span>
@@ -335,12 +349,20 @@ export default function InventoryScreen() {
               </button>
 
               <div className="flex items-start gap-3 pr-9">
-                <img
-                  src={a(selectedItem.icon ?? `assets/item/it/it_${selectedItem.id}.png`)}
-                  alt={selectedItem.name}
-                  className="w-[64px] h-[64px] object-contain"
-                  draggable={false}
-                />
+                {isCraftedItem(selectedItem) ? (
+                  <CraftedItemIcon
+                    materialIds={selectedItem.craftedMaterialIds}
+                    modifierMaterialId={selectedItem.modifierMaterialId}
+                    className="h-[64px] w-[64px] shrink-0"
+                  />
+                ) : (
+                  <img
+                    src={a(selectedItem.icon ?? `assets/item/it/it_${selectedItem.id}.png`)}
+                    alt={selectedItem.name}
+                    className="w-[64px] h-[64px] object-contain"
+                    draggable={false}
+                  />
+                )}
                 <div className="min-w-0">
                   <div className={`text-[17px] font-semibold leading-tight [word-break:keep-all] ${INVENTORY_RARITY_UI[selectedRarity].titleClass}`}>
                     {selectedItem.name} ({selectedCount})

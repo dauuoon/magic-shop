@@ -1,13 +1,19 @@
 import { motion } from 'framer-motion'
 import useAppStore from '../lib/store'
-import { ITEMS } from '../data/items'
+import { CRAFTING_MATERIALS, ITEMS } from '../data/items'
+import { isCraftedItem } from '../data/itemCrafting'
+import CraftedItemIcon from './CraftedItemIcon'
 import TopBar from './TopBar'
 
 export default function ItemCraftResultScreen() {
   const craftResult = useAppStore((state) => state.craftResult)
+  const craftedItems = useAppStore((state) => state.craftedItems)
   const clearCraftResult = useAppStore((state) => state.clearCraftResult)
   const setScreen = useAppStore((state) => state.setScreen)
-  const item = ITEMS.find((entry) => entry.id === craftResult?.craftedItemId)
+  const item = [...ITEMS, ...Object.values(craftedItems)].find((entry) => entry.id === craftResult?.craftedItemId)
+  const materialNames = craftResult?.materialIds
+    .map((id) => CRAFTING_MATERIALS.find((material) => material.id === id)?.name)
+    .filter((name): name is string => Boolean(name))
   const a = (path: string) => `${import.meta.env.BASE_URL}${path.replace(/^\//, '')}`
 
   const navigate = (screen: 'craft' | 'bag') => {
@@ -36,11 +42,19 @@ export default function ItemCraftResultScreen() {
               transition={{ type: 'spring', stiffness: 220, damping: 18 }}
               className="flex h-[196px] w-[196px] items-center justify-center rounded-full border border-[#f2d18a]/30 bg-[radial-gradient(circle,rgba(242,209,138,0.22),rgba(10,12,30,0.45)_68%)] shadow-[0_0_48px_rgba(242,209,138,0.18)]"
             >
-              <img src={a(item.icon ?? 'assets/item/it/it_star.png')} alt={item.name} className="h-[132px] w-[132px] object-contain" draggable={false} />
+              {isCraftedItem(item) ? (
+                <CraftedItemIcon
+                  materialIds={item.craftedMaterialIds}
+                  modifierMaterialId={item.modifierMaterialId}
+                  className="h-[144px] w-[144px]"
+                />
+              ) : (
+                <img src={a(item.icon ?? 'assets/item/it/it_star.png')} alt={item.name} className="h-[132px] w-[132px] object-contain" draggable={false} />
+              )}
             </motion.div>
             <h1 className="mt-7 text-[28px] font-bold tracking-wide text-[#f5dfb6]">{item.name}</h1>
             <p className="mt-2 text-[16px] text-white/85">1개를 가방에 넣었습니다.</p>
-            <p className="mt-2 text-[12px] text-white/55">별 · 흙 · 바람</p>
+            <p className="mt-2 text-[12px] text-white/55">{materialNames?.join(' · ')}</p>
           </>
         ) : (
           <>

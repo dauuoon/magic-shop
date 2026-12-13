@@ -26,13 +26,15 @@ export default function SideActions() {
   const seenDiscoveredSpiritCount = useAppStore(s => s.seenDiscoveredSpiritCount)
   const seenDiscoveredSpiritIds = useAppStore(s => s.seenDiscoveredSpiritIds)
   const inventory = useAppStore(s => s.inventory)
+  const craftedItems = useAppStore(s => s.craftedItems)
   const seenOwnedItemTypeCount = useAppStore(s => s.seenOwnedItemTypeCount)
   const seenOwnedItemIds = useAppStore(s => s.seenOwnedItemIds)
   const level = useAppStore(s => s.level)
   const seenUnlockedStageCount = useAppStore(s => s.seenUnlockedStageCount)
 
-  const ownedItemTypeCount = ITEMS.reduce((count, item) => count + ((inventory[item.id] ?? 0) > 0 ? 1 : 0), 0)
-  const ownedItemIds = ITEMS.filter((item) => (inventory[item.id] ?? 0) > 0).map((item) => item.id)
+  const allItems = [...ITEMS, ...Object.values(craftedItems)]
+  const ownedItemTypeCount = allItems.reduce((count, item) => count + ((inventory[item.id] ?? 0) > 0 ? 1 : 0), 0)
+  const ownedItemIds = allItems.filter((item) => (inventory[item.id] ?? 0) > 0).map((item) => item.id)
   const seenDiscoveredSpiritIdSet = new Set(seenDiscoveredSpiritIds)
   const seenOwnedItemIdSet = new Set(seenOwnedItemIds)
   const hasNewDiscoveredSpirit = discoveredSpiritIds.some((id) => !seenDiscoveredSpiritIdSet.has(id))

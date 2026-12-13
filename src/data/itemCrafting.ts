@@ -1,23 +1,39 @@
 import { CRAFTING_MATERIALS } from './items'
-import { RECIPES } from './recipes'
+import type { ItemDef } from '../types/game'
 
 export type CraftRatios = [number, number, number]
 export const INITIAL_CRAFT_RATIOS: CraftRatios = [40, 30, 30]
 
-const STAR_FOOTPRINT_VARIANTS: Record<string, string> = {
-  star: 'star_footprint_bright',
-  soil: 'star_footprint_old',
-  wind: 'star_footprint_deep',
+const MATERIAL_MODIFIERS: Record<string, string> = {
+  flower: '향기로운',
+  leaf: '싱그러운',
+  soil: '묵직한',
+  water: '투명한',
+  fire: '열정적인',
+  wind: '시원한',
+  star: '빛나는',
+  moon: '은은한',
+  light: '타오르는',
+  magic: '신비로운',
+  ether: '몽환적인',
+  gem: '고귀한',
 }
 
-export function getOrderedCraftMaterials(materialIds: string[]): string[] {
-  const recipe = RECIPES.find((entry) => (
-    entry.resultItemId === 'star_footprint'
-    && entry.ingredientIds.length === materialIds.length
-    && [...entry.ingredientIds].sort().join('|') === [...materialIds].sort().join('|')
-  ))
-  if (recipe) return [...recipe.ingredientIds]
-  return CRAFTING_MATERIALS.filter((material) => materialIds.includes(material.id)).map((material) => material.id)
+export type CraftNamePreview = {
+  baseName: string
+  candidateNames: string[]
+}
+
+export type CraftedItemDef = ItemDef & {
+  craftedMaterialIds: [string, string, string]
+  modifierMaterialId: string
+}
+
+export function isCraftedItem(item: ItemDef | CraftedItemDef): item is CraftedItemDef {
+  return 'craftedMaterialIds' in item
+    && Array.isArray(item.craftedMaterialIds)
+    && item.craftedMaterialIds.length === 3
+    && typeof item.modifierMaterialId === 'string'
 }
 
 export function isValidCraftRatios(ratios: CraftRatios): boolean {
@@ -38,11 +54,63 @@ export function moveCraftBoundary(ratios: CraftRatios, boundary: 0 | 1, position
   return next
 }
 
-export function getCraftResultItemId(materialIds: string[], ratios: CraftRatios): string | null {
-  const ordered = getOrderedCraftMaterials(materialIds)
-  if (ordered.join('|') !== 'star|soil|wind' || !isValidCraftRatios(ratios)) return null
-  const max = Math.max(...ratios)
-  const min = Math.min(...ratios)
-  if (max - min <= 1 || ratios.filter((value) => value === max).length > 1) return 'star_footprint'
-  return STAR_FOOTPRINT_VARIANTS[materialIds[ratios.indexOf(max)]] ?? null
+const getOrderedMaterials = (materialIds: string[]) => materialIds
+  .map((id, index) => ({
+    id,
+    material: CRAFTING_MATERIALS.find((entry) => entry.id === id),
+    index,
+  }))
+  .sort((left, right) => (left.material?.name ?? '').localeCompare(right.material?.name ?? '', 'ko'))
+
+export function getCraftNamePreview(materialIds: string[], ratios: CraftRatios): CraftNamePreview | null {
+  if (materialIds.length !== 3 || new Set(materialIds).size !== 3 || !isValidCraftRatios(ratios)) return null
+
+  const ordered = materialIds.map((id, index) => ({
+    id,
+    ratio: ratios[index],
+    material: CRAFTING_MATERIALS.find((entry) => entry.id === id),
+  }))
+  if (ordered.some((entry) => !entry.material)) return null
+
+  const byName = [...ordered].sort((left, right) => {
+    const leftName = left.material?.name ?? ''
+    const rightName = right.material?.name ?? ''
+    return leftName.localeCompare(rightName, 'ko')
+  })
+  const baseName = byName.map((entry) => entry.material?.name ?? '').join('')
+  const maxRatio = Math.max(...ratios)
+  const candidateNames = byName
+    .filter((entry) => entry.ratio === maxRatio)
+    .map((entry) => `${MATERIAL_MODIFIERS[entry.id]} ${baseName}`)
+
+  return { baseName, candidateNames }
+}
+
+export function createCraftedItem(
+  materialIds: [string, string, string],
+  ratios: CraftRatios,
+  random: () => number = Math.random,
+): CraftedItemDef | null {
+  const preview = getCraftNamePreview(materialIds, ratios)
+  if (!preview) return null
+
+  const maxRatio = Math.max(...ratios)
+  const leadingMaterials = materialIds.filter((_, index) => ratios[index] === maxRatio)
+  const orderedMaterials = getOrderedMaterials(materialIds)
+  const orderedLeadingMaterials = orderedMaterials.filter((entry) => ratios[entry.index] === maxRatio)
+  const selectedMaterial = leadingMaterials.length === 1
+    ? leadingMaterials[0]
+    : orderedLeadingMaterials[Math.floor(random() * orderedLeadingMaterials.length)]?.id
+
+  if (!selectedMaterial) return null
+
+  const orderedIds = orderedMaterials.map((entry) => entry.id)
+  const modifier = MATERIAL_MODIFIERS[selectedMaterial]
+  return {
+    id: `crafted_${orderedIds.join('_')}_${selectedMaterial}`,
+    name: `${modifier} ${preview.baseName}`,
+    category: '기타',
+    craftedMaterialIds: [...materialIds],
+    modifierMaterialId: selectedMaterial,
+  }
 }

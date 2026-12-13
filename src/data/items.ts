@@ -16,10 +16,6 @@ export const CRAFTING_MATERIALS: readonly CraftingMaterial[] = [
 ] as const
 
 export const ETC_ITEMS: readonly ItemDef[] = [
-	{ id: 'star_footprint', name: '별의 발자국', category: '기타', icon: 'assets/item/it/it_star.png' },
-	{ id: 'star_footprint_bright', name: '밝게 빛나는 별의 발자국', category: '기타', icon: 'assets/item/it/it_star.png' },
-	{ id: 'star_footprint_old', name: '오래된 별의 발자국', category: '기타', icon: 'assets/item/it/it_star.png' },
-	{ id: 'star_footprint_deep', name: '깊게 패인 별의 발자국', category: '기타', icon: 'assets/item/it/it_star.png' },
 	{ id: 'forest_trace', name: '숲의 잔향', category: '기타', icon: 'assets/item/it/it_forestmap.png' },
 	{ id: 'wind_trace', name: '바람의 메아리', category: '기타', icon: 'assets/item/it/it_windmap.png' },
 	{ id: 'lake_trace', name: '설원의 기억', category: '기타', icon: 'assets/item/it/it_lakemap.png' },
