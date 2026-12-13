@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import useAppStore from '../lib/store'
 import { CRAFTING_MATERIALS } from '../data/items'
@@ -8,6 +8,7 @@ import CraftRatioSlider from './CraftRatioSlider'
 import SoftGlow from './SoftGlow'
 import ParticlesCanvas from './ParticlesCanvas'
 import TopBar from './TopBar'
+import CraftStirScreen from './CraftStirScreen'
 
 type CraftSlots = [string | null, string | null, string | null]
 
@@ -19,7 +20,7 @@ export default function CraftScreen() {
   const [selectedSlots, setSelectedSlots] = useState<CraftSlots>([null, null, null])
   const [ratios, setRatios] = useState<CraftRatios>([...INITIAL_CRAFT_RATIOS])
   const [isCraftPending, setIsCraftPending] = useState(false)
-  const [systemNotice, setSystemNotice] = useState<string | null>(null)
+  const [isStirViewOpen, setIsStirViewOpen] = useState(false)
   const craftLockRef = useRef(false)
   const a = (path: string) => `${import.meta.env.BASE_URL}${path.replace(/^\//, '')}`
   const selectedMaterialIds = selectedSlots.filter((id): id is string => Boolean(id))
@@ -38,24 +39,18 @@ export default function CraftScreen() {
     })
   }
 
-  const startCraft = () => {
-    if (craftLockRef.current || !canCraft) return
+  const finishCraft = () => {
+    if (craftLockRef.current || !canCraft) return { ok: false, reason: 'invalidSelection' }
     const [first, second, third] = selectedSlots
-    if (!first || !second || !third) return
+    if (!first || !second || !third) return { ok: false, reason: 'invalidSelection' }
     craftLockRef.current = true
     setIsCraftPending(true)
     const materialIds: [string, string, string] = [first, second, third]
     const result = craftItemFromMaterials(materialIds, ratios)
     if (!result.ok) {
-      const notice = result.reason === 'insufficientMaterials'
-        ? '재료가 부족합니다. 필요한 재료를 확인해 주세요.'
-        : result.reason === 'storage'
-          ? '제작 결과를 저장하지 못했습니다. 저장 공간을 확인한 뒤 다시 시도해 주세요.'
-          : '서로 다른 재료 세 종류와 올바른 배합 비율을 선택해 주세요.'
-      setSystemNotice(notice)
       craftLockRef.current = false
       setIsCraftPending(false)
-      return
+      return result
     }
 
     openCraftResult({
@@ -68,25 +63,23 @@ export default function CraftScreen() {
       resultMode: 'itemCraft',
     })
     setSelectedSlots([null, null, null])
+    return result
   }
 
-  useEffect(() => {
-    const audio = new Audio(`${import.meta.env.BASE_URL}assets/sound/bubbling.mp3`)
-    audio.loop = true
-    audio.volume = 0.32
-    const tryPlay = async () => {
-      try {
-        await audio.play()
-      } catch {
-        // Browsers may require a user gesture before audio playback.
-      }
+  if (isStirViewOpen) {
+    const [first, second, third] = selectedSlots
+    if (first && second && third) {
+      return (
+        <CraftStirScreen
+          materialIds={[first, second, third]}
+          ratios={ratios}
+          onRatiosChange={setRatios}
+          onBack={() => setIsStirViewOpen(false)}
+          onFinish={finishCraft}
+        />
+      )
     }
-    void tryPlay()
-    return () => {
-      audio.pause()
-      audio.src = ''
-    }
-  }, [])
+  }
 
   return (
     <div className="relative w-full h-full bg-black">
@@ -225,7 +218,7 @@ export default function CraftScreen() {
             whileTap={canCraft ? { scale: 0.97 } : undefined}
             disabled={!canCraft}
             className={`relative flex h-[88px] w-[91px] shrink-0 items-center justify-center overflow-hidden rounded-2xl border-[2px] text-center text-white ${canCraft ? 'cursor-pointer border-[#a894ff] shadow-[0_0_10px_rgba(168,148,255,0.35)]' : 'cursor-not-allowed border-slate-300/40'}`}
-            onClick={startCraft}
+            onClick={() => setIsStirViewOpen(true)}
           >
             <img
               src={a(canCraft ? 'assets/particle/btn_bg_purple.png' : 'assets/particle/btn_bg_sliver.png')}
@@ -241,21 +234,6 @@ export default function CraftScreen() {
         </div>
       </div>
 
-      {systemNotice && (
-        <div className="absolute inset-0 z-[80] flex items-center justify-center bg-black/55 px-6" role="alertdialog" aria-modal="true">
-          <div className="w-full max-w-[320px] rounded-2xl border border-[#e3cfa9]/35 bg-[rgba(14,12,18,0.94)] px-5 py-5 text-center shadow-[0_18px_45px_rgba(0,0,0,0.55)]">
-            <div className="text-[13px] tracking-[0.15em] text-[#e8d5b3]/80">제작 안내</div>
-            <p className="mt-3 whitespace-pre-line text-[14px] leading-[1.65] text-[#f1e4cd]">{systemNotice}</p>
-            <button
-              type="button"
-              onClick={() => setSystemNotice(null)}
-              className="mt-5 inline-flex h-10 min-w-[110px] items-center justify-center rounded-full border border-[#d6b88f]/45 bg-[rgba(104,78,44,0.56)] px-5 text-[13px] font-semibold text-[#f8e4c3]"
-            >
-              확인
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   )
 }

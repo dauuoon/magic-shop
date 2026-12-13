@@ -21,6 +21,10 @@ test('all material combinations resolve names and preserve crafted names in inve
     const { ITEMS } = await vite.ssrLoadModule('/src/data/items.ts')
     const { default: store } = await vite.ssrLoadModule('/src/lib/store.ts')
     assert.deepEqual(craft.INITIAL_CRAFT_RATIOS, [40, 30, 30])
+    assert.deepEqual(craft.getStirPresetRatios(['star', 'soil', 'wind'], 'soil'), [20, 60, 20])
+    assert.deepEqual(craft.getStirPresetRatios(['star', 'soil', 'wind'], 'wind'), [20, 20, 60])
+    assert.deepEqual(craft.getStirPresetRatios(['wind', 'soil', 'star'], 'wind'), [60, 20, 20])
+    assert.equal(craft.getStirPresetRatios(['star', 'soil', 'flower'], 'wind'), null)
     assert.equal(ITEMS.some(item => item.id.startsWith('star_footprint_')), false)
     assert.equal(ITEMS.some(item => item.name.includes('별의 발자국')), false)
     assert.deepEqual(craft.moveCraftBoundary([40, 30, 30], 0, 45), [45, 25, 30])
@@ -229,6 +233,28 @@ test('partial material selections render fixed ratios without draggable handles'
     assert.equal((three.match(/>30%<\/div>/g) ?? []).length, 2)
     assert.equal((three.match(/role="slider"/g) ?? []).length, 2)
     assert.doesNotMatch(three, /<img/)
+  } finally {
+    await vite.close()
+  }
+})
+
+test('stir screen shows the two material-ratio comparison presets', async () => {
+  const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom' })
+  try {
+    const { default: CraftStirScreen } = await vite.ssrLoadModule('/src/components/CraftStirScreen.tsx')
+    const markup = renderToStaticMarkup(React.createElement(CraftStirScreen, {
+      materialIds: ['star', 'soil', 'wind'],
+      ratios: [20, 60, 20],
+      onRatiosChange: () => {},
+      onBack: () => {},
+      onFinish: () => ({ ok: false, reason: 'insufficientMaterials' }),
+    }))
+    assert.match(markup, /천천히 저어 주세요/)
+    assert.match(markup, /젓개 불러오는 중/)
+    assert.match(markup, /흙 중심 20 · 60 · 20/)
+    assert.match(markup, /바람 중심 20 · 20 · 60/)
+    assert.match(markup, /완성하기/)
+    assert.equal((markup.match(/<canvas/g) ?? []).length, 1)
   } finally {
     await vite.close()
   }

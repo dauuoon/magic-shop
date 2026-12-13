@@ -3,6 +3,10 @@ import type { ItemDef } from '../types/game'
 
 export type CraftRatios = [number, number, number]
 export const INITIAL_CRAFT_RATIOS: CraftRatios = [40, 30, 30]
+export const STIR_RATIO_PRESETS = [
+  { id: 'soil', label: '흙 중심 20 · 60 · 20' },
+  { id: 'wind', label: '바람 중심 20 · 20 · 60' },
+] as const
 
 const MATERIAL_MODIFIERS: Record<string, string> = {
   flower: '향기로운',
@@ -39,6 +43,18 @@ export function isCraftedItem(item: ItemDef | CraftedItemDef): item is CraftedIt
 export function isValidCraftRatios(ratios: CraftRatios): boolean {
   return ratios.length === 3 && ratios.every((value) => Number.isInteger(value) && value >= 20 && value <= 60 && value % 5 === 0)
     && ratios.reduce((sum, value) => sum + value, 0) === 100
+}
+
+export function getStirPresetRatios(materialIds: string[], presetId: 'soil' | 'wind'): CraftRatios | null {
+  if (materialIds.length !== 3 || new Set(materialIds).size !== 3 || !['star', 'soil', 'wind'].every((id) => materialIds.includes(id))) {
+    return null
+  }
+  const ratioFor = (id: string) => {
+    if (id === 'star') return 20
+    if (id === 'soil') return presetId === 'soil' ? 60 : 20
+    return presetId === 'wind' ? 60 : 20
+  }
+  return [ratioFor(materialIds[0]), ratioFor(materialIds[1]), ratioFor(materialIds[2])]
 }
 
 export function moveCraftBoundary(ratios: CraftRatios, boundary: 0 | 1, position: number): CraftRatios {
