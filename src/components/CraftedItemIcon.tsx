@@ -5,10 +5,11 @@ import { MATERIAL_COLOR_STOPS } from '../data/materialColors'
 type Props = {
   materialIds: [string, string, string]
   modifierMaterialId: string
+  liquidSnapshot?: string
   className?: string
 }
 
-export default function CraftedItemIcon({ materialIds, modifierMaterialId, className = '' }: Props) {
+export default function CraftedItemIcon({ materialIds, modifierMaterialId, liquidSnapshot, className = '' }: Props) {
   const gradientPrefix = useId().replace(/:/g, '')
   const modifierMaterial = CRAFTING_MATERIALS.find((material) => material.id === modifierMaterialId)
   const otherMaterials = materialIds
@@ -18,6 +19,27 @@ export default function CraftedItemIcon({ materialIds, modifierMaterialId, class
         .localeCompare(CRAFTING_MATERIALS.find((material) => material.id === right)?.name ?? '', 'ko')
     ))
   const placedMaterials = [modifierMaterialId, ...otherMaterials]
+
+  if (liquidSnapshot) {
+    return (
+      <div role="img" aria-label="저은 무늬가 담긴 마법석" className={`relative scale-90 ${className}`}>
+        <img
+          src={liquidSnapshot}
+          alt=""
+          aria-hidden
+          draggable={false}
+          className="absolute left-[7.5%] top-[9.5%] h-[77%] w-[85%] rounded-[50%] object-fill"
+        />
+        <img
+          src={`${import.meta.env.BASE_URL}assets/particle/stone_frame.png`}
+          alt=""
+          aria-hidden
+          draggable={false}
+          className="absolute inset-0 h-full w-full"
+        />
+      </div>
+    )
+  }
 
   return (
     <svg

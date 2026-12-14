@@ -48,7 +48,7 @@ export default function InventoryScreen() {
   const requestHiddenStageJump = useAppStore(s => s.requestHiddenStageJump)
   const seenOwnedItemIds = useAppStore(s => s.seenOwnedItemIds)
   const acknowledgeBagNotifications = useAppStore(s => s.acknowledgeBagNotifications)
-  const filters = ['전체','재료','기타'] as const
+  const filters = ['전체', '마법석', '재료', '기타'] as const
   const [tab, setTab] = useState<(typeof filters)[number]>('전체')
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null)
   const [entrySeenOwnedItemIds] = useState<string[]>(() => seenOwnedItemIds)
@@ -56,7 +56,7 @@ export default function InventoryScreen() {
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const allItems = useMemo(() => [...ITEMS, ...Object.values(craftedItems)], [craftedItems])
   const getCategory = (id: string): '재료' | '기타' => allItems.find((it) => it.id === id)?.category ?? '재료'
-  const getRarity = (id: string): SpiritRarity => getRarityByItemId(id, getCategory(id))
+  const getRarity = (id: string): SpiritRarity => craftedItems[id]?.rarity ?? getRarityByItemId(id, getCategory(id))
   const getDescription = (id: string): string => {
     const fixed = ITEM_DESCRIPTION_BY_ID[id]
     if (fixed) {
@@ -68,7 +68,9 @@ export default function InventoryScreen() {
     return getCategory(id) === '재료'
       ? '정령 제작에 사용하는 기본 재료입니다.'
       : craftedItems[id]
-        ? '공방에서 재료를 배합해 만든 임시 아이템입니다.'
+        ? craftedItems[id].liquidSnapshot
+          ? '공방에서 저어 만든 무늬가 담긴 마법석입니다.'
+          : '공방에서 재료를 배합해 만든 아이템입니다.'
         : '탐험을 통해 얻을 수 있는 특별한 아이템입니다.'
   }
 
@@ -165,22 +167,28 @@ export default function InventoryScreen() {
 
   const visibleItems = useMemo(() => {
     const owned = allItems.filter((it) => (inventory[it.id] ?? 0) > 0)
-    return tab === '전체' ? owned : owned.filter((it) => getCategory(it.id) === tab)
+    return tab === '전체' ? owned : owned.filter((it) => (
+      tab === '마법석'
+        ? isCraftedItem(it) && Boolean(it.liquidSnapshot)
+        : tab === '기타'
+          ? it.category === '기타' && !(isCraftedItem(it) && it.liquidSnapshot)
+          : it.category === '재료'
+    ))
   }, [tab, inventory, allItems])
   
   // owned counts per category and total (types owned with count > 0)
   const ownedCounts = useMemo(() => {
-    let mat = 0, etc = 0, total = 0
+    let mat = 0, stone = 0, etc = 0, total = 0
     for (const it of allItems) {
       const cnt = inventory[it.id] ?? 0
       if (cnt > 0) {
-        const cat = getCategory(it.id)
-        if (cat === '재료') mat++
+        if (isCraftedItem(it) && it.liquidSnapshot) stone++
+        else if (it.category === '재료') mat++
         else etc++
         total++
       }
     }
-    return { total, '재료': mat, '기타': etc } as const
+    return { total, '마법석': stone, '재료': mat, '기타': etc } as const
   }, [inventory, allItems])
 
   const ownedItemIds = useMemo(() => {
@@ -259,6 +267,7 @@ export default function InventoryScreen() {
                       <CraftedItemIcon
                         materialIds={it.craftedMaterialIds}
                         modifierMaterialId={it.modifierMaterialId}
+                        liquidSnapshot={it.liquidSnapshot}
                         className="pointer-events-none h-[70px] w-[70px] select-none"
                       />
                     ) : (
@@ -299,11 +308,8 @@ export default function InventoryScreen() {
       <div className="absolute left-5 right-5 top-[70px] z-[20]">
         <div className="mb-2">
           <h2 className="text-[#b78960] text-[26px] font-medium drop-shadow-[0_2px_10px_rgba(0,0,0,0.5)]">아이템 가방</h2>
-          <p className="mt-[6px] text-[#b78960] text-[12px] drop-shadow-[0_2px_8px_rgba(0,0,0,0.45)]">
-            재료와 기타 아이템을 확인할 수 있습니다.
-          </p>
         </div>
-        <div className="mt-[20px] mb-1 flex items-center gap-2">
+        <div className="mt-[20px] mb-1 flex w-[84%] min-w-max items-center gap-1">
           {filters.map((t) => (
             <button
               key={t}
@@ -311,7 +317,7 @@ export default function InventoryScreen() {
               onClick={() => setTab(t)}
               aria-pressed={tab === t}
               className={
-                `px-4 py-2 rounded-full text-[12px] transition-colors border ` +
+                `min-w-max flex-1 whitespace-nowrap px-1 py-2 rounded-full text-[12px] transition-colors border ` +
                 (tab === t
                   ? 'text-white bg-[linear-gradient(180deg,#6F49C6_0%,#8C66E8_100%)] border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_6px_18px_rgba(78,41,141,0.45)]'
                   : 'text-[#E3BD87]/80 bg-white/[0.04] border-[#6A59A8]/30 hover:bg-white/[0.08]')
@@ -353,6 +359,7 @@ export default function InventoryScreen() {
                   <CraftedItemIcon
                     materialIds={selectedItem.craftedMaterialIds}
                     modifierMaterialId={selectedItem.modifierMaterialId}
+                    liquidSnapshot={selectedItem.liquidSnapshot}
                     className="h-[64px] w-[64px] shrink-0"
                   />
                 ) : (

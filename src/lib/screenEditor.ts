@@ -317,8 +317,8 @@ function migrateResponsiveText(project: SceneProject): SceneProject {
       const text = layer.text?.trim()
       let responsiveFont: SceneTextStyle['responsiveFont']
       if (text === '교환소 가기' || text === '탐험 가기') responsiveFont = { min: 12, max: 15, vwRatio: 0.03 }
-      else if (text === '아이템 제작') responsiveFont = { min: 13, max: 16, vwRatio: 0.032 }
-      else if (['의뢰서', '도감', '가방', '탐험'].includes(text ?? '')) responsiveFont = { min: 14, max: 14, vwRatio: 0, compactBelow: 360, compactFontSize: 13 }
+      else if (text === '아이템 제작' || text === '제작 하기') responsiveFont = { min: 13, max: 16, vwRatio: 0.032 }
+      else if (['의뢰서', '제작', '도감', '가방', '탐험'].includes(text ?? '')) responsiveFont = { min: 14, max: 14, vwRatio: 0, compactBelow: 360, compactFontSize: 13 }
       else if (text === '1,250' || text === '5') responsiveFont = { min: 14, max: 14, vwRatio: 0, compactBelow: 360, compactFontSize: 12 }
       return responsiveFont ? { ...layer, textStyle: { ...layer.textStyle!, responsiveFont } } : layer
     }),

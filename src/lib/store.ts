@@ -2,7 +2,8 @@ import { create } from 'zustand'
 import { DUNGEONS } from '../data/dungeons'
 import { ITEMS } from '../data/items'
 import { CRAFTING_MATERIALS } from '../data/items'
-import { createCraftedItem, isValidCraftRatios } from '../data/itemCrafting'
+import { createCraftedItem, isValidCraftRatios, isValidLiquidSnapshot } from '../data/itemCrafting'
+import { getMagicStoneHintMask, getMagicStoneRarity, MAGIC_STONE_TARGETS } from '../data/magicStoneBalance'
 import type { CraftedItemDef } from '../data/itemCrafting'
 import type { CraftRatios } from '../data/itemCrafting'
 import { INITIAL_MANA, LEGACY_ENERGY_STORAGE_KEY, MANA_REGEN_MS, MANA_STORAGE_KEY, MAX_MANA, MANA_PER_EXPLORE } from '../data/constants'
@@ -73,6 +74,7 @@ export type SpiritCommunicationRewardResult = {
 type CraftResult = {
   spiritId: string | null
   craftedItemId?: string | null
+  randomModifier?: boolean
   requestText: string
   success: boolean
   candidateSpiritIds: string[]
@@ -96,6 +98,7 @@ type PersistedGameState = {
   preparedScheduleTradeIds?: string[]
   scheduleMarket?: ScheduleMarketState
   craftedItems?: Record<string, CraftedItemDef>
+  magicStoneHints?: Record<string, { targetTenths: number; mask: number }>
 }
 
 type PersistedNotificationSeenState = {
@@ -179,10 +182,11 @@ type AppState = {
   recomputeMana: () => void
   inventory: Record<string, number>
   craftedItems: Record<string, CraftedItemDef>
+  magicStoneHints: Record<string, { targetTenths: number; mask: number }>
   setItemCount: (id: string, count: number) => void
   addItem: (id: string, delta?: number) => void
   consumeItem: (id: string, delta?: number) => void
-  craftItemFromMaterials: (materialIds: [string, string, string], ratios: CraftRatios) => ItemCraftResult
+  craftItemFromMaterials: (materialIds: [string, string, string], ratios: CraftRatios, liquidSnapshot: string, modifierId: string, mixTenths: number) => ItemCraftResult
   coins: number
   addCoins: (delta?: number) => void
   spendCoins: (delta?: number) => number
@@ -281,9 +285,39 @@ const sanitizeCraftedItems = (value: unknown): Record<string, CraftedItemDef> =>
       ...(typeof item.icon === 'string' ? { icon: item.icon } : {}),
       craftedMaterialIds: [craftedMaterialIds[0], craftedMaterialIds[1], craftedMaterialIds[2]],
       modifierMaterialId,
+      ...((item.rarity === 'common' || item.rarity === 'rare' || item.rarity === 'epic' || item.rarity === 'legendary')
+        && Number.isInteger(item.mixTenths) && typeof item.mixTenths === 'number' && item.mixTenths >= 100 && item.mixTenths <= 1000
+        && Number.isInteger(item.targetMixTenths) && typeof item.targetMixTenths === 'number' && item.targetMixTenths >= 0 && item.targetMixTenths <= 1000
+        ? { rarity: item.rarity, mixTenths: item.mixTenths, targetMixTenths: item.targetMixTenths }
+        : {}),
+      ...(isValidLiquidSnapshot(item.liquidSnapshot)
+        ? { liquidSnapshot: item.liquidSnapshot }
+        : {}),
     }
     return items
   }, {})
+}
+
+const loadMagicStoneHints = (value: unknown, craftedItems: Record<string, CraftedItemDef>) => {
+  const hints: Record<string, { targetTenths: number; mask: number }> = {}
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    for (const [id, entry] of Object.entries(value)) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
+      const { targetTenths, mask } = entry as { targetTenths?: unknown; mask?: unknown }
+      if (Object.prototype.hasOwnProperty.call(MAGIC_STONE_TARGETS, id)
+        && targetTenths === MAGIC_STONE_TARGETS[id]
+        && typeof mask === 'number' && Number.isInteger(mask) && mask >= 0 && mask <= 7) {
+        hints[id] = { targetTenths, mask }
+      }
+    }
+  }
+  for (const item of Object.values(craftedItems)) {
+    const targetTenths = MAGIC_STONE_TARGETS[item.modifierMaterialId]
+    if (item.mixTenths === undefined || item.targetMixTenths !== targetTenths) continue
+    const previousMask = hints[item.modifierMaterialId]?.mask ?? 0
+    hints[item.modifierMaterialId] = { targetTenths, mask: previousMask | getMagicStoneHintMask(item.mixTenths, targetTenths) }
+  }
+  return hints
 }
 
 const LEGACY_REMOVED_ITEM_IDS = ['star_footprint', 'star_footprint_bright', 'star_footprint_old', 'star_footprint_deep'] as const
@@ -304,6 +338,7 @@ const loadGameState = (): PersistedGameState | null => {
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<PersistedGameState>
     if (!parsed || typeof parsed !== 'object') return null
+    const craftedItems = sanitizeCraftedItems(parsed.craftedItems)
     return {
       level: Math.max(1, Math.floor(parsed.level ?? INITIAL_LEVEL)),
       expInLevel: Math.max(0, Math.floor(parsed.expInLevel ?? 0)),
@@ -315,7 +350,8 @@ const loadGameState = (): PersistedGameState | null => {
         ? parsed.preparedScheduleTradeIds.filter((value): value is string => typeof value === 'string')
         : [],
       scheduleMarket: sanitizeScheduleMarketState(parsed.scheduleMarket),
-      craftedItems: sanitizeCraftedItems(parsed.craftedItems),
+      craftedItems,
+      magicStoneHints: loadMagicStoneHints(parsed.magicStoneHints, craftedItems),
     }
   } catch {
     return null
@@ -688,6 +724,16 @@ const saveTutorialCompleted = (value: boolean) => {
 }
 
 const persistedGameState = loadGameState()
+if (persistedGameState?.magicStoneHints && Object.keys(persistedGameState.magicStoneHints).length > 0) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(GAME_STATE_STORAGE_KEY) ?? '{}') as Partial<PersistedGameState>
+    if (JSON.stringify(saved.magicStoneHints ?? {}) !== JSON.stringify(persistedGameState.magicStoneHints)) {
+      saveGameStateStrict(persistedGameState)
+    }
+  } catch (error) {
+    console.error('기존 마법석의 목표 혼합률 힌트를 저장하지 못했습니다.', error)
+  }
+}
 const persistedDiscoveredSpiritIds = loadDiscoveredSpiritIds()
 const persistedHiddenStageFirstClearByRegion = loadHiddenStageFirstClearByRegion()
 const persistedInventory = persistedGameState?.inventory ?? {}
@@ -1484,6 +1530,7 @@ const useAppStore = create<AppState>((set, get) => ({
       spiritCommunicationRewards: refreshedCommunicationRewards,
       inventory: fresh.inventory,
       craftedItems: {},
+      magicStoneHints: {},
       mana: fresh.mana,
       manaUpdatedAt: fresh.manaUpdatedAt,
       discoveredSpiritIds: [],
@@ -1499,6 +1546,7 @@ const useAppStore = create<AppState>((set, get) => ({
   },
   inventory: initialInventoryWithPersisted,
   craftedItems: persistedCraftedItems,
+  magicStoneHints: persistedGameState?.magicStoneHints ?? {},
   setItemCount: (id, count) => {
     set((st) => ({ inventory: { ...st.inventory, [id]: Math.max(0, Math.floor(count)) } }))
     saveGameState({
@@ -1532,9 +1580,11 @@ const useAppStore = create<AppState>((set, get) => ({
       manaUpdatedAt: get().manaUpdatedAt,
     })
   },
-  craftItemFromMaterials: (materialIds, ratios) => {
+  craftItemFromMaterials: (materialIds, ratios, liquidSnapshot, modifierId, mixTenths) => {
     const distinctMaterials = new Set(materialIds)
-    if (materialIds.length !== 3 || distinctMaterials.size !== 3 || !isValidCraftRatios(ratios) || materialIds.some((id) => !CRAFTING_MATERIALS.some((material) => material.id === id))) {
+    if (materialIds.length !== 3 || distinctMaterials.size !== 3 || !isValidCraftRatios(ratios) || materialIds.some((id) => !CRAFTING_MATERIALS.some((material) => material.id === id))
+      || !isValidLiquidSnapshot(liquidSnapshot) || !Number.isInteger(mixTenths) || mixTenths < 100 || mixTenths > 1000
+      || !Object.prototype.hasOwnProperty.call(MAGIC_STONE_TARGETS, modifierId)) {
       return { ok: false, reason: 'invalidSelection' }
     }
 
@@ -1543,9 +1593,22 @@ const useAppStore = create<AppState>((set, get) => ({
       return { ok: false, reason: 'insufficientMaterials' }
     }
 
-    const craftedItem = createCraftedItem(materialIds, ratios)
-    if (!craftedItem) return { ok: false, reason: 'invalidSelection' }
+    const recipeItem = createCraftedItem(materialIds, ratios, Math.random, modifierId)
+    if (!recipeItem) return { ok: false, reason: 'invalidSelection' }
+    let sequence = 1
+    while (state.craftedItems[`${recipeItem.id}_${sequence}`] || state.inventory[`${recipeItem.id}_${sequence}`]) sequence += 1
+    const targetMixTenths = MAGIC_STONE_TARGETS[modifierId]
+    const rarity = getMagicStoneRarity(mixTenths, targetMixTenths)
+    const craftedItem = { ...recipeItem, id: `${recipeItem.id}_${sequence}`, liquidSnapshot, mixTenths, targetMixTenths, rarity }
     const nextCraftedItems = { ...state.craftedItems, [craftedItem.id]: craftedItem }
+    const previousHint = state.magicStoneHints[modifierId]
+    const nextHints = {
+      ...state.magicStoneHints,
+      [modifierId]: {
+        targetTenths: targetMixTenths,
+        mask: (previousHint?.targetTenths === targetMixTenths ? previousHint.mask : 0) | getMagicStoneHintMask(mixTenths, targetMixTenths),
+      },
+    }
     const nextInventory = { ...state.inventory }
     for (const id of materialIds) nextInventory[id] -= 1
     nextInventory[craftedItem.id] = (nextInventory[craftedItem.id] ?? 0) + 1
@@ -1561,12 +1624,14 @@ const useAppStore = create<AppState>((set, get) => ({
         preparedScheduleTradeIds: state.preparedScheduleTradeIds,
         scheduleMarket: state.scheduleMarket,
         craftedItems: nextCraftedItems,
+        magicStoneHints: nextHints,
       })
-    } catch {
+    } catch (error) {
+      console.error('마법석을 저장하지 못했습니다.', error)
       return { ok: false, reason: 'storage' }
     }
 
-    set({ inventory: nextInventory, craftedItems: nextCraftedItems })
+    set({ inventory: nextInventory, craftedItems: nextCraftedItems, magicStoneHints: nextHints })
     return { ok: true, itemId: craftedItem.id }
   },
 }))

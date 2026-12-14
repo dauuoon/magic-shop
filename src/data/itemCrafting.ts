@@ -1,12 +1,12 @@
 import { CRAFTING_MATERIALS } from './items'
-import type { ItemDef } from '../types/game'
+import type { ItemDef, SpiritRarity } from '../types/game'
 
 export type CraftRatios = [number, number, number]
 export const INITIAL_CRAFT_RATIOS: CraftRatios = [40, 30, 30]
-export const STIR_RATIO_PRESETS = [
-  { id: 'soil', label: '흙 중심 20 · 60 · 20' },
-  { id: 'wind', label: '바람 중심 20 · 20 · 60' },
-] as const
+
+export function isValidLiquidSnapshot(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= 100_000 && /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(value)
+}
 
 const MATERIAL_MODIFIERS: Record<string, string> = {
   flower: '향기로운',
@@ -31,6 +31,10 @@ export type CraftNamePreview = {
 export type CraftedItemDef = ItemDef & {
   craftedMaterialIds: [string, string, string]
   modifierMaterialId: string
+  liquidSnapshot?: string
+  rarity?: SpiritRarity
+  mixTenths?: number
+  targetMixTenths?: number
 }
 
 export function isCraftedItem(item: ItemDef | CraftedItemDef): item is CraftedItemDef {
@@ -43,18 +47,6 @@ export function isCraftedItem(item: ItemDef | CraftedItemDef): item is CraftedIt
 export function isValidCraftRatios(ratios: CraftRatios): boolean {
   return ratios.length === 3 && ratios.every((value) => Number.isInteger(value) && value >= 20 && value <= 60 && value % 5 === 0)
     && ratios.reduce((sum, value) => sum + value, 0) === 100
-}
-
-export function getStirPresetRatios(materialIds: string[], presetId: 'soil' | 'wind'): CraftRatios | null {
-  if (materialIds.length !== 3 || new Set(materialIds).size !== 3 || !['star', 'soil', 'wind'].every((id) => materialIds.includes(id))) {
-    return null
-  }
-  const ratioFor = (id: string) => {
-    if (id === 'star') return 20
-    if (id === 'soil') return presetId === 'soil' ? 60 : 20
-    return presetId === 'wind' ? 60 : 20
-  }
-  return [ratioFor(materialIds[0]), ratioFor(materialIds[1]), ratioFor(materialIds[2])]
 }
 
 export function moveCraftBoundary(ratios: CraftRatios, boundary: 0 | 1, position: number): CraftRatios {
@@ -106,6 +98,7 @@ export function createCraftedItem(
   materialIds: [string, string, string],
   ratios: CraftRatios,
   random: () => number = Math.random,
+  fixedModifierId?: string,
 ): CraftedItemDef | null {
   const preview = getCraftNamePreview(materialIds, ratios)
   if (!preview) return null
@@ -114,9 +107,11 @@ export function createCraftedItem(
   const leadingMaterials = materialIds.filter((_, index) => ratios[index] === maxRatio)
   const orderedMaterials = getOrderedMaterials(materialIds)
   const orderedLeadingMaterials = orderedMaterials.filter((entry) => ratios[entry.index] === maxRatio)
-  const selectedMaterial = leadingMaterials.length === 1
-    ? leadingMaterials[0]
-    : orderedLeadingMaterials[Math.floor(random() * orderedLeadingMaterials.length)]?.id
+  const selectedMaterial = fixedModifierId === undefined
+    ? leadingMaterials.length === 1
+      ? leadingMaterials[0]
+      : orderedLeadingMaterials[Math.floor(random() * orderedLeadingMaterials.length)]?.id
+    : leadingMaterials.includes(fixedModifierId) ? fixedModifierId : undefined
 
   if (!selectedMaterial) return null
 

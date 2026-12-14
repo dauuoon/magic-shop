@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import useAppStore from '../lib/store'
 import { CRAFTING_MATERIALS } from '../data/items'
-import { getCraftNamePreview, INITIAL_CRAFT_RATIOS } from '../data/itemCrafting'
+import { createCraftedItem, getCraftNamePreview, INITIAL_CRAFT_RATIOS } from '../data/itemCrafting'
 import type { CraftRatios } from '../data/itemCrafting'
 import CraftRatioSlider from './CraftRatioSlider'
 import SoftGlow from './SoftGlow'
@@ -21,6 +21,7 @@ export default function CraftScreen() {
   const [ratios, setRatios] = useState<CraftRatios>([...INITIAL_CRAFT_RATIOS])
   const [isCraftPending, setIsCraftPending] = useState(false)
   const [isStirViewOpen, setIsStirViewOpen] = useState(false)
+  const [modifierId, setModifierId] = useState<string | null>(null)
   const craftLockRef = useRef(false)
   const a = (path: string) => `${import.meta.env.BASE_URL}${path.replace(/^\//, '')}`
   const selectedMaterialIds = selectedSlots.filter((id): id is string => Boolean(id))
@@ -39,14 +40,14 @@ export default function CraftScreen() {
     })
   }
 
-  const finishCraft = () => {
+  const finishCraft = (liquidSnapshot: string, mixTenths: number) => {
     if (craftLockRef.current || !canCraft) return { ok: false, reason: 'invalidSelection' }
     const [first, second, third] = selectedSlots
-    if (!first || !second || !third) return { ok: false, reason: 'invalidSelection' }
+    if (!first || !second || !third || !modifierId) return { ok: false, reason: 'invalidSelection' }
     craftLockRef.current = true
     setIsCraftPending(true)
     const materialIds: [string, string, string] = [first, second, third]
-    const result = craftItemFromMaterials(materialIds, ratios)
+    const result = craftItemFromMaterials(materialIds, ratios, liquidSnapshot, modifierId, mixTenths)
     if (!result.ok) {
       craftLockRef.current = false
       setIsCraftPending(false)
@@ -61,6 +62,7 @@ export default function CraftScreen() {
       candidateSpiritIds: [],
       materialIds,
       resultMode: 'itemCraft',
+      randomModifier: ratios.filter((ratio) => ratio === Math.max(...ratios)).length > 1,
     })
     setSelectedSlots([null, null, null])
     return result
@@ -68,12 +70,12 @@ export default function CraftScreen() {
 
   if (isStirViewOpen) {
     const [first, second, third] = selectedSlots
-    if (first && second && third) {
+    if (first && second && third && modifierId) {
       return (
         <CraftStirScreen
           materialIds={[first, second, third]}
           ratios={ratios}
-          onRatiosChange={setRatios}
+          modifierId={modifierId}
           onBack={() => setIsStirViewOpen(false)}
           onFinish={finishCraft}
         />
@@ -218,7 +220,17 @@ export default function CraftScreen() {
             whileTap={canCraft ? { scale: 0.97 } : undefined}
             disabled={!canCraft}
             className={`relative flex h-[88px] w-[91px] shrink-0 items-center justify-center overflow-hidden rounded-2xl border-[2px] text-center text-white ${canCraft ? 'cursor-pointer border-[#a894ff] shadow-[0_0_10px_rgba(168,148,255,0.35)]' : 'cursor-not-allowed border-slate-300/40'}`}
-            onClick={() => setIsStirViewOpen(true)}
+            onClick={() => {
+              const [first, second, third] = selectedSlots
+              if (!first || !second || !third) return
+              const item = createCraftedItem([first, second, third], ratios)
+              if (!item) {
+                console.error('재료 배합을 확인하지 못했습니다.')
+                return
+              }
+              setModifierId(item.modifierMaterialId)
+              setIsStirViewOpen(true)
+            }}
           >
             <img
               src={a(canCraft ? 'assets/particle/btn_bg_purple.png' : 'assets/particle/btn_bg_sliver.png')}

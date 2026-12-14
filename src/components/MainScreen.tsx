@@ -316,7 +316,7 @@ export default function MainScreen() {
                 />
                 <div className="absolute inset-0 flex items-center justify-center">
                   <span className="-translate-y-[2px] inline-block font-semibold tracking-wide text-[#fff1b3]" style={{ fontSize: `${Math.min(16, Math.max(13, viewportWidth * 0.032))}px` }}>
-                    아이템 제작
+                    제작 하기
                   </span>
                 </div>
               </div>
