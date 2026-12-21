@@ -9,6 +9,10 @@ import SoftGlow from './SoftGlow'
 import ParticlesCanvas from './ParticlesCanvas'
 import TopBar from './TopBar'
 import CraftStirScreen from './CraftStirScreen'
+import RuneBoardScreen from './RuneBoardScreen'
+import { createRuneMark } from '../lib/runeBoard'
+import { rollMagicStoneTarget } from '../data/magicStoneBalance'
+import type { RuneBoard, RuneMark } from '../lib/runeBoard'
 
 type CraftSlots = [string | null, string | null, string | null]
 
@@ -20,8 +24,11 @@ export default function CraftScreen() {
   const [selectedSlots, setSelectedSlots] = useState<CraftSlots>([null, null, null])
   const [ratios, setRatios] = useState<CraftRatios>([...INITIAL_CRAFT_RATIOS])
   const [isCraftPending, setIsCraftPending] = useState(false)
-  const [isStirViewOpen, setIsStirViewOpen] = useState(false)
+  const [stage, setStage] = useState<'materials' | 'board' | 'stir'>('materials')
+  const [runeBoard, setRuneBoard] = useState<RuneBoard | null>(null)
+  const [runeMark, setRuneMark] = useState<RuneMark | null>(null)
   const [modifierId, setModifierId] = useState<string | null>(null)
+  const [targetTenths, setTargetTenths] = useState<number | null>(null)
   const craftLockRef = useRef(false)
   const a = (path: string) => `${import.meta.env.BASE_URL}${path.replace(/^\//, '')}`
   const selectedMaterialIds = selectedSlots.filter((id): id is string => Boolean(id))
@@ -30,6 +37,7 @@ export default function CraftScreen() {
 
   const toggleMaterial = (materialId: string) => {
     if (!selectedSlots.includes(materialId) && !selectedSlots.includes(null)) return
+    setRuneMark(null)
     setRatios([...INITIAL_CRAFT_RATIOS])
     setSelectedSlots((current) => {
       const selected = current.filter((id): id is string => id !== null)
@@ -43,11 +51,11 @@ export default function CraftScreen() {
   const finishCraft = (liquidSnapshot: string, mixTenths: number) => {
     if (craftLockRef.current || !canCraft) return { ok: false, reason: 'invalidSelection' }
     const [first, second, third] = selectedSlots
-    if (!first || !second || !third || !modifierId) return { ok: false, reason: 'invalidSelection' }
+    if (!first || !second || !third || !modifierId || !runeBoard || targetTenths === null) return { ok: false, reason: 'invalidSelection' }
     craftLockRef.current = true
     setIsCraftPending(true)
     const materialIds: [string, string, string] = [first, second, third]
-    const result = craftItemFromMaterials(materialIds, ratios, liquidSnapshot, modifierId, mixTenths)
+    const result = craftItemFromMaterials(materialIds, ratios, liquidSnapshot, modifierId, mixTenths, runeBoard, targetTenths)
     if (!result.ok) {
       craftLockRef.current = false
       setIsCraftPending(false)
@@ -65,18 +73,25 @@ export default function CraftScreen() {
       randomModifier: ratios.filter((ratio) => ratio === Math.max(...ratios)).length > 1,
     })
     setSelectedSlots([null, null, null])
+    setRuneMark(null)
     return result
   }
 
-  if (isStirViewOpen) {
+  if (stage === 'board') {
     const [first, second, third] = selectedSlots
-    if (first && second && third && modifierId) {
+    if (first && second && third && modifierId && runeMark) return <RuneBoardScreen materialIds={[first, second, third]} ratios={ratios} modifierId={modifierId} mark={runeMark} initialBoard={runeBoard} onBack={() => { setRuneBoard(null); setStage('materials') }} onContinue={(board) => { setRuneBoard(board); setStage('stir') }} />
+  }
+
+  if (stage === 'stir') {
+    const [first, second, third] = selectedSlots
+    if (first && second && third && modifierId && targetTenths !== null) {
       return (
         <CraftStirScreen
           materialIds={[first, second, third]}
           ratios={ratios}
-          modifierId={modifierId}
-          onBack={() => setIsStirViewOpen(false)}
+          targetTenths={targetTenths}
+          runeBoard={runeBoard ?? undefined}
+          onBack={() => setStage('board')}
           onFinish={finishCraft}
         />
       )
@@ -132,10 +147,10 @@ export default function CraftScreen() {
           />
         </motion.button>
 
-        <div className="absolute left-1/2 top-[43%] relative w-[390px] -translate-x-1/2 translate-y-[19px]" data-tutorial-target="ingredient-grid">
+        <div className="absolute left-1/2 top-[43%] w-[92%] max-w-[440px] -translate-x-1/2 translate-y-[19px]" data-tutorial-target="ingredient-grid">
           <button
             type="button"
-            onClick={() => { setSelectedSlots([null, null, null]); setRatios([...INITIAL_CRAFT_RATIOS]) }}
+            onClick={() => { setSelectedSlots([null, null, null]); setRatios([...INITIAL_CRAFT_RATIOS]); setRuneMark(null) }}
             disabled={selectedMaterialIds.length === 0 || isCraftPending}
             className="absolute right-0 -top-[40px] h-8 w-8 overflow-hidden rounded-full border-[2px] border-[#caa56e]/70 shadow-[0_8px_20px_rgba(0,0,0,0.35)] active:scale-95 disabled:opacity-45"
             aria-label="선택 재료 초기화"
@@ -160,7 +175,7 @@ export default function CraftScreen() {
                   aria-label={`${material.name} 보유 ${count}${selected ? `, ${activeOrder + 1}번 슬롯` : ''}`}
                   aria-pressed={selected}
                   {...(index === 0 ? { 'data-tutorial-target': 'ingredient-row1' } : {})}
-                  className="relative h-[90px] w-[90px] overflow-visible p-0 transition-transform"
+                  className="relative aspect-square w-full overflow-visible p-0 transition-transform"
                 >
                   {selected && (
                     <span aria-hidden className="pointer-events-none absolute -inset-2 z-0 animate-pulse rounded-full bg-[radial-gradient(closest-side,rgba(183,175,225,0.5),rgba(183,175,225,0)_72%)] blur-[10px]" />
@@ -193,7 +208,7 @@ export default function CraftScreen() {
           </div>
         </div>
 
-        <div className="absolute left-1/2 top-[74%] flex w-[92%] -translate-x-1/2 translate-y-[110px] items-stretch gap-5">
+        <div className="absolute left-1/2 top-[74%] flex w-[92%] max-w-[440px] -translate-x-1/2 translate-y-[110px] items-stretch gap-5">
           <div className="flex h-[88px] min-w-0 flex-1 flex-col justify-center rounded-2xl border border-white/10 bg-[rgba(10,12,30,0.50)] px-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),_0_16px_32px_rgba(0,0,0,0.45)] backdrop-blur-md">
             {selectedMaterialIds.length > 0 ? (
               <CraftRatioSlider key={selectedMaterialIds.join('|')} materialIds={selectedMaterialIds} ratios={ratios} onChange={setRatios} />
@@ -229,7 +244,10 @@ export default function CraftScreen() {
                 return
               }
               setModifierId(item.modifierMaterialId)
-              setIsStirViewOpen(true)
+              setTargetTenths(rollMagicStoneTarget([first, second, third]))
+              setRuneBoard(null)
+              if (!runeMark) setRuneMark(createRuneMark())
+              setStage('board')
             }}
           >
             <img

@@ -12,10 +12,10 @@ type ActionItem = {
 }
 
 const items: ActionItem[] = [
-  { id: 'order', label: '제작', icon: 'assets/particle/order_icon.png' },
-  { id: 'book', label: '도감', icon: 'assets/particle/book_icon.png' },
-  { id: 'bag', label: '가방', icon: 'assets/particle/inven_icon.png' },
   { id: 'expedition', label: '탐험', icon: 'assets/particle/dun_icon.png' },
+  { id: 'order', label: '제작', icon: 'assets/particle/order_icon.png' },
+  { id: 'bag', label: '가방', icon: 'assets/particle/inven_icon.png' },
+  { id: 'book', label: '도감', icon: 'assets/particle/book_icon.png' },
 ]
 
 export default function SideActions() {

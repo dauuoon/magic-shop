@@ -1,0 +1,122 @@
+.stone-color,
+.stone-engraving,
+.stone-surface-gloss {
+  clip-path: polygon(
+    31% 5%, 69% 5%, 73% 6%, 77% 9%, 97% 44%, 98% 50%,
+    97% 56%, 77% 91%, 73% 94%, 69% 95%, 31% 95%, 27% 94%,
+    23% 91%, 3% 56%, 2% 50%, 3% 44%, 23% 9%, 27% 6%
+  );
+}
+
+.stone-color {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.stone-engraving {
+  position: absolute;
+  inset: 12.5%;
+  pointer-events: none;
+}
+
+.stone-engraving svg {
+  position: absolute;
+  inset: -16.6667%;
+  width: 133.3334%;
+  height: 133.3334%;
+}
+
+.stone-surface-gloss {
+  position: absolute;
+  inset: 12.5%;
+  background:
+    linear-gradient(145deg, transparent 68%, rgba(255, 244, 251, 0.16) 68.5%, transparent 69.3%),
+    radial-gradient(ellipse at 27% 24%, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.1) 27%, transparent 62%),
+    radial-gradient(ellipse at 93% 93%, rgba(20, 14, 32, 0.35), transparent 40%);
+  pointer-events: none;
+}
+
+.stone-frame-reflection {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  mask-size: 100% 100%;
+  mask-repeat: no-repeat;
+  mask-mode: alpha;
+  -webkit-mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+}
+
+.stone-frame-reflection,
+.stone-frame-sparkles {
+  --stone-glow: var(--stone-accent);
+}
+
+@supports (color: color-mix(in srgb, red, white)) {
+  .stone-frame-reflection,
+  .stone-frame-sparkles {
+    --stone-glow: color-mix(in srgb, var(--stone-accent) 55%, white);
+  }
+}
+
+.stone-frame-sweep {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, transparent 44%, var(--stone-glow) 49%, #fff 50%, var(--stone-glow) 51%, transparent 56%);
+  background-size: 300% 300%;
+  opacity: 0;
+  animation: stone-frame-sweep 3.2s linear infinite;
+}
+
+.stone-frame-sparkles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.stone-frame-sparkle {
+  position: absolute;
+  width: 26%;
+  height: 26%;
+  background:
+    radial-gradient(ellipse 5% 50% at center, #fff 0%, var(--stone-glow) 24%, transparent 100%),
+    radial-gradient(ellipse 50% 5% at center, #fff 0%, var(--stone-glow) 24%, transparent 100%),
+    radial-gradient(circle, #fff 0%, var(--stone-glow) 15%, var(--stone-accent) 38%, transparent 70%);
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.35);
+}
+
+.stone-frame-sparkle-first {
+  left: 28%;
+  top: 14%;
+  animation: stone-frame-sparkle-first 3.2s linear infinite;
+}
+
+.stone-frame-sparkle-second {
+  left: 76%;
+  top: 82%;
+  animation: stone-frame-sparkle-second 3.2s linear infinite;
+}
+
+@keyframes stone-frame-sweep {
+  0% { background-position: 100% 100%; opacity: 0; }
+  5% { opacity: 0.8; }
+  35% { opacity: 0.75; }
+  44%, 100% { background-position: 0% 0%; opacity: 0; }
+}
+
+@keyframes stone-frame-sparkle-first {
+  0%, 5%, 30%, 100% { opacity: 0; transform: translate(-50%, -50%) scale(0.35); }
+  15% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+@keyframes stone-frame-sparkle-second {
+  0%, 22%, 44%, 100% { opacity: 0; transform: translate(-50%, -50%) scale(0.35); }
+  32% { opacity: 0.6; transform: translate(-50%, -50%) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stone-frame-reflection, .stone-frame-sparkles { display: none; }
+}

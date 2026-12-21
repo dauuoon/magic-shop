@@ -1,0 +1,29 @@
+.craft-goal-orbit {
+  position: absolute;
+  left: 15%;
+  top: 10.2%;
+  z-index: 3;
+  width: 70%;
+  height: 75.56%;
+  border-radius: 50%;
+  pointer-events: none;
+  background: conic-gradient(from 0deg, transparent 0deg, transparent 280deg, rgba(255, 222, 143, 0.45) 325deg, #fff8d8 355deg, transparent 360deg);
+  mask: radial-gradient(ellipse, transparent 95%, #000 97%);
+  -webkit-mask: radial-gradient(ellipse, transparent 95%, #000 97%);
+  filter: drop-shadow(0 0 7px #ffda8b);
+  animation: craft-goal-orbit 1.15s ease-out forwards;
+}
+
+@keyframes craft-goal-orbit {
+  0% { opacity: 1; transform: rotate(0deg); }
+  75% { opacity: 1; }
+  100% { opacity: 0; transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .craft-goal-orbit { animation: craft-goal-flash 1.15s ease-out forwards; }
+  @keyframes craft-goal-flash {
+    0%, 100% { opacity: 0; }
+    25%, 65% { opacity: 1; }
+  }
+}

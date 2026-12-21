@@ -10,6 +10,7 @@ import { TRACE_ITEM_BY_STAGE } from '../data/items'
 import { isCraftedItem } from '../data/itemCrafting'
 import CraftedItemIcon from './CraftedItemIcon'
 import { REGIONS } from '../data/regions'
+import { formatRuneEffects } from '../lib/runeBoard'
 
 const HIDDEN_TRACE_REQUIRED = 10
 const INVENTORY_ICON_SCALE_BY_FILE: Record<string, number> = {
@@ -231,7 +232,7 @@ export default function InventoryScreen() {
           />
         </div>
       <div ref={scrollRef} className="pointer-events-auto min-h-0 flex-1 pt-3 pb-6 px-5 overflow-y-auto book-scroll">
-        <motion.div layout className="grid grid-cols-4 gap-x-3 gap-y-2">
+        <motion.div layout className="grid grid-cols-3 gap-x-3 gap-y-2">
           <AnimatePresence initial={false} mode="popLayout">
             {visibleItems.map((it) => {
               const count = inventory[it.id] ?? 0
@@ -249,10 +250,10 @@ export default function InventoryScreen() {
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: -8, scale: 0.97 }}
                   transition={{ duration: 0.22, ease: 'easeOut' }}
-                  className="select-none w-full bg-transparent border-0 p-0 text-left min-h-[126px]"
+                  className="select-none w-full bg-transparent border-0 p-0 text-left"
                 >
                   <div
-                    className="relative mx-auto w-full max-w-[86px] overflow-visible bg-center bg-cover bg-no-repeat flex items-center justify-center"
+                    className="relative mx-auto w-full max-w-[100px] overflow-visible bg-center bg-cover bg-no-repeat flex items-center justify-center"
                     style={{ aspectRatio: '1 / 1', backgroundImage: `url(${a(INVENTORY_RARITY_UI[rarity].bgImage)})` }}
                   >
                     {newlyOwnedItemIds.has(it.id) && (
@@ -268,13 +269,15 @@ export default function InventoryScreen() {
                         materialIds={it.craftedMaterialIds}
                         modifierMaterialId={it.modifierMaterialId}
                         liquidSnapshot={it.liquidSnapshot}
-                        className="pointer-events-none h-[70px] w-[70px] select-none"
+                        runeBoard={it.runeBoard}
+                        animateReveal
+                        className={`pointer-events-none ${it.liquidSnapshot ? 'h-[68%] w-[68%]' : 'h-[81%] w-[81%]'} select-none`}
                       />
                     ) : (
                       <img
                         src={iconSrc}
                         alt={it.name}
-                        className="w-[62px] h-[62px] object-contain pointer-events-none select-none"
+                        className="h-[72%] w-[72%] object-contain pointer-events-none select-none"
                         style={{ transform: `scale(${iconScale})` }}
                         draggable={false}
                         onError={(e) => {
@@ -297,7 +300,7 @@ export default function InventoryScreen() {
             })}
           </AnimatePresence>
           {visibleItems.length === 0 && (
-            <div className="col-span-4 py-10 text-center text-white/60 text-[13px]">표시할 아이템이 없습니다.</div>
+            <div className="col-span-3 py-10 text-center text-white/60 text-[13px]">표시할 아이템이 없습니다.</div>
           )}
         </motion.div>
       </div>
@@ -360,7 +363,9 @@ export default function InventoryScreen() {
                     materialIds={selectedItem.craftedMaterialIds}
                     modifierMaterialId={selectedItem.modifierMaterialId}
                     liquidSnapshot={selectedItem.liquidSnapshot}
-                    className="h-[64px] w-[64px] shrink-0"
+                    runeBoard={selectedItem.runeBoard}
+                    animateReveal
+                    className={`${selectedItem.liquidSnapshot ? 'h-[52px] w-[52px]' : 'h-[64px] w-[64px]'} shrink-0`}
                   />
                 ) : (
                   <img
@@ -385,6 +390,7 @@ export default function InventoryScreen() {
                   <p className="mt-3 whitespace-pre-line text-[13px] leading-relaxed text-white/80">
                     {selectedDescription}
                   </p>
+                  {isCraftedItem(selectedItem) && selectedItem.runeBoard && <p className="mt-2 text-[12px] text-[#f4d395]">세공 효과 · {formatRuneEffects(selectedItem.runeBoard)}</p>}
                   {selectedHighDropRegions.length > 0 && (
                     <div className="mt-2 text-[12px] leading-relaxed text-white/72">
                       {selectedHighDropRegions.map((region, index) => (

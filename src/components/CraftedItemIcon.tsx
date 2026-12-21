@@ -1,16 +1,24 @@
-import { useId } from 'react'
+import { useId, useState } from 'react'
+import type { CSSProperties } from 'react'
 import { CRAFTING_MATERIALS } from '../data/items'
 import { MATERIAL_COLOR_STOPS } from '../data/materialColors'
+import { formatRuneEffects } from '../lib/runeBoard'
+import type { RuneBoard } from '../lib/runeBoard'
+import StoneEngraving from './StoneEngraving'
+import './CraftedItemIcon.css'
 
 type Props = {
   materialIds: [string, string, string]
   modifierMaterialId: string
   liquidSnapshot?: string
+  runeBoard?: RuneBoard
   className?: string
+  animateReveal?: boolean
 }
 
-export default function CraftedItemIcon({ materialIds, modifierMaterialId, liquidSnapshot, className = '' }: Props) {
+export default function CraftedItemIcon({ materialIds, modifierMaterialId, liquidSnapshot, runeBoard, className = '', animateReveal = false }: Props) {
   const gradientPrefix = useId().replace(/:/g, '')
+  const [loadedFrame, setLoadedFrame] = useState<string | null>(null)
   const modifierMaterial = CRAFTING_MATERIALS.find((material) => material.id === modifierMaterialId)
   const otherMaterials = materialIds
     .filter((id) => id !== modifierMaterialId)
@@ -19,49 +27,70 @@ export default function CraftedItemIcon({ materialIds, modifierMaterialId, liqui
         .localeCompare(CRAFTING_MATERIALS.find((material) => material.id === right)?.name ?? '', 'ko')
     ))
   const placedMaterials = [modifierMaterialId, ...otherMaterials]
+  const frameSrc = `${import.meta.env.BASE_URL}assets/particle/stone_frame_pearl_white.png`
+  const fallbackColors = placedMaterials.map(id => MATERIAL_COLOR_STOPS[id]?.[0] ?? '#a995c7')
+  const stoneStyle: CSSProperties & { '--stone-accent': string } = { '--stone-accent': MATERIAL_COLOR_STOPS[modifierMaterialId]?.[0] ?? '#a995c7' }
+  const description = liquidSnapshot ? '저은 무늬가 담긴 마법석' : `재료 원 세 개가 겹친 아이콘, 위쪽: ${modifierMaterial?.name ?? '재료'}`
 
-  if (liquidSnapshot) {
-    return (
-      <div role="img" aria-label="저은 무늬가 담긴 마법석" className={`relative scale-90 ${className}`}>
+  return (
+    <div role="img" aria-label={runeBoard?.effects.length ? `${description}, 세공 효과: ${formatRuneEffects(runeBoard)}` : description} className={`relative ${liquidSnapshot ? 'scale-90' : ''} ${className}`} style={stoneStyle}>
+      {liquidSnapshot ? (
         <img
           src={liquidSnapshot}
           alt=""
           aria-hidden
           draggable={false}
-          className="absolute left-[7.5%] top-[9.5%] h-[77%] w-[85%] rounded-[50%] object-fill"
+          className="stone-color object-fill"
         />
-        <img
-          src={`${import.meta.env.BASE_URL}assets/particle/stone_frame.png`}
-          alt=""
+      ) : (
+        <svg
+          viewBox="0 0 100 100"
           aria-hidden
-          draggable={false}
-          className="absolute inset-0 h-full w-full"
-        />
-      </div>
-    )
-  }
-
-  return (
-    <svg
-      viewBox="0 0 100 100"
-      role="img"
-      aria-label={`재료 원 세 개가 겹친 아이콘, 위쪽: ${modifierMaterial?.name ?? '재료'}`}
-      className={className}
-    >
-      <defs>
-        {placedMaterials.map((id) => {
-          const [top, bottom] = MATERIAL_COLOR_STOPS[id] ?? ['#c2c7d1', '#626775']
-          return (
-            <linearGradient key={id} id={`${gradientPrefix}-${id}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={top} />
-              <stop offset="100%" stopColor={bottom} />
-            </linearGradient>
-          )
-        })}
-      </defs>
-      <circle cx="50" cy="35" r="28" fill={`url(#${gradientPrefix}-${modifierMaterialId})`} fillOpacity="0.88" stroke="#fff1d2" strokeOpacity="0.85" strokeWidth="2" />
-      <circle cx="35" cy="62" r="28" fill={`url(#${gradientPrefix}-${otherMaterials[0]})`} fillOpacity="0.78" stroke="#fff1d2" strokeOpacity="0.72" strokeWidth="2" />
-      <circle cx="65" cy="62" r="28" fill={`url(#${gradientPrefix}-${otherMaterials[1]})`} fillOpacity="0.78" stroke="#fff1d2" strokeOpacity="0.72" strokeWidth="2" />
-    </svg>
+          className="stone-color"
+          style={{ background: `conic-gradient(${fallbackColors.join(', ')}, ${fallbackColors[0]})` }}
+        >
+          <defs>
+            {placedMaterials.map((id) => {
+              const [top, bottom] = MATERIAL_COLOR_STOPS[id] ?? ['#c2c7d1', '#626775']
+              return (
+                <linearGradient key={id} id={`${gradientPrefix}-${id}`} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={top} />
+                  <stop offset="100%" stopColor={bottom} />
+                </linearGradient>
+              )
+            })}
+          </defs>
+          <circle cx="50" cy="35" r="28" fill={`url(#${gradientPrefix}-${modifierMaterialId})`} fillOpacity="0.88" stroke="#fff1d2" strokeOpacity="0.85" strokeWidth="2" />
+          <circle cx="35" cy="62" r="28" fill={`url(#${gradientPrefix}-${otherMaterials[0]})`} fillOpacity="0.78" stroke="#fff1d2" strokeOpacity="0.72" strokeWidth="2" />
+          <circle cx="65" cy="62" r="28" fill={`url(#${gradientPrefix}-${otherMaterials[1]})`} fillOpacity="0.78" stroke="#fff1d2" strokeOpacity="0.72" strokeWidth="2" />
+        </svg>
+      )}
+      {runeBoard && <StoneEngraving effects={runeBoard.effects} />}
+      <span aria-hidden className="stone-surface-gloss" />
+      <img
+        src={frameSrc}
+        alt=""
+        aria-hidden
+        draggable={false}
+        className="absolute inset-0 h-full w-full"
+        onLoad={() => setLoadedFrame(frameSrc)}
+        onError={() => console.error('마법석 프레임 이미지를 불러오지 못했습니다.', frameSrc)}
+      />
+      {animateReveal && loadedFrame === frameSrc && (
+        <>
+          <div
+            aria-hidden
+            className="stone-frame-reflection"
+            style={{ maskImage: `url("${frameSrc}")`, WebkitMaskImage: `url("${frameSrc}")` }}
+          >
+            <span className="stone-frame-sweep" />
+          </div>
+          <div aria-hidden className="stone-frame-sparkles">
+            <span className="stone-frame-sparkle stone-frame-sparkle-first" />
+            <span className="stone-frame-sparkle stone-frame-sparkle-second" />
+          </div>
+        </>
+      )}
+    </div>
   )
 }

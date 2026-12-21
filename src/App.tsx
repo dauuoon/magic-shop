@@ -8,7 +8,6 @@ import TapSfx from './components/TapSfx'
 import useAppStore from './lib/store'
 import { LEVEL_COLORS } from './data/levels'
 import TutorialOverlay from './components/TutorialOverlay'
-import SceneEditor from './components/SceneEditor'
 import { DEFAULT_SCENE_PROJECT, findSceneImageSource, findSceneTextSource, getEditorProject, getLayerImage, getLayerStyle, getSceneImageStyle, getSceneLayerLeft, getSceneTextStyle, hydrateEditorProject, resolveSceneAsset, SCENE_DESIGN_HEIGHT, SCENE_DESIGN_WIDTH, SCENE_ELEMENT_IMPORT_REVISION, SCENE_VIEWPORT_PRESETS, SceneDesignWidthContext, SceneViewportHeightContext, SceneViewportWidthContext, subscribeToEditorProject, useSceneDesignWidth, useSceneViewportWidth } from './lib/screenEditor'
 import type { GameScreen, SceneLayer, SceneViewportPresetId } from './lib/screenEditor'
 
@@ -57,7 +56,6 @@ export default function App() {
   const tutorialCompleted = useAppStore(s => s.tutorialCompleted)
   const completeTutorial = useAppStore(s => s.completeTutorial)
   const [showTutorial, setShowTutorial] = useState(!tutorialCompleted)
-  const [showSceneEditor, setShowSceneEditor] = useState(false)
   const [bgmEnabled, setBgmEnabled] = useState(true)
   const [isScheduleEditorOpen, setIsScheduleEditorOpen] = useState(false)
   const [gameSceneScale, setGameSceneScale] = useState(1)
@@ -229,13 +227,7 @@ export default function App() {
           )}
         </div>
 
-        {/* DEV floating remote (temporarily visible in production per request) */}
-        {!isScheduleEditorOpen && !isScheduledTradeScreen && <DevRemote screen={screen} onSelect={setScreen} onOpenEditor={() => setShowSceneEditor(true)} bgmEnabled={bgmEnabled} onToggleBgm={() => setBgmEnabled(enabled => !enabled)} viewportPresetId={viewportPresetId} onViewportPresetChange={setViewportPresetId} />}
-
-        {import.meta.env.DEV && showSceneEditor && !isScheduleEditorOpen && !isScheduledTradeScreen && <SceneEditor initialViewportPresetId={viewportPresetId} onClose={() => setShowSceneEditor(false)} renderNativeScreen={(nativeScreen, background) => {
-          const defaultBackground = DEFAULT_SCENE_PROJECT.pages.find(page => page.gameScreen === nativeScreen)?.background
-          return <AppScreenContent screen={nativeScreen} backgroundOverride={background === defaultBackground ? undefined : background} />
-        }} />}
+        {import.meta.env.DEV && !isScheduleEditorOpen && !isScheduledTradeScreen && <DevRemote screen={screen} onSelect={setScreen} bgmEnabled={bgmEnabled} onToggleBgm={() => setBgmEnabled(enabled => !enabled)} viewportPresetId={viewportPresetId} onViewportPresetChange={setViewportPresetId} />}
 
         {/* Background music player */}
         {!isScheduledTradeScreen && <BgmPlayer enabled={bgmEnabled} />}

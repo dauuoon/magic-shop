@@ -4,25 +4,36 @@ import { createServer } from 'vite'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
+const markedBoard = (ids, leaderId, effect = 'glow') => ({
+  version: 3, size: 3, leaderId, mark: { effect, position: [0, 0] },
+  placements: [
+    { materialId: leaderId, anchor: [0, 0], turns: 0 },
+    ...ids.filter(id => id !== leaderId).map((materialId, index) => ({ materialId, anchor: [2, index], turns: 0 })),
+  ], effects: [], paths: [],
+})
+
 test('magic stone targets and rarity boundaries use truncated tenths', async () => {
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
   try {
-    const { MAGIC_STONE_TARGETS, getMagicStoneRarity, formatMagicStoneTargetHint, getMagicStoneHintMask, formatDiscoveredMagicStoneTarget } = await vite.ssrLoadModule('/src/data/magicStoneBalance.ts')
+    const { MAGIC_STONE_TARGETS, getMagicStoneGoalHalfWidth, getMagicStoneRarity, formatMagicStoneTargetHint, getMagicStoneHintMask, formatDiscoveredMagicStoneTarget } = await vite.ssrLoadModule('/src/data/magicStoneBalance.ts')
     const { getMixTenths } = await vite.ssrLoadModule('/src/lib/craftLiquid.ts')
     assert.deepEqual(MAGIC_STONE_TARGETS, {
       flower: 243, leaf: 192, soil: 344, water: 392, fire: 226, wind: 147,
       star: 214, moon: 362, light: 275, magic: 293, ether: 318, gem: 261,
     })
-    for (const target of Object.values(MAGIC_STONE_TARGETS)) {
-      for (const direction of [-1, 1]) {
-        for (const [difference, rarity] of [[0, 'legendary'], [10, 'legendary'], [11, 'epic'], [30, 'epic'], [31, 'rare'], [60, 'rare'], [61, 'common']]) {
-          assert.equal(getMagicStoneRarity(target + direction * difference, target), rarity)
+    for (const [level, halfWidth] of [[1, 60], [4, 60], [5, 30], [9, 30], [10, 10], [99, 10]]) {
+      assert.equal(getMagicStoneGoalHalfWidth(level), halfWidth)
+      for (const target of Object.values(MAGIC_STONE_TARGETS)) {
+        for (const direction of [-1, 1]) {
+          for (const [difference, rarity] of [[0, 'legendary'], [halfWidth, 'legendary'], [halfWidth + 1, 'epic'], [halfWidth * 3, 'epic'], [halfWidth * 3 + 1, 'rare'], [halfWidth * 6, 'rare'], [halfWidth * 6 + 1, 'common']]) {
+            assert.equal(getMagicStoneRarity(target + direction * difference, target, level), rarity)
+          }
         }
       }
     }
     assert.equal(getMixTenths(25.3999), 253)
-    assert.equal(getMagicStoneRarity(getMixTenths(25.3999), 243), 'legendary')
-    assert.equal(getMagicStoneRarity(getMixTenths(25.4), 243), 'epic')
+    assert.equal(getMagicStoneRarity(getMixTenths(25.3999), 243, 10), 'legendary')
+    assert.equal(getMagicStoneRarity(getMixTenths(25.4), 243, 10), 'epic')
     assert.equal(formatMagicStoneTargetHint(112, 218), '?1.?%')
     assert.equal(formatMagicStoneTargetHint(218, 218), '21.8%')
     assert.equal(formatMagicStoneTargetHint(999, 218), '??.?%')
@@ -35,6 +46,106 @@ test('magic stone targets and rarity boundaries use truncated tenths', async () 
     assert.equal(formatDiscoveredMagicStoneTarget(344, firstHint | secondHint | thirdHint), '34.4%')
   } finally {
     await vite.close()
+  }
+})
+
+test('target bands follow 4:3:2:1 for easy materials and shift upward with difficulty', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { getMagicStoneTargetWeights, rollMagicStoneTarget, isMagicStoneTarget } = await vite.ssrLoadModule('/src/data/magicStoneBalance.ts')
+    const easy = ['flower', 'leaf', 'soil']
+    const hard = ['gem', 'fire', 'light']
+    const easyWeights = getMagicStoneTargetWeights(easy)
+    const hardWeights = getMagicStoneTargetWeights(hard)
+    assert.deepEqual(easyWeights, [4, 3, 2, 1])
+    assert.ok(hardWeights[0] < easyWeights[0])
+    assert.ok(hardWeights[2] > easyWeights[2] && hardWeights[3] > easyWeights[3])
+    assert.ok(Math.abs(hardWeights.reduce((sum, weight) => sum + weight, 0) - 10) < 1e-10)
+    assert.deepEqual(getMagicStoneTargetWeights(['soil', 'flower', 'leaf']), easyWeights)
+    assert.deepEqual(getMagicStoneTargetWeights(['water', 'flower', 'leaf']), easyWeights)
+    const oneHard = getMagicStoneTargetWeights(['star', 'flower', 'leaf'])
+    const twoHard = getMagicStoneTargetWeights(['star', 'wind', 'flower'])
+    assert.ok(oneHard[0] < easyWeights[0] && oneHard[3] > easyWeights[3])
+    assert.ok(twoHard[0] < oneHard[0] && twoHard[3] > oneHard[3])
+    assert.throws(() => getMagicStoneTargetWeights(['flower', 'flower', 'leaf']))
+    assert.throws(() => getMagicStoneTargetWeights(['flower', 'leaf', 'unknown']))
+    for (const [roll, start] of [[0, 300], [0.4, 500], [0.7, 700], [0.9, 900]]) {
+      for (const [within, expected] of [[0, start], [0.999, start + 99]]) {
+        const values = [roll, within]
+        assert.equal(rollMagicStoneTarget(easy, () => values.shift()), expected)
+        assert.equal(isMagicStoneTarget(expected), true)
+      }
+    }
+    for (const value of [-1, 299, 400, 499, 600, 800, 1000, 300.5]) assert.equal(isMagicStoneTarget(value), false)
+  } finally {
+    await vite.close()
+  }
+})
+
+test('crafted rarity uses the same level-dependent goal band and persists', async () => {
+  const saved = new Map()
+  globalThis.localStorage = {
+    getItem: key => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, String(value)),
+    removeItem: key => saved.delete(key),
+  }
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { default: store } = await vite.ssrLoadModule('/src/lib/store.ts')
+    const ids = ['soil', 'star', 'wind']
+    const board = markedBoard(ids, 'soil')
+    for (const [level, mix, rarity] of [[1, 404, 'legendary'], [5, 404, 'epic'], [10, 404, 'rare']]) {
+      store.setState({ level, inventory: { soil: 1, star: 1, wind: 1 } })
+      const result = store.getState().craftItemFromMaterials(ids, [40, 30, 30], 'data:image/png;base64,aGVsbG8=', 'soil', mix, board, 344)
+      assert.equal(result.ok, true)
+      const item = store.getState().craftedItems[result.itemId]
+      assert.equal(item.rarity, rarity)
+      assert.equal(item.mixTenths, mix)
+      assert.equal(item.targetMixTenths, 344)
+      assert.equal(JSON.parse(saved.get('spiria.game-state.v1')).craftedItems[result.itemId].rarity, rarity)
+      assert.deepEqual(ids.map(id => store.getState().inventory[id]), [0, 0, 0])
+    }
+  } finally {
+    await vite.close()
+    delete globalThis.localStorage
+  }
+})
+
+test('new random targets preserve previous hints and survive reload', async () => {
+  const saved = new Map()
+  globalThis.localStorage = {
+    getItem: key => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, String(value)),
+    removeItem: key => saved.delete(key),
+  }
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  let itemId
+  try {
+    const { default: store } = await vite.ssrLoadModule('/src/lib/store.ts')
+    const ids = ['soil', 'star', 'wind']
+    store.setState({
+      level: 10,
+      inventory: { soil: 1, star: 1, wind: 1 },
+      magicStoneHints: { soil: { targetTenths: 344, mask: 3 } },
+    })
+    const result = store.getState().craftItemFromMaterials(ids, [40, 30, 30], 'data:image/png;base64,aGVsbG8=', 'soil', 905, markedBoard(ids, 'soil'), 900)
+    assert.equal(result.ok, true)
+    itemId = result.itemId
+    assert.deepEqual(store.getState().magicStoneHints.soil, { targetTenths: 344, mask: 3 })
+    assert.equal(store.getState().craftedItems[itemId].rarity, 'legendary')
+    assert.deepEqual(ids.map(id => store.getState().inventory[id]), [0, 0, 0])
+  } finally {
+    await vite.close()
+  }
+  const reload = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { default: store } = await reload.ssrLoadModule('/src/lib/store.ts')
+    assert.equal(store.getState().craftedItems[itemId].targetMixTenths, 900)
+    assert.equal(store.getState().craftedItems[itemId].rarity, 'legendary')
+    assert.deepEqual(store.getState().magicStoneHints.soil, { targetTenths: 344, mask: 3 })
+  } finally {
+    await reload.close()
+    delete globalThis.localStorage
   }
 })
 
@@ -60,7 +171,7 @@ test('discovered target digits accumulate and survive item removal and reload', 
     assert.deepEqual(store.getState().magicStoneHints.soil, { targetTenths: 344, mask: 1 })
     assert.equal(JSON.parse(saved.get('spiria.game-state.v1')).magicStoneHints.soil.mask, 1)
     const craft = mix => store.getState().craftItemFromMaterials(
-      ['soil', 'star', 'wind'], [40, 30, 30], 'data:image/png;base64,aGVsbG8=', 'soil', mix,
+      ['soil', 'star', 'wind'], [40, 30, 30], 'data:image/png;base64,aGVsbG8=', 'soil', mix, markedBoard(['soil', 'star', 'wind'], 'soil'), 344,
     )
     assert.equal(craft(142).ok, true)
     assert.equal(store.getState().magicStoneHints.soil.mask, 3)
@@ -79,6 +190,104 @@ test('discovered target digits accumulate and survive item removal and reload', 
     assert.deepEqual(store.getState().magicStoneHints.soil, { targetTenths: 344, mask: 7 })
     store.getState().resetGameData()
     assert.deepEqual(store.getState().magicStoneHints, {})
+  } finally {
+    await reload.close()
+    delete globalThis.localStorage
+  }
+})
+
+test('new and legacy stones retain their rune effects after reload', async () => {
+  const saved = new Map()
+  globalThis.localStorage = {
+    getItem: key => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, String(value)),
+    removeItem: key => saved.delete(key),
+  }
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { default: store } = await vite.ssrLoadModule('/src/lib/store.ts')
+    store.setState({ inventory: { flower: 1, wind: 1, star: 1 } })
+    const legacy = { size: 4, placements: [
+      { materialId: 'star', anchor: [1, 1], turns: 0 },
+      { materialId: 'flower', anchor: [2, 2], turns: 0 },
+      { materialId: 'wind', anchor: [3, 3], turns: 3 },
+    ], effects: [], paths: [] }
+    const ids = ['flower', 'wind', 'star']
+    const snapshot = 'data:image/png;base64,aGVsbG8='
+    assert.equal(store.getState().craftItemFromMaterials(ids, [40, 30, 30], snapshot, 'flower', 0, legacy, 343).reason, 'invalidSelection')
+    assert.equal(store.getState().craftItemFromMaterials(ids, [40, 30, 30], snapshot, 'flower', 0).reason, 'invalidSelection')
+    const board = markedBoard(ids, 'flower', 'ward')
+    const result = store.getState().craftItemFromMaterials(ids, [40, 30, 30], snapshot, 'flower', 0, board, 343)
+    assert.equal(result.ok, true)
+    assert.deepEqual(['flower', 'wind', 'star'].map(id => store.getState().inventory[id]), [0, 0, 0])
+    assert.equal(store.getState().inventory[result.itemId], 1)
+    const data = JSON.parse(saved.get('spiria.game-state.v1'))
+    data.craftedItems.crafted_legacy = { ...data.craftedItems[result.itemId], id: 'crafted_legacy', runeBoard: legacy }
+    data.inventory.crafted_legacy = 1
+    saved.set('spiria.game-state.v1', JSON.stringify(data))
+  } finally {
+    await vite.close()
+  }
+  const reload = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { default: store } = await reload.ssrLoadModule('/src/lib/store.ts')
+    const item = Object.values(store.getState().craftedItems).find(entry => entry.runeBoard?.version === 3)
+    assert.equal(item.mixTenths, 0)
+    assert.deepEqual(item.runeBoard.effects, ['ward'])
+    assert.equal(item.runeBoard.paths.length, 0)
+    assert.equal(item.liquidSnapshot, 'data:image/png;base64,aGVsbG8=')
+    const legacy = store.getState().craftedItems.crafted_legacy
+    assert.deepEqual(legacy.runeBoard.effects, ['glow', 'ward', 'stable'])
+    assert.equal(legacy.runeBoard.paths.length, 2)
+  } finally {
+    await reload.close()
+    delete globalThis.localStorage
+  }
+})
+
+test('five-socket stones keep their chosen leader and texture after reload', async () => {
+  const saved = new Map()
+  globalThis.localStorage = {
+    getItem: key => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, String(value)),
+    removeItem: key => saved.delete(key),
+  }
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { default: store } = await vite.ssrLoadModule('/src/lib/store.ts')
+    const { createCraftedItem } = await vite.ssrLoadModule('/src/data/itemCrafting.ts')
+    const { evaluateSocketBoard, runeCells } = await vite.ssrLoadModule('/src/lib/runeBoard.ts')
+    const ids = ['wind', 'magic', 'ether']
+    const leader = createCraftedItem(ids, [40, 40, 20], () => 0).modifierMaterialId
+    const singles = ids.filter(id => id !== leader)
+    const board = evaluateSocketBoard([
+      { materialId: leader, anchor: [0, 0], turns: 0 },
+      { materialId: singles[0], anchor: [1, 0], turns: 0 },
+      { materialId: singles[1], anchor: [0, 2], turns: 0 },
+    ], leader)
+    store.setState({ inventory: { wind: 1, magic: 1, ether: 1 } })
+    const snapshot = 'data:image/png;base64,aGVsbG8='
+    assert.equal(store.getState().craftItemFromMaterials(ids, [40, 40, 20], snapshot, singles[0], 0, board, 343).reason, 'invalidSelection')
+    assert.equal(store.getState().craftItemFromMaterials(ids, [40, 40, 20], snapshot, leader, 0, board, 343).reason, 'invalidSelection')
+    const result = store.getState().craftItemFromMaterials(ids, [40, 40, 20], snapshot, leader, 0, markedBoard(ids, leader), 343)
+    assert.equal(result.ok, true)
+    assert.deepEqual(ids.map(id => store.getState().inventory[id]), [0, 0, 0])
+    assert.equal(store.getState().inventory[result.itemId], 1)
+    assert.equal(runeCells(board.placements[0], board.leaderId).length, 3)
+    const data = JSON.parse(saved.get('spiria.game-state.v1'))
+    data.craftedItems.crafted_legacy = { ...data.craftedItems[result.itemId], id: 'crafted_legacy', runeBoard: board }
+    data.inventory.crafted_legacy = 1
+    saved.set('spiria.game-state.v1', JSON.stringify(data))
+  } finally {
+    await vite.close()
+  }
+  const reload = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { default: store } = await reload.ssrLoadModule('/src/lib/store.ts')
+    const item = Object.values(store.getState().craftedItems).find(entry => entry.runeBoard?.version === 2)
+    assert.ok(item)
+    assert.equal(item.modifierMaterialId, item.runeBoard.leaderId)
+    assert.equal(item.liquidSnapshot, 'data:image/png;base64,aGVsbG8=')
   } finally {
     await reload.close()
     delete globalThis.localStorage
@@ -170,14 +379,14 @@ test('all material combinations resolve names and preserve crafted names in inve
     })
 
     const inventoryWithMaterials = Object.fromEntries(materialIds.map((id) => [id, 1]))
-    store.setState({ inventory: inventoryWithMaterials })
+    store.setState({ inventory: inventoryWithMaterials, level: 10 })
     const originalRandom = Math.random
     let storeTieRolls = 0
     Math.random = () => {
       storeTieRolls += 1
       return 0.9
     }
-    const tieResult = store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [40, 40, 20], firstSnapshot, 'soil', 354)
+    const tieResult = store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [40, 40, 20], firstSnapshot, 'soil', 354, markedBoard(['star', 'soil', 'wind'], 'soil'), 344)
     Math.random = originalRandom
     assert.equal(tieResult.ok, true)
     assert.equal(storeTieRolls, 0, 'previously selected tie winner is not re-rolled')
@@ -196,7 +405,7 @@ test('all material combinations resolve names and preserve crafted names in inve
     )
     assert.equal(store.getState().inventory.star_footprint, undefined)
 
-    const comboResult = store.getState().craftItemFromMaterials(['flower', 'leaf', 'ether'], [30, 30, 40], secondSnapshot, 'ether', 349)
+    const comboResult = store.getState().craftItemFromMaterials(['flower', 'leaf', 'ether'], [30, 30, 40], secondSnapshot, 'ether', 349, markedBoard(['flower', 'leaf', 'ether'], 'ether'), 318)
     assert.equal(comboResult.ok, true)
     const comboItem = store.getState().craftedItems[comboResult.itemId]
     assert.equal(comboItem.name, '몽환적인 꽃에테르잎')
@@ -209,28 +418,33 @@ test('all material combinations resolve names and preserve crafted names in inve
     )
     const inventory = store.getState().inventory
     assert.equal(inventory.star_footprint, undefined)
-    assert.equal(store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [61, 20, 19], firstSnapshot, 'star', 200).reason, 'invalidSelection')
-    assert.equal(store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [34, 33, 33], firstSnapshot, 'star', 200).reason, 'invalidSelection')
+    const validBoard = markedBoard(['star', 'soil', 'wind'], 'star')
+    assert.equal(store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [61, 20, 19], firstSnapshot, 'star', 200, validBoard, 314).reason, 'invalidSelection')
+    assert.equal(store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [34, 33, 33], firstSnapshot, 'star', 200, validBoard, 314).reason, 'invalidSelection')
     store.setState({ inventory: { ...inventory, star: 1, soil: 1, wind: 1 } })
     const before = { ...store.getState().inventory }
     failWrites = true
-    assert.equal(store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [40, 30, 20], firstSnapshot, 'star', 200).reason, 'invalidSelection')
-    assert.equal(store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [40, 30, 30], 'invalid', 'star', 200).reason, 'invalidSelection')
-    assert.equal(store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [40, 30, 30], firstSnapshot, 'wind', 200).reason, 'invalidSelection')
-    assert.equal(store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [40, 30, 30], firstSnapshot, 'star', 99).reason, 'invalidSelection')
+    assert.equal(store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [40, 30, 20], firstSnapshot, 'star', 200, validBoard, 314).reason, 'invalidSelection')
+    assert.equal(store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [40, 30, 30], 'invalid', 'star', 200, validBoard, 314).reason, 'invalidSelection')
+    assert.equal(store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [40, 30, 30], firstSnapshot, 'wind', 200, markedBoard(['star', 'soil', 'wind'], 'wind'), 314).reason, 'invalidSelection')
+    assert.equal(store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [40, 30, 30], firstSnapshot, 'star', -1, validBoard, 314).reason, 'invalidSelection')
+    assert.equal(store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [40, 30, 30], firstSnapshot, 'star', 200, { ...validBoard, mark: { effect: 'ward', position: [1, 0] } }, 314).reason, 'invalidSelection')
+    assert.equal(store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [40, 40, 20], firstSnapshot, 'star', 200, validBoard, 400).reason, 'invalidSelection')
     const craftedItemsBeforeFailure = { ...store.getState().craftedItems }
     const hintsBeforeFailure = { ...store.getState().magicStoneHints }
-    assert.equal(store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [40, 40, 20], firstSnapshot, 'star', 200).reason, 'storage')
+    assert.equal(store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [40, 40, 20], firstSnapshot, 'star', 200, markedBoard(['star', 'soil', 'wind'], 'star'), 314).reason, 'storage')
     assert.deepEqual(store.getState().inventory, before)
     assert.deepEqual(store.getState().craftedItems, craftedItemsBeforeFailure)
     assert.deepEqual(store.getState().magicStoneHints, hintsBeforeFailure)
     failWrites = false
     store.setState({ inventory: { ...store.getState().inventory, star: 2, soil: 2, wind: 2 } })
-    const first = store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [45, 35, 20], firstSnapshot, 'star', 225)
-    const second = store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [45, 35, 20], secondSnapshot, 'star', 275)
+    const runeBoard = markedBoard(['star', 'soil', 'wind'], 'star')
+    const first = store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [45, 35, 20], firstSnapshot, 'star', 325, runeBoard, 314)
+    const second = store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [45, 35, 20], secondSnapshot, 'star', 375, runeBoard, 314)
     assert.ok(first.ok && second.ok)
     assert.notEqual(first.itemId, second.itemId)
     assert.equal(store.getState().craftedItems[first.itemId].liquidSnapshot, firstSnapshot)
+    assert.deepEqual(store.getState().craftedItems[first.itemId].runeBoard.effects, ['glow'])
     assert.equal(store.getState().craftedItems[second.itemId].liquidSnapshot, secondSnapshot)
     assert.equal(store.getState().craftedItems[first.itemId].rarity, 'epic')
     assert.equal(store.getState().craftedItems[second.itemId].rarity, 'common')
@@ -251,6 +465,7 @@ test('all material combinations resolve names and preserve crafted names in inve
       .sort()
     assert.deepEqual(persistedNames, ['몽환적인 꽃에테르잎', '묵직한 바람별흙', '빛나는 바람별흙', '빛나는 바람별흙'])
     assert.equal(Object.values(reloadedStore.getState().craftedItems).filter(item => item.liquidSnapshot === firstSnapshot).length, 2)
+    assert.deepEqual(Object.values(reloadedStore.getState().craftedItems).find(item => item.runeBoard)?.runeBoard.effects, ['glow'])
     assert.equal(Object.values(reloadedStore.getState().craftedItems).filter(item => item.liquidSnapshot === secondSnapshot).length, 2)
     assert.equal(Object.values(reloadedStore.getState().craftedItems).find(item => item.modifierMaterialId === 'soil').rarity, 'legendary')
     assert.equal(Object.values(reloadedStore.getState().craftedItems).find(item => item.modifierMaterialId === 'soil').mixTenths, 354)
@@ -276,6 +491,7 @@ test('all material combinations resolve names and preserve crafted names in inve
     const { default: InventoryScreen } = await reloadVite.ssrLoadModule('/src/components/InventoryScreen.tsx')
     const inventoryMarkup = renderToStaticMarkup(React.createElement(InventoryScreen))
     assert.match(inventoryMarkup, /몽환적인 꽃에테르잎/)
+    assert.match(inventoryMarkup, /data-effect="glow"/)
     for (const rarity of ['common', 'rare', 'epic', 'lehendary']) {
       assert.ok(inventoryMarkup.includes(`item_${rarity}_bg.png`))
     }
@@ -293,13 +509,82 @@ test('all material combinations resolve names and preserve crafted names in inve
       modifierMaterialId: 'star',
       liquidSnapshot: firstSnapshot,
     }))
-    assert.match(stone, /stone_frame\.png/)
+    assert.match(stone, /stone_frame_pearl_white\.png/)
     assert.ok(stone.includes(firstSnapshot))
+    assert.match(stone, /stone-surface-gloss/)
+    assert.match(icon, /stone_frame_pearl_white\.png/)
+    assert.match(icon, /conic-gradient/)
+    for (const modifierMaterialId of ['flower', 'ether', 'star', 'light', 'gem', 'moon', 'magic', 'fire', 'soil', 'water', 'wind', 'leaf']) {
+      const markup = renderToStaticMarkup(React.createElement(CraftedItemIcon, {
+        materialIds: [modifierMaterialId, 'soil', 'wind'],
+        modifierMaterialId,
+        liquidSnapshot: firstSnapshot,
+      }))
+      assert.ok(markup.includes('stone_frame_pearl_white.png'))
+      assert.ok(markup.indexOf(firstSnapshot) < markup.indexOf('stone-surface-gloss'))
+      assert.ok(markup.indexOf('stone-surface-gloss') < markup.indexOf('stone_frame_pearl_white.png'))
+      assert.match(markup, /class="stone-color object-fill"/)
+      assert.doesNotMatch(markup, /stone-frame-reflection/)
+    }
     assert.match(icon, /#d5ad5c/)
     assert.match(icon, /#ab805d/)
   } finally {
     await reloadVite.close()
     delete globalThis.localStorage
+  }
+})
+
+test('stone engravings follow effects and remain between color and reflection layers', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { default: CraftedItemIcon } = await vite.ssrLoadModule('/src/components/CraftedItemIcon.tsx')
+    const props = {
+      materialIds: ['flower', 'wind', 'star'], modifierMaterialId: 'flower',
+      liquidSnapshot: 'data:image/png;base64,aGVsbG8=',
+    }
+    const render = effects => renderToStaticMarkup(React.createElement(CraftedItemIcon, {
+      ...props, runeBoard: { size: 3, placements: [], effects, paths: [] },
+    }))
+    assert.doesNotMatch(render([]), /stone-engraving/)
+    assert.doesNotMatch(renderToStaticMarkup(React.createElement(CraftedItemIcon, props)), /stone-engraving/)
+    for (const effect of ['ward', 'glow', 'stable']) {
+      const markup = render([effect])
+      assert.deepEqual([...markup.matchAll(/data-effect="([^"]+)"/g)].map(match => match[1]), [effect])
+      assert.ok(markup.indexOf(props.liquidSnapshot) < markup.indexOf('stone-engraving'))
+      assert.ok(markup.indexOf('stone-engraving') < markup.indexOf('stone-surface-gloss'))
+      assert.ok(markup.indexOf('stone-surface-gloss') < markup.indexOf('stone_frame_pearl_white.png'))
+      assert.match(markup, /maskUnits="userSpaceOnUse"/)
+    }
+    const multiple = render(['ward', 'glow', 'stable'])
+    assert.deepEqual([...multiple.matchAll(/data-effect="([^"]+)"/g)].map(match => match[1]), ['ward', 'glow', 'stable'])
+  } finally {
+    await vite.close()
+  }
+})
+
+test('stone light and engraving use the selected leading material color', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { default: CraftedItemIcon } = await vite.ssrLoadModule('/src/components/CraftedItemIcon.tsx')
+    const { createCraftedItem } = await vite.ssrLoadModule('/src/data/itemCrafting.ts')
+    const { MATERIAL_COLOR_STOPS } = await vite.ssrLoadModule('/src/data/materialColors.ts')
+    const ids = ['fire', 'wind', 'gem']
+    const items = [
+      createCraftedItem(ids, [20, 20, 60]),
+      createCraftedItem(ids, [40, 40, 20], () => 0),
+      createCraftedItem(ids, [40, 40, 20], () => 0.99),
+    ]
+    assert.equal(new Set(items.map(item => item.modifierMaterialId)).size, 3)
+    for (const item of items) {
+      const markup = renderToStaticMarkup(React.createElement(CraftedItemIcon, {
+        materialIds: item.craftedMaterialIds, modifierMaterialId: item.modifierMaterialId,
+        runeBoard: { size: 3, placements: [], effects: ['ward'], paths: [] },
+      }))
+      assert.ok(markup.includes(`--stone-accent:${MATERIAL_COLOR_STOPS[item.modifierMaterialId][0]}`))
+      assert.match(markup, /stroke="var\(--stone-accent\)"/)
+    }
+  } finally {
+    await vite.close()
   }
 })
 
@@ -375,14 +660,14 @@ test('partial material selections render fixed ratios without draggable handles'
   }
 })
 
-test('stir screen shows current mixing and the discovered target hint', async () => {
+test('stir screen shows the goal band and a non-interactive mixing meter', async () => {
   const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom' })
   try {
     const { default: CraftStirScreen } = await vite.ssrLoadModule('/src/components/CraftStirScreen.tsx')
     const markup = renderToStaticMarkup(React.createElement(CraftStirScreen, {
       materialIds: ['star', 'soil', 'wind'],
       ratios: [20, 60, 20],
-      modifierId: 'soil',
+      targetTenths: 344,
       onBack: () => {},
       onFinish: () => ({ ok: false, reason: 'insufficientMaterials' }),
     }))
@@ -391,21 +676,23 @@ test('stir screen shows current mixing and the discovered target hint', async ()
     assert.match(markup, /assets\/particle\/pot_top\.png/)
     assert.match(markup, /젓개 불러오는 중/)
     assert.doesNotMatch(markup, /흙 중심|바람 중심/)
-    assert.match(markup, /완성하기/)
-    assert.match(markup, /<button[^>]*disabled=""[^>]*aria-label="완성하기 \(혼합률 10% 이상 필요\)"/)
-    assert.match(markup, /현재 혼합률 0\.0%/)
-    assert.match(markup, /목표 혼합률 \?\?\.\?%/)
+    assert.match(markup, /틀에 붓기/)
+    assert.doesNotMatch(markup, /혼합률 10% 이상 필요/)
+    assert.match(markup, /role="meter"/)
+    assert.match(markup, /목표 구간 28\.4%에서 40\.4%/)
+    assert.doesNotMatch(markup, /role="slider"/)
     assert.doesNotMatch(markup, /흙 60%|별 20%|바람 20%/)
     assert.doesNotMatch(markup, /혼합률 10% 이상부터 완성할 수 있어요/)
     assert.equal((markup.match(/<canvas/g) ?? []).length, 1)
     const tiedMarkup = renderToStaticMarkup(React.createElement(CraftStirScreen, {
       materialIds: ['star', 'soil', 'wind'],
       ratios: [40, 40, 20],
-      modifierId: 'star',
+      targetTenths: 900,
       onBack: () => {},
       onFinish: () => ({ ok: false }),
     }))
     assert.match(tiedMarkup, /바람별흙 \(수식어는 완성 후 결정\)/)
+    assert.match(tiedMarkup, /목표 구간 84\.0%에서 96\.0%/)
   } finally {
     await vite.close()
   }

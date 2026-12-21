@@ -1,4 +1,6 @@
 import type { CraftRatios } from '../data/itemCrafting'
+import { runeCells } from './runeBoard'
+import type { RuneBoard } from './runeBoard'
 
 const SIZE = 112
 const CELLS = SIZE * SIZE
@@ -25,11 +27,67 @@ export class CraftLiquid {
   private advectedDye = new Float32Array(CELLS * 3)
   private sheen = new Float32Array(CELLS)
   private nextSheen = new Float32Array(CELLS)
+  private mist = new Float32Array(CELLS)
+  private nextMist = new Float32Array(CELLS)
+  private advectedMist = new Float32Array(CELLS)
+  private initialMist = new Float32Array(CELLS)
+  private gold = new Float32Array(CELLS)
+  private nextGold = new Float32Array(CELLS)
   private velocity = new Float32Array(CELLS * 2)
   private nextVelocity = new Float32Array(CELLS * 2)
   private active = false
+  private measurement: CraftLiquid | null = null
+  private initialMixPercentage = 0
 
-  constructor(ratios: CraftRatios) {
+  constructor(ratios: CraftRatios, board?: RuneBoard, materialIds?: readonly string[], measure = true) {
+    for (let y = 0; y < SIZE; y += 1) {
+      for (let x = 0; x < SIZE; x += 1) {
+        const px = x / (SIZE - 1)
+        const py = y / (SIZE - 1)
+        const dx = px - 0.5
+        const dy = py - 0.5
+        const angle = 0.65 * Math.exp(-(dx * dx + dy * dy) / 0.25)
+        const warpedX = 0.5 + dx * Math.cos(angle) - dy * Math.sin(angle)
+        const warpedY = 0.5 + dx * Math.sin(angle) + dy * Math.cos(angle)
+        const flow = warpedY + 0.075 * Math.sin(warpedX * 4.4 + warpedY * 1.6)
+          + 0.02 * Math.sin(warpedX * 8 - warpedY * 3)
+        const soft = Math.exp(-(((flow - 0.25) / 0.08) ** 2))
+          + Math.exp(-(((flow - 0.5) / 0.085) ** 2))
+          + Math.exp(-(((flow - 0.75) / 0.09) ** 2))
+        const strands = Math.exp(-(((flow - 0.3) / 0.05) ** 2))
+          + Math.exp(-(((flow - 0.55) / 0.05) ** 2))
+          + Math.exp(-(((flow - 0.72) / 0.055) ** 2))
+        const variation = 0.78 + 0.22 * Math.sin(warpedX * 5 + warpedY * 3) ** 2
+        const gentleMist = Math.min(1, (soft * 0.7 + strands * 0.55) * variation)
+        const originalAngle = 1.8 * Math.exp(-(dx * dx + dy * dy) / 0.14)
+        const originalX = 0.5 + dx * Math.cos(originalAngle) - dy * Math.sin(originalAngle)
+        const originalY = 0.5 + dx * Math.sin(originalAngle) + dy * Math.cos(originalAngle)
+        const originalFlow = originalY + 0.1 * Math.sin(originalX * 5.2 + originalY * 3)
+          + 0.045 * Math.sin(originalX * 13 - originalY * 7)
+          + 0.015 * Math.sin(originalX * 25 + originalY * 11)
+        const originalSoft = Math.exp(-(((originalFlow - 0.25) / 0.05) ** 2))
+          + Math.exp(-(((originalFlow - 0.48) / 0.045) ** 2))
+          + Math.exp(-(((originalFlow - 0.72) / 0.065) ** 2))
+        const originalStrands = Math.exp(-(((originalFlow - 0.29) / 0.018) ** 2))
+          + Math.exp(-(((originalFlow - 0.52) / 0.018) ** 2))
+          + Math.exp(-(((originalFlow - 0.68) / 0.02) ** 2))
+          + Math.exp(-(((originalFlow - 0.83) / 0.025) ** 2))
+        const originalVariation = 0.55 + 0.45 * Math.sin(originalX * 7.5 + originalY * 5) ** 2
+        const originalMist = Math.min(1, (originalSoft * 0.7 + originalStrands * 0.55) * originalVariation)
+        const blend = Math.max(0, Math.min(1, (Math.hypot(dx, dy) - 0.18) / 0.14))
+        const outerWeight = blend * blend * (3 - 2 * blend)
+        this.mist[y * SIZE + x] = gentleMist * (1 - outerWeight) + originalMist * outerWeight
+      }
+    }
+    this.initialMist.set(this.mist)
+    if (board && materialIds) {
+      this.initializeBoard(ratios, board, materialIds)
+      if (measure) {
+        this.measurement = new CraftLiquid([100 / 3, 100 / 3, 100 / 3], board, materialIds, false)
+        this.initialMixPercentage = this.measurement.getMixPercentage()
+      }
+      return
+    }
     for (let y = 0; y < SIZE; y += 1) {
       for (let x = 0; x < SIZE; x += 1) {
         const angle = (Math.atan2(y - CENTER, x - CENTER) + Math.PI) / (Math.PI * 2)
@@ -43,7 +101,64 @@ export class CraftLiquid {
     }
   }
 
+  private initializeBoard(ratios: CraftRatios, board: RuneBoard, materialIds: readonly string[]) {
+    const occupied = board.placements.flatMap(piece => runeCells(piece, board.leaderId))
+    const offset = board.version === 2 ? [0, 1].map(axis =>
+      (board.size - 1 - Math.min(...occupied.map(point => point[axis])) - Math.max(...occupied.map(point => point[axis]))) / 2) : [0, 0]
+    const coordinate = (value: number, axis: number) => (0.1 + 0.8 * (value + offset[axis] + 0.5) / board.size) * (SIZE - 1)
+    const pigments = materialIds.map(id => {
+      const piece = board.placements.find(entry => entry.materialId === id)
+      if (!piece) throw new Error(`배치된 재료를 찾을 수 없습니다: ${id}`)
+      return runeCells(piece, board.leaderId).map(([x, y]) => [coordinate(x, 0), coordinate(y, 1)])
+    })
+    for (let y = 0; y < SIZE; y += 1) {
+      for (let x = 0; x < SIZE; x += 1) {
+        const cell = y * SIZE + x
+        for (let i = 0; i < 3; i += 1) {
+          this.dye[cell * 3 + i] = ratios[i] / pigments[i].length * pigments[i].reduce((sum, [px, py]) =>
+            sum + Math.exp(-((x - px) ** 2 + (y - py) ** 2) / (SIZE * SIZE * 0.025)), 0) + 0.00001
+        }
+        for (const { start, end } of board.paths) {
+          const sx = coordinate(start[0], 0)
+          const sy = coordinate(start[1], 1)
+          const ex = coordinate(end[0], 0)
+          const ey = coordinate(end[1], 1)
+          const dx = ex - sx, dy = ey - sy
+          const t = Math.max(0, Math.min(1, ((x - sx) * dx + (y - sy) * dy) / (dx * dx + dy * dy)))
+          this.gold[cell] = Math.max(this.gold[cell], Math.exp(-((x - sx - t * dx) ** 2 + (y - sy - t * dy) ** 2) / 3) * Math.sin(Math.PI * (0.13 + 0.74 * t)) * 0.8)
+        }
+      }
+    }
+    // Balance the visible circular surface while preserving each block's spatial influence.
+    for (let iteration = 0; iteration < 40; iteration += 1) {
+      const totals = [0, 0, 0]
+      let count = 0
+      for (let y = 0; y < SIZE; y += 1) for (let x = 0; x < SIZE; x += 1) {
+        const index = (y * SIZE + x) * 3
+        const sum = this.dye[index] + this.dye[index + 1] + this.dye[index + 2]
+        for (let i = 0; i < 3; i += 1) this.dye[index + i] /= sum
+        if (Math.hypot(x - CENTER, y - CENTER) <= RADIUS) {
+          for (let i = 0; i < 3; i += 1) totals[i] += this.dye[index + i]
+          count += 1
+        }
+      }
+      for (let cell = 0; cell < CELLS; cell += 1) for (let i = 0; i < 3; i += 1) this.dye[cell * 3 + i] *= ratios[i] / 100 * count / totals[i]
+    }
+    for (let cell = 0; cell < CELLS; cell += 1) {
+      const index = cell * 3
+      const sum = this.dye[index] + this.dye[index + 1] + this.dye[index + 2]
+      for (let i = 0; i < 3; i += 1) this.dye[index + i] /= sum
+    }
+  }
+
   getMixPercentage(): number {
+    if (this.measurement) {
+      // Board pigments overlap initially; measure progress from that baseline to a uniform mixture.
+      const range = 100 - this.initialMixPercentage
+      return range > 0
+        ? Math.max(0, Math.min(100, (this.measurement.getMixPercentage() - this.initialMixPercentage) / range * 100))
+        : 0
+    }
     let count = 0
     let first = 0
     let second = 0
@@ -89,6 +204,7 @@ export class CraftLiquid {
   }
 
   stir(fromX: number, fromY: number, toX: number, toY: number, elapsed: number, response: number) {
+    this.measurement?.stir(fromX, fromY, toX, toY, elapsed, response)
     const dx = toX - fromX
     const dy = toY - fromY
     const distance = Math.hypot(dx, dy)
@@ -123,7 +239,15 @@ export class CraftLiquid {
     this.active = true
   }
 
+  stop() {
+    this.measurement?.stop()
+    this.velocity.fill(0)
+    this.nextVelocity.fill(0)
+    this.active = false
+  }
+
   step(seconds: number, damping: number): boolean {
+    this.measurement?.step(seconds, damping)
     if (!this.active || seconds <= 0) return false
     const dt = Math.min(seconds, 0.04)
     const decay = Math.exp(-damping * dt)
@@ -140,6 +264,8 @@ export class CraftLiquid {
           this.advectedDye[cell * 3 + channel] = this.sample(this.dye, 3, sourceX, sourceY, channel)
         }
         this.nextSheen[cell] = this.sample(this.sheen, 1, sourceX, sourceY, 0)
+        this.advectedMist[cell] = this.sample(this.mist, 1, sourceX, sourceY, 0)
+        this.nextGold[cell] = this.sample(this.gold, 1, sourceX, sourceY, 0)
         let nextX = this.sample(this.velocity, 2, sourceX, sourceY, 0) * decay
         let nextY = this.sample(this.velocity, 2, sourceX, sourceY, 1) * decay
         const radialX = (x - CENTER) / RADIUS
@@ -161,6 +287,10 @@ export class CraftLiquid {
         const cell = y * SIZE + x
         const vx = this.velocity[cell * 2]
         const vy = this.velocity[cell * 2 + 1]
+        const reverseMist = this.sample(this.advectedMist, 1, x + vx * dt, y + vy * dt, 0)
+        const movedMist = Math.max(0, Math.min(1, this.advectedMist[cell] + 0.3 * (this.mist[cell] - reverseMist)))
+        // Slowly replenish wisps lost to interpolation while the liquid is moving.
+        this.nextMist[cell] = movedMist + (this.initialMist[cell] - movedMist) * dt * 0.28
         let total = 0
         for (let channel = 0; channel < 3; channel += 1) {
           const index = cell * 3 + channel
@@ -178,6 +308,8 @@ export class CraftLiquid {
     }
     ;[this.dye, this.nextDye] = [this.nextDye, this.dye]
     ;[this.sheen, this.nextSheen] = [this.nextSheen, this.sheen]
+    ;[this.mist, this.nextMist] = [this.nextMist, this.mist]
+    ;[this.gold, this.nextGold] = [this.nextGold, this.gold]
     ;[this.velocity, this.nextVelocity] = [this.nextVelocity, this.velocity]
     this.active = maxSpeed > 0.08
     return true
@@ -225,6 +357,21 @@ export class CraftLiquid {
     }
   }
 
+  renderWithMist(pixels: Uint8ClampedArray) {
+    for (let cell = 0; cell < CELLS; cell += 1) {
+      const x = cell % SIZE
+      const y = Math.floor(cell / SIZE)
+      const mist = Math.hypot(x - CENTER, y - CENTER) > RADIUS - 2
+        ? this.sample(this.mist, 1, x, y, 0)
+        : this.mist[cell]
+      const strength = mist * 0.35
+      for (let channel = 0; channel < 3; channel += 1) {
+        const index = cell * 4 + channel
+        pixels[index] += (255 - pixels[index]) * strength
+      }
+    }
+  }
+
   render(pixels: Uint8ClampedArray, colors: readonly (readonly number[])[]) {
     for (let cell = 0; cell < CELLS; cell += 1) {
       const x = cell % SIZE
@@ -234,9 +381,11 @@ export class CraftLiquid {
       const second = nearEdge ? this.sample(this.dye, 3, x, y, 1) : this.dye[cell * 3 + 1]
       const third = nearEdge ? this.sample(this.dye, 3, x, y, 2) : this.dye[cell * 3 + 2]
       for (let channel = 0; channel < 3; channel += 1) {
-        pixels[cell * 4 + channel] = first * colors[0][channel]
+        const base = first * colors[0][channel]
           + second * colors[1][channel]
           + third * colors[2][channel]
+        const gold = nearEdge ? this.sample(this.gold, 1, x, y, 0) : this.gold[cell]
+        pixels[cell * 4 + channel] = base * (1 - gold) + [255, 221, 152][channel] * gold
       }
       pixels[cell * 4 + 3] = 255
     }

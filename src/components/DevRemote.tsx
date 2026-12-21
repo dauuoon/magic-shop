@@ -11,14 +11,13 @@ type Screen = 'loading' | 'main' | 'expedition' | 'book' | 'craft' | 'craftResul
 type Props = {
   screen: Screen
   onSelect: (s: Screen) => void
-  onOpenEditor: () => void
   bgmEnabled: boolean
   onToggleBgm: () => void
   viewportPresetId: SceneViewportPresetId
   onViewportPresetChange: (presetId: SceneViewportPresetId) => void
 }
 
-export default function DevRemote({ screen, onSelect, onOpenEditor, bgmEnabled, onToggleBgm, viewportPresetId, onViewportPresetChange }: Props) {
+export default function DevRemote({ screen, onSelect, bgmEnabled, onToggleBgm, viewportPresetId, onViewportPresetChange }: Props) {
   const [isOpen, setIsOpen] = useState(false)
   const level = useAppStore(s => s.level)
   const setLevel = useAppStore(s => s.setLevel)
@@ -296,10 +295,9 @@ export default function DevRemote({ screen, onSelect, onOpenEditor, bgmEnabled, 
           Schedule
         </button>
     </div>}
-    <button type="button" aria-label={isOpen ? '리모콘 닫기' : '리모콘 열기'} aria-expanded={isOpen} onClick={() => setIsOpen(open => !open)} className={`fixed left-3 z-[61] grid h-11 min-w-11 place-items-center rounded-full border border-white/20 bg-black/75 px-3 text-[10px] font-bold tracking-widest text-white shadow-lg backdrop-blur-md ${screen === 'craft' ? 'top-[68px]' : 'bottom-4'}`}>
+    <button type="button" aria-label={isOpen ? '리모콘 닫기' : '리모콘 열기'} aria-expanded={isOpen} onClick={() => setIsOpen(open => !open)} className={`dev-remote-toggle fixed left-3 z-[61] grid h-11 min-w-11 place-items-center rounded-full border border-white/20 bg-black/75 px-3 text-[10px] font-bold tracking-widest text-white shadow-lg backdrop-blur-md ${screen === 'craft' ? 'top-[68px]' : 'bottom-4'}`}>
       {isOpen ? '닫기' : 'DEV'}
     </button>
-    {import.meta.env.DEV && <button type="button" onClick={onOpenEditor} className={`fixed z-[75] h-11 rounded border border-[#d19a61]/70 bg-[#151e1c]/95 px-3 text-xs font-semibold text-[#f3c991] shadow-lg backdrop-blur ${screen === 'craft' ? 'left-[68px] top-[68px]' : 'right-3 bottom-4'}`} aria-label="개발자 화면 편집기 열기">화면 편집</button>}
     </>
   )
 }

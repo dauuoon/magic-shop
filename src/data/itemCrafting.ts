@@ -1,5 +1,6 @@
 import { CRAFTING_MATERIALS } from './items'
 import type { ItemDef, SpiritRarity } from '../types/game'
+import type { RuneBoard } from '../lib/runeBoard'
 
 export type CraftRatios = [number, number, number]
 export const INITIAL_CRAFT_RATIOS: CraftRatios = [40, 30, 30]
@@ -35,6 +36,7 @@ export type CraftedItemDef = ItemDef & {
   rarity?: SpiritRarity
   mixTenths?: number
   targetMixTenths?: number
+  runeBoard?: RuneBoard
 }
 
 export function isCraftedItem(item: ItemDef | CraftedItemDef): item is CraftedItemDef {

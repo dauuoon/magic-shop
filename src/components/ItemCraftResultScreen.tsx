@@ -4,14 +4,13 @@ import useAppStore from '../lib/store'
 import { CRAFTING_MATERIALS, ITEMS } from '../data/items'
 import { isCraftedItem } from '../data/itemCrafting'
 import { SPIRIT_RARITY_TOKENS } from '../data/rarity'
-import { formatDiscoveredMagicStoneTarget, getMagicStoneHintMask } from '../data/magicStoneBalance'
 import CraftedItemIcon from './CraftedItemIcon'
 import TopBar from './TopBar'
+import { formatRuneEffects } from '../lib/runeBoard'
 
 export default function ItemCraftResultScreen() {
   const craftResult = useAppStore((state) => state.craftResult)
   const craftedItems = useAppStore((state) => state.craftedItems)
-  const magicStoneHints = useAppStore((state) => state.magicStoneHints)
   const clearCraftResult = useAppStore((state) => state.clearCraftResult)
   const setScreen = useAppStore((state) => state.setScreen)
   const [isRevealed, setIsRevealed] = useState(false)
@@ -44,7 +43,7 @@ export default function ItemCraftResultScreen() {
   return (
     <div className="relative h-full w-full overflow-hidden bg-black">
       <img
-        src={a('assets/background/make_back.png')}
+        src={a('assets/background/make2_back.png')}
         alt="아이템 제작 결과 배경"
         data-screen-editor-background
         className="absolute inset-0 h-full w-full object-cover"
@@ -56,7 +55,38 @@ export default function ItemCraftResultScreen() {
       <main className="absolute inset-0 z-[6] flex flex-col items-center justify-center px-6 pt-16 text-center">
         {!isRevealed && (
           <div role="status" className="flex flex-col items-center gap-4 text-[#f5dfb6]">
-            <div aria-hidden className="h-10 w-10 animate-spin rounded-full border-2 border-[#f2d18a]/25 border-t-[#f2d18a]" />
+            {item && isCraftedItem(item) && item.liquidSnapshot ? (
+              <div aria-hidden className="relative h-[230px] w-[190px] overflow-hidden">
+                <motion.div
+                  initial={{ scaleY: 0, opacity: 0 }}
+                  animate={{ scaleY: [0, 1, 1, 0], opacity: [0, 1, 1, 0] }}
+                  transition={{ duration: 1.65, times: [0, 0.2, 0.7, 1] }}
+                  className="absolute left-1/2 top-0 ml-[-16px] h-[125px] w-8 origin-top rounded-full"
+                  style={{ backgroundImage: `url("${item.liquidSnapshot}")`, backgroundSize: '190px 190px', backgroundPosition: 'center', boxShadow: '0 0 16px rgba(255,235,196,0.5)' }}
+                />
+                <motion.div
+                  initial={{ opacity: 0.35, scale: 0.9 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ duration: 1.4 }}
+                  className="absolute bottom-0 left-1/2 ml-[-80px] h-[160px] w-[160px]"
+                >
+                  <div className="absolute inset-2 bg-[#292335]" style={{ clipPath: 'polygon(27% 5%, 73% 5%, 98% 50%, 73% 95%, 27% 95%, 2% 50%)' }} />
+                  <div className="stone-color">
+                    <motion.img
+                      src={item.liquidSnapshot}
+                      alt=""
+                      initial={{ clipPath: 'polygon(0 100%, 100% 100%, 100% 100%, 0 100%)' }}
+                      animate={{ clipPath: 'polygon(0 0%, 100% 0%, 100% 100%, 0 100%)' }}
+                      transition={{ duration: 1.3, delay: 0.2, ease: 'easeOut' }}
+                      className="h-full w-full object-fill"
+                    />
+                  </div>
+                  <img src={a('assets/particle/stone_frame_pearl_white.png')} alt="" className="absolute inset-0 h-full w-full" draggable={false} />
+                </motion.div>
+              </div>
+            ) : (
+              <div aria-hidden className="h-10 w-10 animate-spin rounded-full border-2 border-[#f2d18a]/25 border-t-[#f2d18a]" />
+            )}
             <p className="text-[16px] font-semibold">마법석을 완성하고 있어요...</p>
           </div>
         )}
@@ -73,6 +103,8 @@ export default function ItemCraftResultScreen() {
                   materialIds={item.craftedMaterialIds}
                   modifierMaterialId={item.modifierMaterialId}
                   liquidSnapshot={item.liquidSnapshot}
+                  runeBoard={item.runeBoard}
+                  animateReveal
                   className="h-[144px] w-[144px]"
                 />
               ) : (
@@ -82,10 +114,11 @@ export default function ItemCraftResultScreen() {
             <h1 className="mt-7 text-[28px] font-bold tracking-wide text-[#f5dfb6]">{item.name}</h1>
             {isCraftedItem(item) && item.rarity && item.mixTenths !== undefined && item.targetMixTenths !== undefined && (
               <p className="mt-2 text-[14px]" style={{ color: SPIRIT_RARITY_TOKENS[item.rarity].mainColor }}>
-                {SPIRIT_RARITY_TOKENS[item.rarity].ko} · 혼합률 {(item.mixTenths / 10).toFixed(1)}% · 목표 {formatDiscoveredMagicStoneTarget(item.targetMixTenths, magicStoneHints[item.modifierMaterialId]?.targetTenths === item.targetMixTenths ? magicStoneHints[item.modifierMaterialId].mask : getMagicStoneHintMask(item.mixTenths, item.targetMixTenths))}
+                {SPIRIT_RARITY_TOKENS[item.rarity].ko} · 혼합률 {(item.mixTenths / 10).toFixed(1)}% · 목표 {(item.targetMixTenths / 10).toFixed(1)}%
               </p>
             )}
             <p className="mt-2 text-[12px] text-white/55">{materialNames?.join(' · ')}</p>
+            {isCraftedItem(item) && item.runeBoard && <p className="mt-2 text-[13px] text-[#f4d395]">세공 효과 · {formatRuneEffects(item.runeBoard)}</p>}
           </>
         ) : (
           <>

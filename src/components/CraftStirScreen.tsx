@@ -3,8 +3,9 @@ import type { PointerEvent } from 'react'
 import { getCraftNamePreview } from '../data/itemCrafting'
 import type { CraftRatios } from '../data/itemCrafting'
 import { MATERIAL_COLOR_STOPS } from '../data/materialColors'
-import { canFinishMix, CRAFT_LIQUID_SIZE, CraftLiquid, getMixTenths, MIN_CRAFT_MIX_PERCENTAGE } from '../lib/craftLiquid'
-import { formatDiscoveredMagicStoneTarget, getMagicStoneRarity, MAGIC_STONE_TARGETS } from '../data/magicStoneBalance'
+import { CRAFT_LIQUID_SIZE, CraftLiquid, getMixTenths } from '../lib/craftLiquid'
+import type { RuneBoard } from '../lib/runeBoard'
+import { getMagicStoneGoalHalfWidth, getMagicStoneRarity } from '../data/magicStoneBalance'
 import useAppStore from '../lib/store'
 import { createGlitterParticles, moveGlitterParticle } from '../lib/craftGlitter'
 import { getRibbonReflections, getStirReflectionStrength } from '../lib/craftReflection'
@@ -13,11 +14,14 @@ import type { CraftRipple } from '../lib/craftRipple'
 import { getStirrerQuadrant, STIRRER_IMAGES } from '../lib/craftStirrer'
 import type { StirrerQuadrant } from '../lib/craftStirrer'
 import TopBar from './TopBar'
+import CraftActionButton from './CraftActionButton'
+import './CraftStirScreen.css'
 
 type Props = {
   materialIds: [string, string, string]
   ratios: CraftRatios
-  modifierId: string
+  targetTenths: number
+  runeBoard?: RuneBoard
   onBack: () => void
   onFinish: (liquidSnapshot: string, mixTenths: number) => { ok: boolean; reason?: string }
 }
@@ -48,7 +52,7 @@ const vibrate = (duration: number) => {
   }
 }
 
-export default function CraftStirScreen({ materialIds, ratios, modifierId, onBack, onFinish }: Props) {
+export default function CraftStirScreen({ materialIds, ratios, targetTenths, runeBoard, onBack, onFinish }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const motionRef = useRef<StirMotion>({
     ripples: [],
@@ -59,12 +63,14 @@ export default function CraftStirScreen({ materialIds, ratios, modifierId, onBac
   const stirrerImagesRef = useRef<Partial<Record<StirrerQuadrant, HTMLImageElement>>>({})
   const [imagesStatus, setImagesStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const liquidRef = useRef<CraftLiquid | null>(null)
-  if (!liquidRef.current) liquidRef.current = new CraftLiquid(ratios)
+  if (!liquidRef.current) liquidRef.current = new CraftLiquid(ratios, runeBoard, materialIds)
   const materialIdsRef = useRef(materialIds)
   const ratiosRef = useRef(ratios)
   const pointerRef = useRef<{ id: number; lastX: number; lastY: number; lastTime: number; lastRippleAt: number; rippleDistance: number; soundPlayed: boolean } | null>(null)
   const lastMovementRef = useRef(0)
+  const movementVersionRef = useRef(0)
   const stirringSoundRef = useRef<HTMLAudioElement | null>(null)
+  const goalSoundRef = useRef<HTMLAudioElement | null>(null)
   const audioContextRef = useRef<AudioContext | null>(null)
   const audioSourceRef = useRef<AudioBufferSourceNode | null>(null)
   const audioGainRef = useRef<GainNode | null>(null)
@@ -74,11 +80,15 @@ export default function CraftStirScreen({ materialIds, ratios, modifierId, onBac
   const [notice, setNotice] = useState<string | null>(null)
   const [canFinish, setCanFinish] = useState(false)
   const [mixTenths, setMixTenths] = useState(0)
-  const discoveredHint = useAppStore((state) => state.magicStoneHints[modifierId])
+  const [goalSignal, setGoalSignal] = useState(0)
+  const level = useAppStore((state) => state.level)
+  const levelRef = useRef(level)
+  const wasInGoalRef = useRef<boolean | null>(null)
   const renderedMixRef = useRef<number | null>(null)
 
   materialIdsRef.current = materialIds
   ratiosRef.current = ratios
+  levelRef.current = level
 
   useEffect(() => {
     const audio = new Audio(`${import.meta.env.BASE_URL}assets/sound/bubbling.mp3`)
@@ -118,6 +128,19 @@ export default function CraftStirScreen({ materialIds, ratios, modifierId, onBac
   }, [])
 
   useEffect(() => {
+    const audio = new Audio(`${import.meta.env.BASE_URL}assets/sound/twinkle.mp3`)
+    audio.preload = 'auto'
+    audio.volume = 0.6
+    goalSoundRef.current = audio
+    return () => {
+      goalSoundRef.current = null
+      audio.pause()
+      audio.removeAttribute('src')
+      audio.load()
+    }
+  }, [])
+
+  useEffect(() => {
     let cancelled = false
     const directions: StirrerQuadrant[] = ['topLeft', 'topRight', 'bottomLeft', 'bottomRight']
     const load = (direction: StirrerQuadrant) => new Promise<[StirrerQuadrant, HTMLImageElement]>((resolve, reject) => {
@@ -145,8 +168,9 @@ export default function CraftStirScreen({ materialIds, ratios, modifierId, onBac
   }, [])
 
   useEffect(() => {
-    liquidRef.current = new CraftLiquid(ratios)
+    liquidRef.current = new CraftLiquid(ratios, runeBoard, materialIds)
     renderedMixRef.current = null
+    wasInGoalRef.current = null
     motionRef.current.ripples = []
     setCanFinish(false)
     setMixTenths(0)
@@ -172,6 +196,7 @@ export default function CraftStirScreen({ materialIds, ratios, modifierId, onBac
     let height = 0
     let frameId = 0
     let previousTime = 0
+    let steppedMovementVersion = movementVersionRef.current
     const resize = () => {
       const bounds = canvas.getBoundingClientRect()
       const pixelRatio = window.devicePixelRatio || 1
@@ -196,7 +221,7 @@ export default function CraftStirScreen({ materialIds, ratios, modifierId, onBac
       const radius = Math.max(0, Math.min(width, height) / 2 - 3)
       const soilRatio = ids.reduce((sum, id, index) => sum + (id === 'soil' ? currentRatios[index] : 0), 0)
       const windRatio = ids.reduce((sum, id, index) => sum + (id === 'wind' ? currentRatios[index] : 0), 0)
-      const damping = 1.65 + soilRatio * 0.008 - windRatio * 0.006
+      const damping = runeBoard ? 1.65 : 1.65 + soilRatio * 0.008 - windRatio * 0.006
 
       const audioContext = audioContextRef.current
       const gain = audioGainRef.current
@@ -212,14 +237,29 @@ export default function CraftStirScreen({ materialIds, ratios, modifierId, onBac
 
       context.clearRect(0, 0, width, height)
       if (radius > 0 && liquid) {
-        const isFlowing = liquid.step(dt, damping)
+        const moved = pointerRef.current !== null && steppedMovementVersion !== movementVersionRef.current
+        steppedMovementVersion = movementVersionRef.current
+        if (!moved && pointerRef.current && time - lastMovementRef.current > 80) liquid.stop()
+        const isFlowing = moved && liquid.step(dt, damping)
         const currentMix = isFlowing || renderedMixRef.current === null
           ? liquid.getMixPercentage()
           : renderedMixRef.current
-        setCanFinish(canFinishMix(currentMix))
+        const inGoal = getMagicStoneRarity(getMixTenths(currentMix), targetTenths, levelRef.current) === 'legendary'
+        if (isFlowing && wasInGoalRef.current === false && inGoal) {
+          setGoalSignal((signal) => signal + 1)
+          vibrate(35)
+          const audio = goalSoundRef.current
+          if (audio) {
+            audio.currentTime = 0
+            void audio.play().catch((error: unknown) => console.warn('목표 구간 효과음을 재생하지 못했습니다.', error))
+          }
+        }
+        wasInGoalRef.current = inGoal
+        setCanFinish(true)
         setMixTenths(getMixTenths(currentMix))
         liquid.render(pixels.data, ids.map((id) => colorChannels(getColor(id))))
         liquid.renderWithSheen(pixels.data, sheenPixels.data)
+        liquid.renderWithMist(sheenPixels.data)
         surfaceContext.putImageData(sheenPixels, 0, 0)
         context.save()
         context.beginPath()
@@ -315,8 +355,7 @@ export default function CraftStirScreen({ materialIds, ratios, modifierId, onBac
           const scale = radius * 0.32 / asset.handleWidth
           context.drawImage(image, spoonX - asset.contactX * scale, spoonY - asset.contactY * scale, image.naturalWidth * scale, image.naturalHeight * scale)
         }
-        const target = MAGIC_STONE_TARGETS[modifierId]
-        if (target !== undefined && canFinishMix(currentMix) && getMagicStoneRarity(getMixTenths(currentMix), target) === 'legendary') {
+        if (inGoal) {
           const x = centerX + radius * 0.58
           const y = centerY - radius * 0.58
           const size = radius * 0.085
@@ -342,13 +381,15 @@ export default function CraftStirScreen({ materialIds, ratios, modifierId, onBac
 
     const observer = new ResizeObserver(resize)
     observer.observe(canvas)
+    window.addEventListener('resize', resize)
     resize()
     frameId = window.requestAnimationFrame(draw)
     return () => {
       observer.disconnect()
+      window.removeEventListener('resize', resize)
       window.cancelAnimationFrame(frameId)
     }
-  }, [modifierId])
+  }, [targetTenths])
 
   useEffect(() => () => {
     const source = audioSourceRef.current
@@ -468,12 +509,13 @@ export default function CraftStirScreen({ materialIds, ratios, modifierId, onBac
     if (distanceMoved > 0.2) {
       const soilRatio = materialIds.reduce((sum, id, index) => sum + (id === 'soil' ? ratios[index] : 0), 0)
       const windRatio = materialIds.reduce((sum, id, index) => sum + (id === 'wind' ? ratios[index] : 0), 0)
-      const response = 0.48 + windRatio * 0.009 - soilRatio * 0.0025
+      const response = runeBoard ? 0.7 : 0.48 + windRatio * 0.009 - soilRatio * 0.0025
       liquidRef.current?.stir(
         pointer.lastX / rect.width, pointer.lastY / rect.height,
         x / rect.width, y / rect.height,
         (now - pointer.lastTime) / 1000, response,
       )
+      movementVersionRef.current += 1
       lastMovementRef.current = now
       if (!pointer.soundPlayed && stirringSoundRef.current) {
         pointer.soundPlayed = true
@@ -501,22 +543,25 @@ export default function CraftStirScreen({ materialIds, ratios, modifierId, onBac
   const endPointer = (event: PointerEvent<HTMLCanvasElement>) => {
     if (pointerRef.current?.id !== event.pointerId) return
     pointerRef.current = null
+    liquidRef.current?.stop()
+    stopSound()
     setIsStirring(false)
   }
 
   const preview = getCraftNamePreview(materialIds, ratios)
-  const targetTenths = MAGIC_STONE_TARGETS[modifierId]
-  const targetHint = formatDiscoveredMagicStoneTarget(targetTenths, discoveredHint?.targetTenths === targetTenths ? discoveredHint.mask : 0)
+  const goalHalfWidth = getMagicStoneGoalHalfWidth(level)
+  const goalStart = Math.max(0, targetTenths - goalHalfWidth)
+  const goalEnd = Math.min(1000, targetTenths + goalHalfWidth)
   const a = (path: string) => `${import.meta.env.BASE_URL}${path.replace(/^\//, '')}`
 
   const handleFinish = () => {
     if (finishLockRef.current) return
     const liquid = liquidRef.current
-    const currentMix = renderedMixRef.current
-    if (!liquid || currentMix === null || !canFinishMix(currentMix)) {
-      setNotice(`혼합률을 ${MIN_CRAFT_MIX_PERCENTAGE}% 이상으로 올려 주세요.`)
+    if (!liquid) {
+      setNotice('솥을 준비하고 있어요. 잠시 후 다시 시도해 주세요.')
       return
     }
+    const currentMix = liquid.getMixPercentage()
     finishLockRef.current = true
     let liquidSnapshot: string
     try {
@@ -529,6 +574,7 @@ export default function CraftStirScreen({ materialIds, ratios, modifierId, onBac
       const shaded = snapshotContext.createImageData(CRAFT_LIQUID_SIZE, CRAFT_LIQUID_SIZE)
       liquid.render(base.data, materialIdsRef.current.map((id) => colorChannels(getColor(id))))
       liquid.renderWithSheen(base.data, shaded.data)
+      liquid.renderWithMist(shaded.data)
       snapshotContext.putImageData(shaded, 0, 0)
       liquidSnapshot = snapshot.toDataURL('image/png')
       if (!liquidSnapshot.startsWith('data:image/png;base64,')) throw new Error('PNG encoding failed')
@@ -553,14 +599,14 @@ export default function CraftStirScreen({ materialIds, ratios, modifierId, onBac
   }
 
   return (
-    <div className="absolute inset-0 overflow-hidden bg-[#211d2b]">
+    <div className="craft-stir-screen absolute inset-0 overflow-hidden bg-[#211d2b]">
       <img src={a('assets/background/make2_back.png')} alt="" aria-hidden className="pointer-events-none absolute inset-0 h-full w-full object-cover" draggable={false} />
       <TopBar title="솥 젓기" hideResources onBack={() => { stopSound(); onBack() }} />
 
-      <div className="absolute inset-x-0 bottom-[98px] top-[120px] flex flex-col items-center overflow-hidden px-5 text-center">
-        <h1 className="text-[22px] font-bold text-[#f4dfbb] drop-shadow-[0_2px_8px_rgba(0,0,0,0.65)]">잘 섞어 저어 주세요</h1>
+      <div className="absolute inset-x-0 bottom-[98px] top-[120px] flex flex-col items-center px-5 text-center">
+        <h1 className="relative z-[2] text-[22px] font-bold text-[#f4dfbb] drop-shadow-[0_2px_8px_rgba(0,0,0,0.65)]">잘 섞어 저어 주세요</h1>
 
-        <div className="relative mt-5 aspect-[1224/1134] w-[min(153vw,612px)] shrink-0">
+        <div className="relative mt-5 aspect-[1224/1134] w-[min(153vw,612px)] shrink-0 scale-100">
           <img src={a('assets/particle/pot_top.png')} alt="" aria-hidden className="pointer-events-none absolute inset-0 h-full w-full" draggable={false} />
           <canvas
             ref={canvasRef}
@@ -574,38 +620,38 @@ export default function CraftStirScreen({ materialIds, ratios, modifierId, onBac
             onPointerCancel={endPointer}
             onLostPointerCapture={endPointer}
           />
+          {goalSignal > 0 && <div key={goalSignal} aria-hidden className="craft-goal-orbit" />}
           {!isStirring && (
-            <div className="pointer-events-none absolute bottom-[5%] left-1/2 z-[2] -translate-x-1/2 whitespace-nowrap rounded-full border border-white/15 bg-black/45 px-3 py-1 text-[11px] text-white/85">
+            <div className="pointer-events-none absolute bottom-[22%] left-1/2 z-[2] -translate-x-1/2 whitespace-nowrap rounded-full border border-white/15 bg-black/45 px-3 py-1 text-[11px] text-white/85">
               {imagesStatus === 'loading' ? '젓개 불러오는 중' : imagesStatus === 'error' ? '젓개 이미지를 불러오지 못했습니다' : '드래그하여 젓기'}
             </div>
           )}
         </div>
 
-        <div className="pointer-events-none relative z-[2] -mt-[10px] shrink-0 rounded-xl border border-white/10 bg-black/25 px-5 py-2 text-[22px] font-bold tabular-nums text-[#f5e8d1]">
-          현재 혼합률 {(mixTenths / 10).toFixed(1)}%
-        </div>
-
-        {preview && (
-          <div aria-live="polite" className="pointer-events-none relative z-[2] mt-3 min-h-[20px] shrink-0 text-center text-[12px] font-semibold text-[#f2dfbe] drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
-            {preview.candidateNames.length === 1 ? preview.candidateNames[0] : `${preview.baseName} (수식어는 완성 후 결정)`}
-            <span className="ml-2 whitespace-nowrap text-[#d6bdf4]">
-              목표 혼합률 {targetHint}
-            </span>
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] flex flex-col items-center">
+          <div className="w-[90%] max-w-[380px] rounded-xl border border-white/10 bg-black/45 px-4 py-3">
+            <div className="mb-2 flex items-center justify-between text-[15px] font-semibold text-[#f5e8d1]">
+              <span>혼합도</span>
+              <span className="text-[18px] tabular-nums">{(mixTenths / 10).toFixed(1)}%</span>
+            </div>
+            <div role="meter" aria-label="혼합도" aria-valuemin={0} aria-valuemax={100} aria-valuenow={mixTenths / 10} aria-valuetext={`혼합도 ${(mixTenths / 10).toFixed(1)}%, 목표 구간 ${(goalStart / 10).toFixed(1)}%에서 ${(goalEnd / 10).toFixed(1)}%`} className="relative h-4 rounded-full border border-white/20 bg-[#30263b]">
+              <div className="absolute inset-y-0 rounded-full bg-gradient-to-r from-[#ad8cd5] to-[#f6dc9a]" style={{ width: `${mixTenths / 10}%` }} />
+              <div className="absolute -inset-y-[2px] rounded-full border border-[#fff0b8]/80 bg-[#f7d888]/65 shadow-[0_0_10px_rgba(255,215,132,0.65)]" style={{ left: `${goalStart / 10}%`, width: `${(goalEnd - goalStart) / 10}%` }} />
+              <div className="absolute top-1/2 h-6 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#8b6742] bg-[#fff8dd] shadow-[0_0_8px_rgba(255,245,204,0.9)]" style={{ left: `${mixTenths / 10}%` }} />
+            </div>
+            <div className="mt-2 text-center text-[12px] text-[#e9d8b6]/75">빛나는 구간에서 손을 떼 보세요</div>
           </div>
-        )}
+
+          {preview && (
+            <div aria-live="polite" className="mt-3 min-h-[20px] text-center text-[12px] font-semibold text-[#f2dfbe] drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+              {preview.candidateNames.length === 1 ? preview.candidateNames[0] : `${preview.baseName} (수식어는 완성 후 결정)`}
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="absolute inset-x-0 bottom-[34px] flex flex-col items-center px-6">
-        <button
-          type="button"
-          onClick={handleFinish}
-          disabled={!canFinish}
-          aria-label={!canFinish ? `완성하기 (혼합률 ${MIN_CRAFT_MIX_PERCENTAGE}% 이상 필요)` : undefined}
-          className="relative h-[58px] w-full max-w-[300px] overflow-hidden rounded-2xl border-2 border-[#d6bdf4] shadow-[0_8px_24px_rgba(0,0,0,0.4)] enabled:active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <img src={a('assets/particle/btn_bg_purple.png')} alt="" aria-hidden className="absolute inset-0 h-full w-full object-cover" draggable={false} />
-          <span className="relative z-[1] text-[17px] font-extrabold text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.7)]">완성하기</span>
-        </button>
+        <CraftActionButton onClick={handleFinish} disabled={!canFinish || isStirring}>틀에 붓기</CraftActionButton>
       </div>
 
       {notice && (

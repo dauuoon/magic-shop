@@ -3,7 +3,7 @@ import { DUNGEONS } from '../data/dungeons'
 import { ITEMS } from '../data/items'
 import { CRAFTING_MATERIALS } from '../data/items'
 import { createCraftedItem, isValidCraftRatios, isValidLiquidSnapshot } from '../data/itemCrafting'
-import { getMagicStoneHintMask, getMagicStoneRarity, MAGIC_STONE_TARGETS } from '../data/magicStoneBalance'
+import { getMagicStoneHintMask, getMagicStoneRarity, isMagicStoneTarget, MAGIC_STONE_TARGETS } from '../data/magicStoneBalance'
 import type { CraftedItemDef } from '../data/itemCrafting'
 import type { CraftRatios } from '../data/itemCrafting'
 import { INITIAL_MANA, LEGACY_ENERGY_STORAGE_KEY, MANA_REGEN_MS, MANA_STORAGE_KEY, MAX_MANA, MANA_PER_EXPLORE } from '../data/constants'
@@ -26,6 +26,8 @@ import {
 import type { ScheduleAssignment, ScheduleMarketState, ScheduleState, ScheduleValidationError, ScheduleWeekday } from '../data/schedule'
 import { clearSpiritSummonHistory } from './spiritSummonHistory'
 import { PROFILE_NICKNAME_STORAGE_KEY } from './profile'
+import { parseCraftRuneBoard } from './runeBoard'
+import type { RuneBoard } from './runeBoard'
 
 type Screen = 'loading' | 'main' | 'expedition' | 'book' | 'craft' | 'craftResult' | 'bag' | 'profile' | 'license' | 'map1' | 'map2' | 'map3' | 'map4' | 'map5' | 'spiritDetail' | 'exchange' | 'wagon' | 'schedule'
 
@@ -186,7 +188,7 @@ type AppState = {
   setItemCount: (id: string, count: number) => void
   addItem: (id: string, delta?: number) => void
   consumeItem: (id: string, delta?: number) => void
-  craftItemFromMaterials: (materialIds: [string, string, string], ratios: CraftRatios, liquidSnapshot: string, modifierId: string, mixTenths: number) => ItemCraftResult
+  craftItemFromMaterials: (materialIds: [string, string, string], ratios: CraftRatios, liquidSnapshot: string, modifierId: string, mixTenths: number, runeBoard: RuneBoard, targetTenths: number) => ItemCraftResult
   coins: number
   addCoins: (delta?: number) => void
   spendCoins: (delta?: number) => number
@@ -286,12 +288,15 @@ const sanitizeCraftedItems = (value: unknown): Record<string, CraftedItemDef> =>
       craftedMaterialIds: [craftedMaterialIds[0], craftedMaterialIds[1], craftedMaterialIds[2]],
       modifierMaterialId,
       ...((item.rarity === 'common' || item.rarity === 'rare' || item.rarity === 'epic' || item.rarity === 'legendary')
-        && Number.isInteger(item.mixTenths) && typeof item.mixTenths === 'number' && item.mixTenths >= 100 && item.mixTenths <= 1000
+        && Number.isInteger(item.mixTenths) && typeof item.mixTenths === 'number' && item.mixTenths >= 0 && item.mixTenths <= 1000
         && Number.isInteger(item.targetMixTenths) && typeof item.targetMixTenths === 'number' && item.targetMixTenths >= 0 && item.targetMixTenths <= 1000
         ? { rarity: item.rarity, mixTenths: item.mixTenths, targetMixTenths: item.targetMixTenths }
         : {}),
       ...(isValidLiquidSnapshot(item.liquidSnapshot)
         ? { liquidSnapshot: item.liquidSnapshot }
+        : {}),
+      ...(parseCraftRuneBoard(item.runeBoard, craftedMaterialIds, modifierMaterialId)
+        ? { runeBoard: parseCraftRuneBoard(item.runeBoard, craftedMaterialIds, modifierMaterialId) ?? undefined }
         : {}),
     }
     return items
@@ -1580,10 +1585,12 @@ const useAppStore = create<AppState>((set, get) => ({
       manaUpdatedAt: get().manaUpdatedAt,
     })
   },
-  craftItemFromMaterials: (materialIds, ratios, liquidSnapshot, modifierId, mixTenths) => {
+  craftItemFromMaterials: (materialIds, ratios, liquidSnapshot, modifierId, mixTenths, runeBoard, targetTenths) => {
     const distinctMaterials = new Set(materialIds)
+    const parsedBoard = runeBoard ? parseCraftRuneBoard(runeBoard, materialIds, modifierId) : null
     if (materialIds.length !== 3 || distinctMaterials.size !== 3 || !isValidCraftRatios(ratios) || materialIds.some((id) => !CRAFTING_MATERIALS.some((material) => material.id === id))
-      || !isValidLiquidSnapshot(liquidSnapshot) || !Number.isInteger(mixTenths) || mixTenths < 100 || mixTenths > 1000
+      || !isValidLiquidSnapshot(liquidSnapshot) || !Number.isInteger(mixTenths) || mixTenths < 0 || mixTenths > 1000 || !isMagicStoneTarget(targetTenths)
+      || parsedBoard?.version !== 3
       || !Object.prototype.hasOwnProperty.call(MAGIC_STONE_TARGETS, modifierId)) {
       return { ok: false, reason: 'invalidSelection' }
     }
@@ -1597,18 +1604,18 @@ const useAppStore = create<AppState>((set, get) => ({
     if (!recipeItem) return { ok: false, reason: 'invalidSelection' }
     let sequence = 1
     while (state.craftedItems[`${recipeItem.id}_${sequence}`] || state.inventory[`${recipeItem.id}_${sequence}`]) sequence += 1
-    const targetMixTenths = MAGIC_STONE_TARGETS[modifierId]
-    const rarity = getMagicStoneRarity(mixTenths, targetMixTenths)
-    const craftedItem = { ...recipeItem, id: `${recipeItem.id}_${sequence}`, liquidSnapshot, mixTenths, targetMixTenths, rarity }
+    const targetMixTenths = targetTenths
+    const rarity = getMagicStoneRarity(mixTenths, targetMixTenths, state.level)
+    const craftedItem = { ...recipeItem, id: `${recipeItem.id}_${sequence}`, liquidSnapshot, mixTenths, targetMixTenths, rarity, ...(parsedBoard ? { runeBoard: parsedBoard } : {}) }
     const nextCraftedItems = { ...state.craftedItems, [craftedItem.id]: craftedItem }
     const previousHint = state.magicStoneHints[modifierId]
-    const nextHints = {
+    const nextHints = targetMixTenths === MAGIC_STONE_TARGETS[modifierId] ? {
       ...state.magicStoneHints,
       [modifierId]: {
         targetTenths: targetMixTenths,
         mask: (previousHint?.targetTenths === targetMixTenths ? previousHint.mask : 0) | getMagicStoneHintMask(mixTenths, targetMixTenths),
       },
-    }
+    } : state.magicStoneHints
     const nextInventory = { ...state.inventory }
     for (const id of materialIds) nextInventory[id] -= 1
     nextInventory[craftedItem.id] = (nextInventory[craftedItem.id] ?? 0) + 1
