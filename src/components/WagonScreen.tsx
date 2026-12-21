@@ -8,6 +8,7 @@ import { SPIRITS } from '../data/spirits'
 import { DUNGEONS } from '../data/dungeons'
 import { SCHEDULE_SHOP_LOCATIONS, SCHEDULE_WEEKDAYS } from '../data/schedule'
 import type { SpiritRarity } from '../types/game'
+import { playCoinSound } from '../lib/coinSound'
 
 type WagonPhase = 'wagon' | 'travel' | 'returning' | 'arrival' | 'open' | 'sale' | 'summary' | 'customize'
 type MarketCustomer = { name: string; request: string; budget: number; preferredRarities: readonly SpiritRarity[] | null }
@@ -189,7 +190,7 @@ export default function WagonScreen() {
         const price = salePrices[purchase.id] ?? DEFAULT_SPIRIT_PRICES[purchase.rarity ?? 'common']
         consumeItem(purchase.id, 1)
         addCoins(price)
-        playShopSound('num_coin.mp3', 0.72)
+        playCoinSound()
         setSaleLog(log => [...log, {
           customer: customer.name,
           spiritId: purchase.id,

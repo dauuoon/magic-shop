@@ -1,29 +1,41 @@
-.craft-goal-orbit {
+.craft-goal-rim {
   position: absolute;
-  left: 15%;
-  top: 10.2%;
+  left: 6%;
+  top: 1%;
   z-index: 3;
-  width: 70%;
-  height: 75.56%;
+  width: 88%;
+  height: 94%;
   border-radius: 50%;
   pointer-events: none;
-  background: conic-gradient(from 0deg, transparent 0deg, transparent 280deg, rgba(255, 222, 143, 0.45) 325deg, #fff8d8 355deg, transparent 360deg);
-  mask: radial-gradient(ellipse, transparent 95%, #000 97%);
-  -webkit-mask: radial-gradient(ellipse, transparent 95%, #000 97%);
-  filter: drop-shadow(0 0 7px #ffda8b);
-  animation: craft-goal-orbit 1.15s ease-out forwards;
+  background: radial-gradient(ellipse closest-side, transparent 74%, rgba(255, 221, 163, 0.12) 79%, rgba(255, 204, 121, 0.56) 87%, rgba(255, 195, 115, 0.24) 94%, transparent 100%);
+  mix-blend-mode: screen;
+  filter: blur(4px);
+  transition: opacity 120ms ease-out;
 }
 
-@keyframes craft-goal-orbit {
-  0% { opacity: 1; transform: rotate(0deg); }
-  75% { opacity: 1; }
-  100% { opacity: 0; transform: rotate(360deg); }
+.craft-goal-spark {
+  position: absolute;
+  left: 74.75%;
+  top: 21.3%;
+  z-index: 3;
+  width: 25px;
+  height: 25px;
+  pointer-events: none;
+  background: radial-gradient(circle, #fffbe4 0%, #ffe4a0 18%, rgba(255, 202, 97, 0.55) 40%, transparent 72%);
+  filter: drop-shadow(0 0 7px #ffda8b);
+  animation: craft-goal-spark 1s ease-out forwards;
+}
+
+@keyframes craft-goal-spark {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.4); }
+  18% { opacity: 1; transform: translate(-50%, -50%) scale(1.3); }
+  55% { opacity: 0.8; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0.8; transform: translate(-50%, -50%) scale(0.8); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .craft-goal-orbit { animation: craft-goal-flash 1.15s ease-out forwards; }
-  @keyframes craft-goal-flash {
-    0%, 100% { opacity: 0; }
-    25%, 65% { opacity: 1; }
+  .craft-goal-spark { animation: craft-goal-spark-reduced 1s ease-out forwards; }
+  @keyframes craft-goal-spark-reduced {
+    0%, 100% { opacity: 0.8; transform: translate(-50%, -50%); }
   }
 }

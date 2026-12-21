@@ -1,5 +1,5 @@
 import type { CraftRatios } from '../data/itemCrafting'
-import { runeCells } from './runeBoard'
+import { getBoardLeaderShape, runeCells } from './runeBoard'
 import type { RuneBoard } from './runeBoard'
 
 const SIZE = 112
@@ -38,6 +38,11 @@ export class CraftLiquid {
   private active = false
   private measurement: CraftLiquid | null = null
   private initialMixPercentage = 0
+  private mixingProgress = 0
+  private pendingMixWork = 0
+  private frozenMixPercentage: number | null = null
+  private mixOffset = 0
+  private coastRemaining = 0
 
   constructor(ratios: CraftRatios, board?: RuneBoard, materialIds?: readonly string[], measure = true) {
     for (let y = 0; y < SIZE; y += 1) {
@@ -102,14 +107,15 @@ export class CraftLiquid {
   }
 
   private initializeBoard(ratios: CraftRatios, board: RuneBoard, materialIds: readonly string[]) {
-    const occupied = board.placements.flatMap(piece => runeCells(piece, board.leaderId))
+    const leaderShape = getBoardLeaderShape(board)
+    const occupied = board.placements.flatMap(piece => runeCells(piece, board.leaderId, leaderShape))
     const offset = board.version === 2 ? [0, 1].map(axis =>
       (board.size - 1 - Math.min(...occupied.map(point => point[axis])) - Math.max(...occupied.map(point => point[axis]))) / 2) : [0, 0]
     const coordinate = (value: number, axis: number) => (0.1 + 0.8 * (value + offset[axis] + 0.5) / board.size) * (SIZE - 1)
     const pigments = materialIds.map(id => {
       const piece = board.placements.find(entry => entry.materialId === id)
       if (!piece) throw new Error(`배치된 재료를 찾을 수 없습니다: ${id}`)
-      return runeCells(piece, board.leaderId).map(([x, y]) => [coordinate(x, 0), coordinate(y, 1)])
+      return runeCells(piece, board.leaderId, leaderShape).map(([x, y]) => [coordinate(x, 0), coordinate(y, 1)])
     })
     for (let y = 0; y < SIZE; y += 1) {
       for (let x = 0; x < SIZE; x += 1) {
@@ -152,12 +158,13 @@ export class CraftLiquid {
   }
 
   getMixPercentage(): number {
+    if (this.frozenMixPercentage !== null) return this.frozenMixPercentage
     if (this.measurement) {
       // Board pigments overlap initially; measure progress from that baseline to a uniform mixture.
       const range = 100 - this.initialMixPercentage
       return range > 0
-        ? Math.max(0, Math.min(100, (this.measurement.getMixPercentage() - this.initialMixPercentage) / range * 100))
-        : 0
+        ? Math.max(this.mixingProgress, Math.min(100, (this.measurement.getMixPercentage() - this.initialMixPercentage) / range * 100))
+        : this.mixingProgress
     }
     let count = 0
     let first = 0
@@ -181,7 +188,7 @@ export class CraftLiquid {
     // Normalize local blending by the maximum possible at the current overall composition.
     const diversity = 1 - (first / count) ** 2 - (second / count) ** 2 - (third / count) ** 2
     if (diversity <= 1e-10) return 0
-    return Math.max(0, Math.min(100, (1 - squares / count) / diversity * 100))
+    return Math.max(0, Math.min(100, (1 - squares / count) / diversity * 100 + this.mixOffset))
   }
 
   private sample(field: Float32Array, channels: number, x: number, y: number, channel: number): number {
@@ -204,12 +211,21 @@ export class CraftLiquid {
   }
 
   stir(fromX: number, fromY: number, toX: number, toY: number, elapsed: number, response: number) {
-    this.measurement?.stir(fromX, fromY, toX, toY, elapsed, response)
     const dx = toX - fromX
     const dy = toY - fromY
     const distance = Math.hypot(dx, dy)
     if (distance < 0.0001) return
+    if (this.frozenMixPercentage !== null) {
+      const frozenMix = this.frozenMixPercentage
+      this.frozenMixPercentage = null
+      if (!this.measurement) this.mixOffset += frozenMix - this.getMixPercentage()
+    }
+    this.coastRemaining = 0
     const speed = Math.min(1.6, distance / Math.max(0.008, elapsed)) * response
+    if (this.measurement) {
+      this.measurement.stir(fromX, fromY, toX, toY, elapsed, response)
+      this.pendingMixWork += distance * (0.4 + speed) * 3
+    }
     const targetX = dx / distance * speed * SIZE
     const targetY = dy / distance * speed * SIZE
     const steps = Math.max(1, Math.ceil(distance * SIZE / 5))
@@ -244,6 +260,24 @@ export class CraftLiquid {
     this.velocity.fill(0)
     this.nextVelocity.fill(0)
     this.active = false
+    this.pendingMixWork = 0
+    this.coastRemaining = 0
+  }
+
+  release() {
+    this.frozenMixPercentage = this.getMixPercentage()
+    this.measurement?.stop()
+    this.pendingMixWork = 0
+    this.coastRemaining = this.active ? 0.6 : 0
+  }
+
+  coast(seconds: number, damping: number): boolean {
+    if (seconds <= 0 || this.coastRemaining <= 0) return false
+    const dt = Math.min(seconds, this.coastRemaining, 0.04)
+    this.coastRemaining -= dt
+    const moved = this.step(dt, damping + 5)
+    if (!moved || !this.active || this.coastRemaining <= 0) this.stop()
+    return moved
   }
 
   step(seconds: number, damping: number): boolean {
@@ -311,6 +345,11 @@ export class CraftLiquid {
     ;[this.mist, this.nextMist] = [this.nextMist, this.mist]
     ;[this.gold, this.nextGold] = [this.nextGold, this.gold]
     ;[this.velocity, this.nextVelocity] = [this.nextVelocity, this.velocity]
+    if (this.measurement) {
+      const currentMix = this.getMixPercentage()
+      this.mixingProgress = Math.min(100, currentMix + this.pendingMixWork * (1 - currentMix / 100))
+      this.pendingMixWork = 0
+    }
     this.active = maxSpeed > 0.08
     return true
   }

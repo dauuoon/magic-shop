@@ -4,6 +4,8 @@ import { createServer } from 'vite'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
+const allRuneCells = Array.from({ length: 9 }, (_, index) => [index % 3, Math.floor(index / 3)])
+
 test('board mixing starts at zero and measures progress from each layout', async () => {
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
   try {
@@ -72,6 +74,118 @@ test('stopping freezes both the visible liquid and its measurement until stirred
   }
 })
 
+test('release lets color coast briefly while the mix stays fixed, including after resuming', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { CraftLiquid, CRAFT_LIQUID_SIZE: size } = await vite.ssrLoadModule('/src/lib/craftLiquid.ts')
+    const ids = ['wind', 'magic', 'ether']
+    const board = {
+      version: 3, size: 3, leaderId: 'wind', mark: { effect: 'ward', position: [0, 0] },
+      placements: [
+        { materialId: 'wind', anchor: [0, 0], turns: 0 },
+        { materialId: 'magic', anchor: [2, 0], turns: 0 },
+        { materialId: 'ether', anchor: [2, 1], turns: 0 },
+      ], effects: ['ward'], paths: [],
+    }
+    const colors = [[255, 0, 0], [0, 255, 0], [0, 0, 255]]
+    for (const liquid of [new CraftLiquid([40, 30, 30]), new CraftLiquid([40, 30, 30], board, ids)]) {
+      liquid.stir(0.35, 0.48, 0.6, 0.48, 0.2, 0.7)
+      liquid.step(0.04, 1.65)
+      liquid.release()
+      const mix = liquid.getMixPercentage()
+      const before = new Uint8ClampedArray(size * size * 4)
+      liquid.render(before, colors)
+      const initialSpeed = Math.hypot(...liquid.getVelocityAt(0.5, 0.48))
+      for (let frame = 0; frame < 10; frame++) {
+        liquid.coast(1 / 60, 1.65)
+        assert.equal(liquid.getMixPercentage(), mix)
+      }
+      const after = new Uint8ClampedArray(before.length)
+      liquid.render(after, colors)
+      assert.notDeepEqual(after, before, 'color continues moving after release')
+      assert.ok(Math.hypot(...liquid.getVelocityAt(0.5, 0.48)) < initialSpeed, 'flow slows down')
+      for (let frame = 0; frame < 60; frame++) liquid.coast(1 / 60, 1.65)
+      const settled = new Uint8ClampedArray(before.length)
+      liquid.render(settled, colors)
+      assert.equal(liquid.coast(1 / 60, 1.65), false)
+      const still = new Uint8ClampedArray(before.length)
+      liquid.render(still, colors)
+      assert.deepEqual(still, settled)
+      assert.deepEqual(liquid.getVelocityAt(0.5, 0.48), [0, 0])
+      assert.equal(liquid.getMixPercentage(), mix)
+      liquid.stir(0.6, 0.48, 0.35, 0.48, 0.2, 0.7)
+      assert.ok(Math.abs(liquid.getMixPercentage() - mix) < 1e-8, 'starting another drag does not jump the meter')
+      assert.equal(liquid.step(0.04, 1.65), true)
+      assert.ok(liquid.getMixPercentage() >= mix)
+    }
+  } finally {
+    await vite.close()
+  }
+})
+
+test('a short straight stir visibly advances mixing even when the initial pigments separate', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { CraftLiquid, getMixTenths } = await vite.ssrLoadModule('/src/lib/craftLiquid.ts')
+    const ids = ['flower', 'leaf', 'soil']
+    const board = {
+      version: 3, size: 3, leaderId: 'flower', mark: { effect: 'ward', position: [0, 0] },
+      placements: [
+        { materialId: 'flower', anchor: [0, 0], turns: 0 },
+        { materialId: 'leaf', anchor: [2, 0], turns: 0 },
+        { materialId: 'soil', anchor: [2, 1], turns: 0 },
+      ], effects: ['ward'], paths: [],
+    }
+    for (const y of [0.35, 0.5, 0.65]) {
+      const liquid = new CraftLiquid([40, 30, 30], board, ids)
+      liquid.stir(0.35, y, 0.43, y, 0.1, 0.7)
+      assert.equal(liquid.step(0.04, 1.65), true)
+      const mix = liquid.getMixPercentage()
+      assert.ok(getMixTenths(mix) > 0, `straight drag at y=${y} must leave 0.0%`)
+      liquid.stop()
+      assert.equal(liquid.step(0.04, 1.65), false)
+      assert.equal(liquid.getMixPercentage(), mix)
+    }
+  } finally {
+    await vite.close()
+  }
+})
+
+test('gentle stirring increases mixing more slowly and permits fine adjustments', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { CraftLiquid } = await vite.ssrLoadModule('/src/lib/craftLiquid.ts')
+    const ids = ['wind', 'magic', 'ether']
+    const board = {
+      version: 3, size: 3, leaderId: 'wind', mark: { effect: 'ward', position: [0, 0] },
+      placements: [
+        { materialId: 'wind', anchor: [0, 0], turns: 0 },
+        { materialId: 'magic', anchor: [2, 0], turns: 0 },
+        { materialId: 'ether', anchor: [2, 1], turns: 0 },
+      ], effects: ['ward'], paths: [],
+    }
+    const run = (angularSpeed) => {
+      const liquid = new CraftLiquid([40, 30, 30], board, ids)
+      let largestStep = 0
+      for (let frame = 0; frame < 120; frame++) {
+        const angle = frame * angularSpeed / 60
+        const nextAngle = (frame + 1) * angularSpeed / 60
+        const before = liquid.getMixPercentage()
+        liquid.stir(0.5 + 0.28 * Math.cos(angle), 0.5 + 0.28 * Math.sin(angle), 0.5 + 0.28 * Math.cos(nextAngle), 0.5 + 0.28 * Math.sin(nextAngle), 1 / 60, 0.7)
+        liquid.step(1 / 60, 1.65)
+        largestStep = Math.max(largestStep, liquid.getMixPercentage() - before)
+      }
+      return { mix: liquid.getMixPercentage(), largestStep }
+    }
+    const gentle = run(0.2)
+    const fast = run(2)
+    assert.ok(gentle.mix > 0 && fast.mix > gentle.mix * 2)
+    assert.ok(gentle.largestStep < 0.05)
+  } finally {
+    await vite.close()
+  }
+})
+
 test('one random mark uses all positions and only occupied block cells activate it', async () => {
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
   try {
@@ -116,6 +230,91 @@ test('one random mark uses all positions and only occupied block cells activate 
   }
 })
 
+test('nearby drops snap to a valid cell without placing distant or blocked pieces', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { findRuneDropTarget } = await vite.ssrLoadModule('/src/components/RuneBoardScreen.tsx')
+    const cells = [
+      { point: [0, 0], left: 0, right: 100, top: 0, bottom: 100 },
+      { point: [1, 0], left: 106, right: 206, top: 0, bottom: 100 },
+    ]
+    assert.deepEqual(findRuneDropTarget(-40, 50, cells, () => true), [0, 0])
+    assert.equal(findRuneDropTarget(-51, 50, cells, () => true), null)
+    assert.deepEqual(findRuneDropTarget(103, 50, cells, () => true), [0, 0])
+    assert.deepEqual(findRuneDropTarget(90, 50, cells, point => point[0] === 1), [1, 0])
+    assert.deepEqual(findRuneDropTarget(50, 50, cells, () => false), [0, 0])
+    assert.equal(findRuneDropTarget(50, 200, cells, () => true), null)
+  } finally {
+    await vite.close()
+  }
+})
+
+test('random six-cell puzzles have distinct complete solutions and reachable marks', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { createRunePuzzle, canPlaceOpenRune, evaluateMarkedBoard, parseCraftRuneBoard } = await vite.ssrLoadModule('/src/lib/runeBoard.ts')
+    const { default: RuneBoardScreen } = await vite.ssrLoadModule('/src/components/RuneBoardScreen.tsx')
+    const ids = ['wind', 'magic', 'ether']
+    for (const shape of ['corner', 'line']) {
+      const seen = new Set()
+      for (let sample = 0; sample < 100; sample++) {
+        for (const roll of [0, 0.4, 0.8]) {
+          const randoms = [(sample + 0.5) / 100, roll]
+          const puzzle = createRunePuzzle(shape, () => randoms.shift() ?? roll)
+          seen.add(puzzle.openCells.map(point => point.join(',')).join('|'))
+          assert.equal(puzzle.openCells.length, 6)
+          assert.equal(new Set(puzzle.openCells.map(point => point.join(','))).size, 6)
+          assert.equal(puzzle.marks.length, 1 + Math.floor(roll * 3))
+          assert.equal(new Set(puzzle.marks.map(mark => mark.effect)).size, puzzle.marks.length)
+          assert.equal(new Set(puzzle.marks.map(mark => mark.position.join(','))).size, puzzle.marks.length)
+          const solutions = new Set()
+          const reached = new Set()
+          for (const anchor of allRuneCells) for (let turns = 0; turns < 4; turns++) {
+            const leader = { materialId: ids[0], anchor, turns }
+            if (!canPlaceOpenRune(leader, [], ids[0], shape, puzzle.openCells)) continue
+            for (const first of puzzle.openCells) for (const second of puzzle.openCells) {
+              const pieces = [leader, { materialId: ids[1], anchor: first, turns: 0 }, { materialId: ids[2], anchor: second, turns: 0 }]
+              if (!pieces.every((piece, index) => canPlaceOpenRune(piece, pieces.slice(0, index), ids[0], shape, puzzle.openCells))) continue
+              for (const mark of puzzle.marks) {
+                const board = evaluateMarkedBoard(pieces, ids[0], mark, shape, puzzle.openCells)
+                if (!board.effects.length) continue
+                reached.add(mark.effect)
+                const leaderCells = allRuneCells.filter(point => !canPlaceOpenRune({ materialId: 'magic', anchor: point, turns: 0 }, [leader], ids[0], shape))
+                solutions.add(`${leaderCells.map(point => point.join(',')).join('|')}:${first}:${second}`)
+                assert.deepEqual(parseCraftRuneBoard(board, ids, ids[0]), board)
+              }
+            }
+          }
+          assert.ok(solutions.size >= 2)
+          assert.equal(reached.size, puzzle.marks.length)
+          const blocked = allRuneCells.find(point => !puzzle.openCells.some(open => open.join() === point.join()))
+          assert.equal(canPlaceOpenRune({ materialId: ids[1], anchor: blocked, turns: 0 }, [], ids[0], shape, puzzle.openCells), false)
+        }
+      }
+      assert.ok(seen.size > 1)
+      const puzzle = createRunePuzzle(shape, () => 0)
+      const leader = allRuneCells.flatMap(anchor => [0, 1, 2, 3].map(turns => ({ materialId: ids[0], anchor, turns })))
+        .find(piece => canPlaceOpenRune(piece, [], ids[0], shape, puzzle.openCells))
+      const empty = puzzle.openCells.filter(anchor => canPlaceOpenRune({ materialId: ids[1], anchor, turns: 0 }, [leader], ids[0], shape, puzzle.openCells))
+      const pieces = [leader, ...ids.slice(1).map((materialId, index) => ({ materialId, anchor: empty[index], turns: 0 }))]
+      const mark = { effect: 'ward', position: leader.anchor }
+      const board = evaluateMarkedBoard(pieces, ids[0], mark, shape, puzzle.openCells)
+      const blocked = allRuneCells.find(point => !puzzle.openCells.some(open => open.join() === point.join()))
+      assert.equal(parseCraftRuneBoard({ ...board, placements: [leader, { ...pieces[1], anchor: blocked }, pieces[2]] }, ids, ids[0]), null)
+      assert.equal(parseCraftRuneBoard({ ...board, mark: { ...mark, position: blocked } }, ids, ids[0]), null)
+      assert.equal(parseCraftRuneBoard({ ...board, openCells: [...puzzle.openCells.slice(0, 5), puzzle.openCells[0]] }, ids, ids[0]), null)
+      const markup = renderToStaticMarkup(React.createElement(RuneBoardScreen, {
+        materialIds: ids, ratios: [40, 30, 30], modifierId: ids[0], leaderShape: shape,
+        ...puzzle, initialBoard: null, rerollUsed: false, onReroll: () => {}, onBack: () => {}, onContinue: () => {},
+      }))
+      assert.equal((markup.match(/class="rune-socket is-blocked/g) ?? []).length, 3)
+      assert.equal((markup.match(/막힌 칸/g) ?? []).length, 3)
+    }
+  } finally {
+    await vite.close()
+  }
+})
+
 test('all three blocks and the covered mark are required to continue', async () => {
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
   try {
@@ -127,7 +326,7 @@ test('all three blocks and the covered mark are required to continue', async () 
       { materialId: 'magic', anchor: [2, 0], turns: 0 },
       { materialId: 'ether', anchor: [2, 1], turns: 0 },
     ]
-    const props = { materialIds: ['wind', 'magic', 'ether'], ratios: [40, 30, 30], modifierId: 'wind', mark, onBack: () => {}, onContinue: () => {} }
+    const props = { materialIds: ['wind', 'magic', 'ether'], ratios: [40, 30, 30], modifierId: 'wind', leaderShape: 'corner', openCells: allRuneCells, marks: [mark], onBack: () => {}, onContinue: () => {} }
     const render = placements => renderToStaticMarkup(React.createElement(RuneBoardScreen, { ...props, initialBoard: evaluateMarkedBoard(placements, 'wind', mark) }))
     const continueButton = markup => markup.match(/<button[^>]*class="craft-action-button[^"]*"[^>]*>[\s\S]*?<\/button>/)?.[0]
     const uncovered = render(pieces)
@@ -137,9 +336,70 @@ test('all three blocks and the covered mark are required to continue', async () 
     const covered = render([...pieces.slice(0, 2), { ...pieces[2], anchor: [2, 2] }])
     assert.match(covered, /안정 각인이 적용됩니다/)
     assert.doesNotMatch(continueButton(covered), /disabled=""/)
-    assert.match(covered, /class="rune-mark is-covered"[^>]*><span class="stone-engraving"/)
+    assert.match(covered, /class="rune-mark is-covered[^"]*"[^>]*><span class="stone-engraving"/)
     const incomplete = render([{ ...pieces[0], anchor: [1, 1] }])
     assert.match(continueButton(incomplete), /<button[^>]*\sdisabled=""/)
+  } finally {
+    await vite.close()
+  }
+})
+
+test('multiple marks preserve one chosen engraving', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { rerollRuneMarks, evaluateMarkedBoard, parseCraftRuneBoard, runeCells, canPlaceOpenRune } = await vite.ssrLoadModule('/src/lib/runeBoard.ts')
+    const { default: RuneBoardScreen } = await vite.ssrLoadModule('/src/components/RuneBoardScreen.tsx')
+    const originalMarks = [
+      { effect: 'glow', position: [0, 0] },
+      { effect: 'ward', position: [2, 0] },
+      { effect: 'stable', position: [2, 2] },
+    ]
+    for (const random of [() => 0, () => 0.499, () => 0.999]) {
+      const marks = originalMarks
+      const rerolled = rerollRuneMarks(marks, random)
+      assert.deepEqual(rerolled.map(mark => mark.position), marks.map(mark => mark.position))
+      assert.deepEqual(new Set(rerolled.map(mark => mark.effect)), new Set(['glow', 'ward', 'stable']))
+      assert.notDeepEqual(rerolled, marks)
+    }
+    const points = Array.from({ length: 9 }, (_, index) => [index % 3, Math.floor(index / 3)])
+    for (let first = 0; first < 7; first++) for (let second = first + 1; second < 8; second++) for (let third = second + 1; third < 9; third++) {
+      const positions = [points[first], points[second], points[third]]
+      const possible = points.some(anchor => [0, 1, 2, 3].some(turns => {
+        const leader = { materialId: 'wind', anchor, turns }
+        if (!canPlaceOpenRune(leader, [], 'wind')) return false
+        const occupied = runeCells(leader, 'wind').map(point => point.join(','))
+        return positions.filter(point => !occupied.includes(point.join(','))).length <= 2
+      }))
+      assert.ok(possible, `all marks can be covered: ${positions}`)
+    }
+
+    const marks = [
+      { effect: 'glow', position: [0, 0] },
+      { effect: 'ward', position: [2, 0] },
+      { effect: 'stable', position: [2, 2] },
+    ]
+    const pieces = [
+      { materialId: 'wind', anchor: [0, 0], turns: 0 },
+      { materialId: 'magic', anchor: [2, 0], turns: 0 },
+      { materialId: 'ether', anchor: [2, 1], turns: 0 },
+    ]
+    const props = { materialIds: ['wind', 'magic', 'ether'], ratios: [40, 30, 30], modifierId: 'wind', leaderShape: 'corner', openCells: allRuneCells, marks, onBack: () => {}, onContinue: () => {} }
+    const empty = renderToStaticMarkup(React.createElement(RuneBoardScreen, { ...props, initialBoard: null }))
+    const wardMark = empty.match(/data-rune-mark="ward"[^>]*>[\s\S]*?<\/span>/)?.[0]
+    assert.match(wardMark, /transform="scale\(0\.9\)"/)
+    const unselected = renderToStaticMarkup(React.createElement(RuneBoardScreen, {
+      ...props, initialBoard: evaluateMarkedBoard(pieces, 'wind', marks[2]),
+    }))
+    assert.match(unselected, /남길 각인 하나를 선택해 주세요/)
+    assert.match(unselected, /aria-label="광채 각인 선택"/)
+    assert.match(unselected, /aria-label="보호 각인 선택"/)
+    assert.match(unselected, /<button[^>]*disabled=""[^>]*class="craft-action-button/)
+    const selected = evaluateMarkedBoard(pieces, 'wind', marks[1])
+    const markup = renderToStaticMarkup(React.createElement(RuneBoardScreen, { ...props, initialBoard: selected }))
+    assert.match(markup, /보호 각인이 적용됩니다/)
+    assert.match(markup, /aria-label="보호 각인 선택" aria-pressed="true"/)
+    assert.match(markup, /rune-mark is-covered[^"]*is-dimmed/)
+    assert.deepEqual(parseCraftRuneBoard(selected, props.materialIds, 'wind').effects, ['ward'])
   } finally {
     await vite.close()
   }
@@ -197,6 +457,65 @@ test('five-socket molds use the locked leader and are independent of material or
   }
 })
 
+test('leader shapes rotate, fit the board and preserve legacy soil placements', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { runeCells, canPlaceOpenRune, evaluateMarkedBoard, parseCraftRuneBoard } = await vite.ssrLoadModule('/src/lib/runeBoard.ts')
+    const { default: RuneBlock } = await vite.ssrLoadModule('/src/components/RuneBlock.tsx')
+    const { default: RuneBoardScreen } = await vite.ssrLoadModule('/src/components/RuneBoardScreen.tsx')
+    const ids = ['wind', 'soil', 'star']
+    for (const [leader, ratios, shape] of [
+      ['wind', [40, 30, 30], 'corner'], ['wind', [40, 30, 30], 'line'],
+      ['soil', [30, 40, 30], 'corner'], ['soil', [30, 40, 30], 'line'],
+    ]) {
+      const screen = renderToStaticMarkup(React.createElement(RuneBoardScreen, {
+        materialIds: ids, ratios, modifierId: leader, leaderShape: shape, openCells: allRuneCells, marks: [{ effect: 'ward', position: [0, 0] }],
+        initialBoard: null, rerollUsed: false, onReroll: () => {}, onBack: () => {}, onContinue: () => {},
+      }))
+      assert.match(screen, new RegExp(`data-rune-block="large" data-material="${leader}" data-shape="${shape}"`))
+      const singles = ids.filter(id => id !== leader)
+      const board = evaluateMarkedBoard([
+        { materialId: leader, anchor: [0, 0], turns: 0 },
+        { materialId: singles[0], anchor: shape === 'line' ? [0, 1] : [2, 0], turns: 0 },
+        { materialId: singles[1], anchor: shape === 'line' ? [1, 1] : [2, 1], turns: 0 },
+      ], leader, { effect: 'ward', position: [0, 0] }, shape)
+      assert.deepEqual(parseCraftRuneBoard(board, ids, leader), board)
+    }
+    for (const [turns, anchor, expected] of [
+      [0, [0, 0], [[0, 0], [1, 0], [2, 0]]],
+      [1, [0, 0], [[0, 0], [0, 1], [0, 2]]],
+      [2, [2, 0], [[2, 0], [1, 0], [0, 0]]],
+      [3, [0, 2], [[0, 2], [0, 1], [0, 0]]],
+    ]) {
+      const line = { materialId: 'soil', anchor, turns }
+      assert.deepEqual(runeCells(line, 'soil', 'line'), expected)
+      assert.ok(canPlaceOpenRune(line, [], 'soil', 'line'))
+      assert.equal(canPlaceOpenRune({ materialId: 'wind', anchor: expected[1], turns: 0 }, [line], 'soil', 'line'), false)
+      const markup = renderToStaticMarkup(React.createElement(RuneBlock, { materialId: 'soil', large: true, turns, leaderShape: 'line' }))
+      assert.match(markup, /data-shape="line"/)
+      assert.ok(markup.includes(turns % 2 ? 'viewBox="0 0 100 300"' : 'viewBox="0 0 300 100"'))
+    }
+    assert.equal(canPlaceOpenRune({ materialId: 'soil', anchor: [1, 0], turns: 0 }, [], 'soil', 'line'), false)
+    const pieces = [
+      { materialId: 'soil', anchor: [0, 0], turns: 0 },
+      { materialId: 'wind', anchor: [0, 1], turns: 0 },
+      { materialId: 'star', anchor: [1, 1], turns: 0 },
+    ]
+    const board = evaluateMarkedBoard(pieces, 'soil', { effect: 'ward', position: [1, 0] }, 'line')
+    assert.equal(board.leaderShape, 'line')
+    assert.deepEqual(parseCraftRuneBoard(board, ids, 'soil'), board)
+    assert.equal(parseCraftRuneBoard({ ...board, leaderShape: undefined }, ids, 'soil'), null)
+    const legacy = {
+      version: 3, size: 3, leaderId: 'soil', mark: { effect: 'ward', position: [1, 1] },
+      placements: [pieces[0], { ...pieces[1], anchor: [2, 0] }, { ...pieces[2], anchor: [2, 1] }],
+      effects: ['ward'], paths: [],
+    }
+    assert.deepEqual(parseCraftRuneBoard(legacy, ids, 'soil'), legacy)
+  } finally {
+    await vite.close()
+  }
+})
+
 test('socket board renders procedural single and L blocks with material colors', async () => {
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
   try {
@@ -208,7 +527,7 @@ test('socket board renders procedural single and L blocks with material colors',
     ]) {
       for (let leader = 0; leader < ids.length; leader += 1) {
         const markup = renderToStaticMarkup(React.createElement(RuneBoardScreen, {
-          materialIds: ids, ratios: [40, 30, 30], modifierId: ids[leader], mark: { effect: 'ward', position: [2, 2] },
+          materialIds: ids, ratios: [40, 30, 30], modifierId: ids[leader], leaderShape: 'corner', openCells: allRuneCells, marks: [{ effect: 'ward', position: [2, 2] }],
           initialBoard: null, onBack: () => {}, onContinue: () => {},
         }))
         assert.equal((markup.match(/data-rune-cell=/g) ?? []).length, 9)
@@ -268,7 +587,7 @@ test('rotation control stays at the tray and is disabled while the block is plac
     const { default: RuneBoardScreen } = await vite.ssrLoadModule('/src/components/RuneBoardScreen.tsx')
     const { evaluateSocketBoard } = await vite.ssrLoadModule('/src/lib/runeBoard.ts')
     const props = {
-      materialIds: ['wind', 'magic', 'ether'], ratios: [40, 30, 30], modifierId: 'wind', mark: { effect: 'glow', position: [2, 2] },
+      materialIds: ['wind', 'magic', 'ether'], ratios: [40, 30, 30], modifierId: 'wind', leaderShape: 'corner', openCells: allRuneCells, marks: [{ effect: 'glow', position: [2, 2] }],
       onBack: () => {}, onContinue: () => {},
     }
     const tray = renderToStaticMarkup(React.createElement(RuneBoardScreen, { ...props, initialBoard: null }))
@@ -813,7 +1132,7 @@ test('water reflections follow moving color boundaries and fade without changing
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
   try {
     const { CraftLiquid, CRAFT_LIQUID_SIZE: size } = await vite.ssrLoadModule('/src/lib/craftLiquid.ts')
-    const { getRibbonReflections, getStirReflectionStrength } = await vite.ssrLoadModule('/src/lib/craftReflection.ts')
+    const { getGoalApproachStrength, getRibbonReflections, getStirReflectionStrength } = await vite.ssrLoadModule('/src/lib/craftReflection.ts')
     const { createGlitterParticles } = await vite.ssrLoadModule('/src/lib/craftGlitter.ts')
     const particles = createGlitterParticles(160)
     const liquid = new CraftLiquid([40, 30, 30])
@@ -831,6 +1150,10 @@ test('water reflections follow moving color boundaries and fade without changing
     assert.equal(getStirReflectionStrength(0), 1)
     assert.ok(getStirReflectionStrength(500) < 1 && getStirReflectionStrength(500) > getStirReflectionStrength(1000))
     assert.ok(getStirReflectionStrength(3000) < 0.01, 'stirring highlights fade after release')
+    assert.equal(getGoalApproachStrength(240, 500, 60), 0)
+    assert.equal(getGoalApproachStrength(340, 500, 60), 0.5)
+    assert.equal(getGoalApproachStrength(440, 500, 60), 1)
+    assert.equal(getGoalApproachStrength(660, 500, 60), 0.5)
     pixels.fill(120)
     assert.deepEqual(getRibbonReflections(liquid, pixels, particles), [], 'uniform color has no artificial ribbon boundaries')
   } finally {

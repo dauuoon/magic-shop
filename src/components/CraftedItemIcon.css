@@ -15,6 +15,14 @@
   height: 100%;
 }
 
+.stone-base {
+  background: radial-gradient(circle at 35% 25%, #393248, #211b2e 45%, #100d19);
+}
+
+.stone-liquid {
+  opacity: 0.8;
+}
+
 .stone-engraving {
   position: absolute;
   inset: 12.5%;

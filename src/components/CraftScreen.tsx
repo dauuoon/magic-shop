@@ -10,9 +10,9 @@ import ParticlesCanvas from './ParticlesCanvas'
 import TopBar from './TopBar'
 import CraftStirScreen from './CraftStirScreen'
 import RuneBoardScreen from './RuneBoardScreen'
-import { createRuneMark } from '../lib/runeBoard'
+import { createRunePuzzle, rerollRuneMarks } from '../lib/runeBoard'
 import { rollMagicStoneTarget } from '../data/magicStoneBalance'
-import type { RuneBoard, RuneMark } from '../lib/runeBoard'
+import type { RuneBoard, RuneLeaderShape, RunePuzzle } from '../lib/runeBoard'
 
 type CraftSlots = [string | null, string | null, string | null]
 
@@ -26,26 +26,52 @@ export default function CraftScreen() {
   const [isCraftPending, setIsCraftPending] = useState(false)
   const [stage, setStage] = useState<'materials' | 'board' | 'stir'>('materials')
   const [runeBoard, setRuneBoard] = useState<RuneBoard | null>(null)
-  const [runeMark, setRuneMark] = useState<RuneMark | null>(null)
+  const [runePuzzle, setRunePuzzle] = useState<RunePuzzle | null>(null)
+  const [rerollUsed, setRerollUsed] = useState(false)
   const [modifierId, setModifierId] = useState<string | null>(null)
+  const [leaderShape, setLeaderShape] = useState<RuneLeaderShape | null>(null)
   const [targetTenths, setTargetTenths] = useState<number | null>(null)
   const craftLockRef = useRef(false)
   const a = (path: string) => `${import.meta.env.BASE_URL}${path.replace(/^\//, '')}`
   const selectedMaterialIds = selectedSlots.filter((id): id is string => Boolean(id))
   const craftNamePreview = getCraftNamePreview(selectedMaterialIds, ratios)
+  const confirmedName = selectedSlots[0] && selectedSlots[1] && selectedSlots[2] && modifierId
+    ? createCraftedItem([selectedSlots[0], selectedSlots[1], selectedSlots[2]], ratios, Math.random, modifierId)?.name
+    : undefined
   const canCraft = selectedMaterialIds.length === 3 && !isCraftPending
 
   const toggleMaterial = (materialId: string) => {
     if (!selectedSlots.includes(materialId) && !selectedSlots.includes(null)) return
-    setRuneMark(null)
+    const selected = selectedSlots.filter((id): id is string => id !== null)
+    const existingIndex = selected.indexOf(materialId)
+    if (existingIndex >= 0) selected.splice(existingIndex, 1)
+    else selected.push(materialId)
+    const nextSlots: CraftSlots = [selected[0] ?? null, selected[1] ?? null, selected[2] ?? null]
+    setRunePuzzle(null)
+    setLeaderShape(null)
     setRatios([...INITIAL_CRAFT_RATIOS])
-    setSelectedSlots((current) => {
-      const selected = current.filter((id): id is string => id !== null)
-      const existingIndex = selected.indexOf(materialId)
-      if (existingIndex >= 0) selected.splice(existingIndex, 1)
-      else selected.push(materialId)
-      return [selected[0] ?? null, selected[1] ?? null, selected[2] ?? null]
-    })
+    setSelectedSlots(nextSlots)
+    setModifierId(nextSlots[0] && nextSlots[1] && nextSlots[2]
+      ? createCraftedItem([nextSlots[0], nextSlots[1], nextSlots[2]], INITIAL_CRAFT_RATIOS)?.modifierMaterialId ?? null
+      : null)
+  }
+
+  const changeRatios = (next: CraftRatios) => {
+    const [first, second, third] = selectedSlots
+    if (!first || !second || !third) return
+    const leaders = (values: CraftRatios) => selectedSlots.filter((_, index) => values[index] === Math.max(...values)).join('|')
+    const fixedModifier = leaders(ratios) === leaders(next) ? modifierId ?? undefined : undefined
+    const item = createCraftedItem([first, second, third], next, Math.random, fixedModifier)
+    if (!item) {
+      console.error('재료 배합을 확인하지 못했습니다.')
+      return
+    }
+    setRatios(next)
+    setModifierId(item.modifierMaterialId)
+    if (next.some((value, index) => value !== ratios[index])) {
+      setLeaderShape(null)
+      setRunePuzzle(null)
+    }
   }
 
   const finishCraft = (liquidSnapshot: string, mixTenths: number) => {
@@ -73,13 +99,13 @@ export default function CraftScreen() {
       randomModifier: ratios.filter((ratio) => ratio === Math.max(...ratios)).length > 1,
     })
     setSelectedSlots([null, null, null])
-    setRuneMark(null)
+    setRunePuzzle(null)
     return result
   }
 
   if (stage === 'board') {
     const [first, second, third] = selectedSlots
-    if (first && second && third && modifierId && runeMark) return <RuneBoardScreen materialIds={[first, second, third]} ratios={ratios} modifierId={modifierId} mark={runeMark} initialBoard={runeBoard} onBack={() => { setRuneBoard(null); setStage('materials') }} onContinue={(board) => { setRuneBoard(board); setStage('stir') }} />
+    if (first && second && third && modifierId && leaderShape && runePuzzle) return <RuneBoardScreen materialIds={[first, second, third]} ratios={ratios} modifierId={modifierId} leaderShape={leaderShape} openCells={runePuzzle.openCells} marks={runePuzzle.marks} initialBoard={runeBoard} rerollUsed={rerollUsed} onReroll={() => { setRunePuzzle({ ...runePuzzle, marks: rerollRuneMarks(runePuzzle.marks) }); setRerollUsed(true) }} onBack={() => { setRuneBoard(null); setStage('materials') }} onContinue={(board) => { setRuneBoard(board); setStage('stir') }} />
   }
 
   if (stage === 'stir') {
@@ -124,9 +150,9 @@ export default function CraftScreen() {
       <div className="absolute inset-0 z-[6] p-4 pt-16">
         {craftNamePreview && (
           <div aria-live="polite" className="pointer-events-none absolute left-1/2 top-[28%] w-[90%] -translate-x-1/2 text-center text-[13px] text-[#fff1d2] drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)]">
-            {craftNamePreview.candidateNames.length === 1
+            {confirmedName ?? (craftNamePreview.candidateNames.length === 1
               ? craftNamePreview.candidateNames[0]
-              : `${craftNamePreview.candidateNames.join(' / ')} 중 하나`}
+              : `${craftNamePreview.candidateNames.join(' / ')} 중 하나`)}
           </div>
         )}
         <motion.button
@@ -150,7 +176,7 @@ export default function CraftScreen() {
         <div className="absolute left-1/2 top-[43%] w-[92%] max-w-[440px] -translate-x-1/2 translate-y-[19px]" data-tutorial-target="ingredient-grid">
           <button
             type="button"
-            onClick={() => { setSelectedSlots([null, null, null]); setRatios([...INITIAL_CRAFT_RATIOS]); setRuneMark(null) }}
+            onClick={() => { setSelectedSlots([null, null, null]); setRatios([...INITIAL_CRAFT_RATIOS]); setModifierId(null); setLeaderShape(null); setRunePuzzle(null) }}
             disabled={selectedMaterialIds.length === 0 || isCraftPending}
             className="absolute right-0 -top-[40px] h-8 w-8 overflow-hidden rounded-full border-[2px] border-[#caa56e]/70 shadow-[0_8px_20px_rgba(0,0,0,0.35)] active:scale-95 disabled:opacity-45"
             aria-label="선택 재료 초기화"
@@ -211,7 +237,7 @@ export default function CraftScreen() {
         <div className="absolute left-1/2 top-[74%] flex w-[92%] max-w-[440px] -translate-x-1/2 translate-y-[110px] items-stretch gap-5">
           <div className="flex h-[88px] min-w-0 flex-1 flex-col justify-center rounded-2xl border border-white/10 bg-[rgba(10,12,30,0.50)] px-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),_0_16px_32px_rgba(0,0,0,0.45)] backdrop-blur-md">
             {selectedMaterialIds.length > 0 ? (
-              <CraftRatioSlider key={selectedMaterialIds.join('|')} materialIds={selectedMaterialIds} ratios={ratios} onChange={setRatios} />
+              <CraftRatioSlider key={selectedMaterialIds.join('|')} materialIds={selectedMaterialIds} ratios={ratios} onChange={changeRatios} />
             ) : (
             <div className="flex items-center justify-center gap-2">
               <div className="flex items-center gap-2" data-tutorial-target="craft-slots">
@@ -237,16 +263,20 @@ export default function CraftScreen() {
             className={`relative flex h-[88px] w-[91px] shrink-0 items-center justify-center overflow-hidden rounded-2xl border-[2px] text-center text-white ${canCraft ? 'cursor-pointer border-[#a894ff] shadow-[0_0_10px_rgba(168,148,255,0.35)]' : 'cursor-not-allowed border-slate-300/40'}`}
             onClick={() => {
               const [first, second, third] = selectedSlots
-              if (!first || !second || !third) return
-              const item = createCraftedItem([first, second, third], ratios)
+              if (!first || !second || !third || !modifierId) return
+              const item = createCraftedItem([first, second, third], ratios, Math.random, modifierId)
               if (!item) {
                 console.error('재료 배합을 확인하지 못했습니다.')
                 return
               }
-              setModifierId(item.modifierMaterialId)
+              const shape = leaderShape ?? (Math.random() < 0.5 ? 'corner' : 'line')
+              if (!leaderShape) setLeaderShape(shape)
               setTargetTenths(rollMagicStoneTarget([first, second, third]))
               setRuneBoard(null)
-              if (!runeMark) setRuneMark(createRuneMark())
+              if (!runePuzzle) {
+                setRunePuzzle(createRunePuzzle(shape))
+                setRerollUsed(false)
+              }
               setStage('board')
             }}
           >

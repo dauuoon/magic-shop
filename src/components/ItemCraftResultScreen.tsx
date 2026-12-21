@@ -70,7 +70,7 @@ export default function ItemCraftResultScreen() {
                   transition={{ duration: 1.4 }}
                   className="absolute bottom-0 left-1/2 ml-[-80px] h-[160px] w-[160px]"
                 >
-                  <div className="absolute inset-2 bg-[#292335]" style={{ clipPath: 'polygon(27% 5%, 73% 5%, 98% 50%, 73% 95%, 27% 95%, 2% 50%)' }} />
+                  <div className="stone-color stone-base" />
                   <div className="stone-color">
                     <motion.img
                       src={item.liquidSnapshot}
@@ -78,7 +78,7 @@ export default function ItemCraftResultScreen() {
                       initial={{ clipPath: 'polygon(0 100%, 100% 100%, 100% 100%, 0 100%)' }}
                       animate={{ clipPath: 'polygon(0 0%, 100% 0%, 100% 100%, 0 100%)' }}
                       transition={{ duration: 1.3, delay: 0.2, ease: 'easeOut' }}
-                      className="h-full w-full object-fill"
+                      className="stone-liquid h-full w-full object-fill"
                     />
                   </div>
                   <img src={a('assets/particle/stone_frame_pearl_white.png')} alt="" className="absolute inset-0 h-full w-full" draggable={false} />
@@ -111,7 +111,8 @@ export default function ItemCraftResultScreen() {
                 <img src={a(item.icon ?? 'assets/item/it/it_star.png')} alt={item.name} className="h-[132px] w-[132px] object-contain" draggable={false} />
               )}
             </motion.div>
-            <h1 className="mt-7 text-[28px] font-bold tracking-wide text-[#f5dfb6]">{item.name}</h1>
+            <h1 className="mt-7 text-[28px] font-bold tracking-wide text-[#f5dfb6]"
+              style={isCraftedItem(item) ? { color: SPIRIT_RARITY_TOKENS[item.rarity ?? 'common'].mainColor } : undefined}>{item.name}</h1>
             {isCraftedItem(item) && item.rarity && item.mixTenths !== undefined && item.targetMixTenths !== undefined && (
               <p className="mt-2 text-[14px]" style={{ color: SPIRIT_RARITY_TOKENS[item.rarity].mainColor }}>
                 {SPIRIT_RARITY_TOKENS[item.rarity].ko} · 혼합률 {(item.mixTenths / 10).toFixed(1)}% · 목표 {(item.targetMixTenths / 10).toFixed(1)}%

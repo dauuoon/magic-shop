@@ -3,7 +3,9 @@ export type RuneEffect = 'glow' | 'ward' | 'stable'
 export type RunePlacement = { materialId: string; anchor: RunePoint; turns: number }
 export type RunePath = { start: RunePoint; end: RunePoint }
 export type RuneMark = { position: RunePoint; effect: RuneEffect }
-export type RuneBoard = { size: number; placements: RunePlacement[]; effects: RuneEffect[]; paths: RunePath[]; version?: 2 | 3; leaderId?: string; mark?: RuneMark }
+export type RuneLeaderShape = 'corner' | 'line'
+export type RuneBoard = { size: number; placements: RunePlacement[]; effects: RuneEffect[]; paths: RunePath[]; version?: 2 | 3 | 4 | 5; leaderId?: string; leaderShape?: RuneLeaderShape; mark?: RuneMark; openCells?: RunePoint[] }
+export type RunePuzzle = { openCells: RunePoint[]; marks: RuneMark[] }
 export const RUNE_EFFECT_NAMES: Record<RuneEffect, string> = { glow: '광채', ward: '보호', stable: '안정' }
 export function formatRuneEffects(board: RuneBoard): string {
   return [...board.effects.map(effect => RUNE_EFFECT_NAMES[effect]), ...(board.paths.length ? ['공명'] : [])].join(' · ') || '발현된 효과 없음'
@@ -24,9 +26,15 @@ export const RUNE_LEVELS = {
 export type RuneLevel = keyof typeof RUNE_LEVELS
 
 const same = (a: RunePoint, b: RunePoint) => a[0] === b[0] && a[1] === b[1]
-const LARGE_SHAPE: RunePoint[] = [[0, 0], [0, 1], [1, 1]]
-export function runeCells(placement: RunePlacement, leaderId?: string): RunePoint[] {
-  const shape = leaderId ? placement.materialId === leaderId ? LARGE_SHAPE : [[0, 0]] : RUNE_SHAPES[placement.materialId] ?? [[0, 0]]
+const LEADER_SHAPES: Record<RuneLeaderShape, RunePoint[]> = {
+  corner: [[0, 0], [0, 1], [1, 1]],
+  line: [[0, 0], [1, 0], [2, 0]],
+}
+export const getBoardLeaderShape = (board: RuneBoard): RuneLeaderShape | undefined =>
+  board.version === 4 || board.version === 5 ? board.leaderShape : board.leaderId ? 'corner' : undefined
+
+export function runeCells(placement: RunePlacement, leaderId?: string, leaderShape: RuneLeaderShape = 'corner'): RunePoint[] {
+  const shape = leaderId ? placement.materialId === leaderId ? LEADER_SHAPES[leaderShape] : [[0, 0]] : RUNE_SHAPES[placement.materialId] ?? [[0, 0]]
   return shape.map(([x, y]) => {
     for (let i = 0; i < placement.turns; i += 1) [x, y] = [-y, x]
     return [x + placement.anchor[0], y + placement.anchor[1]]
@@ -53,15 +61,16 @@ export const getRuneMold = (ids: readonly string[]) => COMBINATION_MOLDS[runeCom
 
 export function canPlaceSocketRune(placement: RunePlacement, placements: RunePlacement[], materialIds: readonly string[], leaderId: string): boolean {
   const mold = getRuneMold(materialIds)
-  const occupied = placements.filter(piece => piece.materialId !== placement.materialId).flatMap(piece => runeCells(piece, leaderId))
-  return runeCells(placement, leaderId).every(point =>
+  const occupied = placements.filter(piece => piece.materialId !== placement.materialId).flatMap(piece => runeCells(piece, leaderId, 'corner'))
+  return runeCells(placement, leaderId, 'corner').every(point =>
     mold.some(cell => same(cell, point)) && !occupied.some(cell => same(cell, point)))
 }
 
-export function canPlaceOpenRune(placement: RunePlacement, placements: RunePlacement[], leaderId: string): boolean {
-  const occupied = placements.filter(piece => piece.materialId !== placement.materialId).flatMap(piece => runeCells(piece, leaderId))
-  return runeCells(placement, leaderId).every(([x, y]) =>
-    x >= 0 && x < 3 && y >= 0 && y < 3 && !occupied.some(point => same(point, [x, y])))
+export function canPlaceOpenRune(placement: RunePlacement, placements: RunePlacement[], leaderId: string, leaderShape: RuneLeaderShape = 'corner', openCells?: readonly RunePoint[]): boolean {
+  const occupied = placements.filter(piece => piece.materialId !== placement.materialId).flatMap(piece => runeCells(piece, leaderId, leaderShape))
+  return runeCells(placement, leaderId, leaderShape).every(([x, y]) =>
+    x >= 0 && x < 3 && y >= 0 && y < 3 && (!openCells || openCells.some(point => same(point, [x, y])))
+    && !occupied.some(point => same(point, [x, y])))
 }
 
 export function createRuneMark(random = Math.random): RuneMark {
@@ -70,9 +79,44 @@ export function createRuneMark(random = Math.random): RuneMark {
   return { position: [index % 3, Math.floor(index / 3)], effect: effects[Math.floor(random() * effects.length)] }
 }
 
-export function evaluateMarkedBoard(placements: RunePlacement[], leaderId: string, mark: RuneMark): RuneBoard {
-  const covered = placements.some(piece => runeCells(piece, leaderId).some(point => same(point, mark.position)))
-  return { version: 3, size: 3, leaderId, mark, placements, effects: covered ? [mark.effect] : [], paths: [] }
+export function createRunePuzzle(leaderShape: RuneLeaderShape, random = Math.random): RunePuzzle {
+  const points = Array.from({ length: 9 }, (_, index): RunePoint => [index % 3, Math.floor(index / 3)])
+  const molds: RunePoint[][] = []
+  for (let mask = 0; mask < 1 << 9; mask += 1) {
+    const openCells = points.filter((_, index) => mask & (1 << index))
+    if (openCells.length !== 6) continue
+    if (openCells.some(anchor => [0, 1, 2, 3].some(turns =>
+      canPlaceOpenRune({ materialId: 'leader', anchor, turns }, [], 'leader', leaderShape, openCells)))) molds.push(openCells)
+  }
+  const openCells = molds[Math.floor(random() * molds.length)]
+  const positions = [...openCells]
+  const effects: RuneEffect[] = ['glow', 'ward', 'stable']
+  const count = 1 + Math.floor(random() * effects.length)
+  const marks = Array.from({ length: count }, () => ({
+    position: positions.splice(Math.floor(random() * positions.length), 1)[0],
+    effect: effects.splice(Math.floor(random() * effects.length), 1)[0],
+  }))
+  return { openCells, marks }
+}
+
+export function rerollRuneMark(mark: RuneMark, random = Math.random): RuneMark {
+  const alternatives: RuneEffect[] = (['ward', 'glow', 'stable'] as RuneEffect[]).filter(effect => effect !== mark.effect)
+  return { ...mark, effect: alternatives[Math.floor(random() * alternatives.length)] }
+}
+
+export function rerollRuneMarks(marks: RuneMark[], random = Math.random): RuneMark[] {
+  if (marks.length === 1) return [rerollRuneMark(marks[0], random)]
+  const first = Math.floor(random() * marks.length)
+  const second = (first + 1 + Math.floor(random() * (marks.length - 1))) % marks.length
+  return marks.map((mark, index) => ({
+    ...mark,
+    effect: index === first ? marks[second].effect : index === second ? marks[first].effect : mark.effect,
+  }))
+}
+
+export function evaluateMarkedBoard(placements: RunePlacement[], leaderId: string, mark: RuneMark, leaderShape: RuneLeaderShape = 'corner', openCells?: RunePoint[]): RuneBoard {
+  const covered = placements.some(piece => runeCells(piece, leaderId, leaderShape).some(point => same(point, mark.position)))
+  return { version: openCells ? 5 : 4, size: 3, leaderId, leaderShape, ...(openCells ? { openCells } : {}), mark, placements, effects: covered ? [mark.effect] : [], paths: [] }
 }
 
 export function canPlaceRune(placement: RunePlacement, placements: RunePlacement[], level: RuneLevel): boolean {
@@ -85,7 +129,7 @@ export function canPlaceRune(placement: RunePlacement, placements: RunePlacement
 }
 
 function boardEffects(placements: RunePlacement[], seal: RunePoint, leaderId?: string) {
-  const cells = (piece: RunePlacement) => runeCells(piece, leaderId)
+  const cells = (piece: RunePlacement) => runeCells(piece, leaderId, leaderId ? 'corner' : undefined)
   const flower = placements.find(piece => piece.materialId === 'flower')
   const wind = placements.find(piece => piece.materialId === 'wind')
   const star = placements.find(piece => piece.materialId === 'star')
@@ -120,16 +164,28 @@ export function evaluateSocketBoard(placements: RunePlacement[], leaderId: strin
 export function parseCraftRuneBoard(value: unknown, materialIds: readonly string[], modifierId?: string): RuneBoard | null {
   if (!value || typeof value !== 'object' || !('placements' in value) || !Array.isArray(value.placements) || value.placements.length !== 3) return null
   const version = 'version' in value ? value.version : undefined
-  if (version !== undefined && version !== 2 && version !== 3) return null
-  const leaderId = (version === 2 || version === 3) && 'leaderId' in value && typeof value.leaderId === 'string' ? value.leaderId : undefined
-  if ((version === 2 || version === 3) && (!leaderId || !materialIds.includes(leaderId) || (modifierId !== undefined && leaderId !== modifierId))) return null
+  if (version !== undefined && version !== 2 && version !== 3 && version !== 4 && version !== 5) return null
+  const leaderId = version !== undefined && 'leaderId' in value && typeof value.leaderId === 'string' ? value.leaderId : undefined
+  if (version !== undefined && (!leaderId || !materialIds.includes(leaderId) || (modifierId !== undefined && leaderId !== modifierId))) return null
+  const leaderShape = version === 4 || version === 5 ? ('leaderShape' in value ? value.leaderShape : undefined) : 'corner'
+  if (leaderShape !== 'corner' && leaderShape !== 'line') return null
+  let openCells: RunePoint[] | undefined
+  if (version === 5) {
+    if (!('openCells' in value) || !Array.isArray(value.openCells) || value.openCells.length !== 6
+      || !value.openCells.every((point: unknown) => Array.isArray(point) && point.length === 2
+        && point.every((coordinate: unknown) => typeof coordinate === 'number' && Number.isInteger(coordinate) && coordinate >= 0 && coordinate < 3))
+      || new Set(value.openCells.map((point: number[]) => point.join(','))).size !== 6) return null
+    openCells = value.openCells.map((point: number[]): RunePoint => [point[0], point[1]])
+  }
   let mark: RuneMark | undefined
-  if (version === 3) {
+  if (version === 3 || version === 4 || version === 5) {
     if (!('size' in value) || value.size !== 3 || !('mark' in value) || !value.mark || typeof value.mark !== 'object'
       || !('effect' in value.mark) || (value.mark.effect !== 'ward' && value.mark.effect !== 'glow' && value.mark.effect !== 'stable')
       || !('position' in value.mark) || !Array.isArray(value.mark.position) || value.mark.position.length !== 2
       || !value.mark.position.every((coordinate: unknown) => typeof coordinate === 'number' && Number.isInteger(coordinate) && coordinate >= 0 && coordinate < 3)) return null
-    mark = { effect: value.mark.effect, position: [value.mark.position[0], value.mark.position[1]] }
+    const position: RunePoint = [value.mark.position[0], value.mark.position[1]]
+    if (openCells && !openCells.some(point => same(point, position))) return null
+    mark = { effect: value.mark.effect, position }
   }
   const placements: RunePlacement[] = []
   for (const raw of value.placements) {
@@ -139,13 +195,17 @@ export function parseCraftRuneBoard(value: unknown, materialIds: readonly string
       || !Array.isArray(raw.anchor) || raw.anchor.length !== 2 || !raw.anchor.every(Number.isInteger)) return null
     const piece: RunePlacement = { materialId: raw.materialId, turns: raw.turns, anchor: [raw.anchor[0], raw.anchor[1]] }
     const valid = leaderId
-      ? version === 3 ? canPlaceOpenRune(piece, placements, leaderId) : canPlaceSocketRune(piece, placements, materialIds, leaderId)
+      ? version === 3 || version === 4 || version === 5 ? canPlaceOpenRune(piece, placements, leaderId, leaderShape, openCells) : canPlaceSocketRune(piece, placements, materialIds, leaderId)
       : canPlaceRune(piece, placements, 'free')
     if (!valid) return null
     placements.push(piece)
   }
   if (leaderId && mark) {
-    const board = evaluateMarkedBoard(placements, leaderId, mark)
+    const board = evaluateMarkedBoard(placements, leaderId, mark, leaderShape, openCells)
+    if (version === 3) {
+      delete board.leaderShape
+      board.version = 3
+    }
     return board.effects.length === 1 ? board : null
   }
   return leaderId ? evaluateSocketBoard(placements, leaderId) : evaluateRuneBoard(placements, 'free')

@@ -39,6 +39,15 @@ export type CraftedItemDef = ItemDef & {
   runeBoard?: RuneBoard
 }
 
+export const RUNE_REROLL_UNLOCK_COST = 1500
+const MAGIC_STONE_BASE_PRICES: Record<SpiritRarity, number> = { common: 12, rare: 18, epic: 24, legendary: 30 }
+
+export function getMagicStoneSalePrice(item: CraftedItemDef): { base: number; engraving: number; total: number } {
+  const base = MAGIC_STONE_BASE_PRICES[item.rarity ?? 'common']
+  const engraving = item.runeBoard?.effects.length ? 6 : 0
+  return { base, engraving, total: base + engraving }
+}
+
 export function isCraftedItem(item: ItemDef | CraftedItemDef): item is CraftedItemDef {
   return 'craftedMaterialIds' in item
     && Array.isArray(item.craftedMaterialIds)

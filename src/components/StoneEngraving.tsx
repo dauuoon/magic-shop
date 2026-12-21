@@ -1,6 +1,6 @@
 import { useId } from 'react'
 import type { RuneEffect } from '../lib/runeBoard'
-import { RUNE_SYMBOL_PATHS } from './runeSymbols'
+import { RUNE_SYMBOL_PATHS, RUNE_SYMBOL_SCALE } from './runeSymbols'
 import './CraftedItemIcon.css'
 
 const positions: Record<number, { x: number; y: number; scale: number }[]> = {
@@ -21,7 +21,7 @@ export default function StoneEngraving({ effects }: { effects: readonly RuneEffe
           const maskId = `stone-engraving-${id}-${index}`
           const path = RUNE_SYMBOL_PATHS[effect]
           return (
-            <g key={effect} data-effect={effect} transform={`translate(${position.x} ${position.y}) scale(${position.scale * 0.86})`}>
+            <g key={effect} data-effect={effect} transform={`translate(${position.x} ${position.y}) scale(${position.scale * 0.86 * RUNE_SYMBOL_SCALE[effect]})`}>
               <mask id={maskId} maskUnits="userSpaceOnUse" x="-35" y="-35" width="70" height="70">
                 <path d={path} fill="none" stroke="white" strokeWidth="4.5" strokeLinejoin="round" />
               </mask>

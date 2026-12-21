@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { DUNGEONS } from '../data/dungeons'
 import { ITEMS } from '../data/items'
 import { CRAFTING_MATERIALS } from '../data/items'
-import { createCraftedItem, isValidCraftRatios, isValidLiquidSnapshot } from '../data/itemCrafting'
+import { createCraftedItem, getMagicStoneSalePrice, isValidCraftRatios, isValidLiquidSnapshot, RUNE_REROLL_UNLOCK_COST } from '../data/itemCrafting'
 import { getMagicStoneHintMask, getMagicStoneRarity, isMagicStoneTarget, MAGIC_STONE_TARGETS } from '../data/magicStoneBalance'
 import type { CraftedItemDef } from '../data/itemCrafting'
 import type { CraftRatios } from '../data/itemCrafting'
@@ -90,6 +90,14 @@ type ItemCraftResult =
   | { ok: true; itemId: string }
   | { ok: false; reason: 'invalidSelection' | 'insufficientMaterials' | 'storage' }
 
+type StoneSaleResult =
+  | { ok: true; price: number }
+  | { ok: false; reason: 'notOwned' | 'storage' }
+
+type RuneUnlockResult =
+  | { ok: true }
+  | { ok: false; reason: 'alreadyUnlocked' | 'insufficientCoins' | 'storage' }
+
 type PersistedGameState = {
   level: number
   expInLevel: number
@@ -101,6 +109,7 @@ type PersistedGameState = {
   scheduleMarket?: ScheduleMarketState
   craftedItems?: Record<string, CraftedItemDef>
   magicStoneHints?: Record<string, { targetTenths: number; mask: number }>
+  runeRerollUnlocked?: boolean
 }
 
 type PersistedNotificationSeenState = {
@@ -185,6 +194,9 @@ type AppState = {
   inventory: Record<string, number>
   craftedItems: Record<string, CraftedItemDef>
   magicStoneHints: Record<string, { targetTenths: number; mask: number }>
+  runeRerollUnlocked: boolean
+  sellMagicStone: (itemId: string) => StoneSaleResult
+  unlockRuneReroll: () => RuneUnlockResult
   setItemCount: (id: string, count: number) => void
   addItem: (id: string, delta?: number) => void
   consumeItem: (id: string, delta?: number) => void
@@ -357,6 +369,7 @@ const loadGameState = (): PersistedGameState | null => {
       scheduleMarket: sanitizeScheduleMarketState(parsed.scheduleMarket),
       craftedItems,
       magicStoneHints: loadMagicStoneHints(parsed.magicStoneHints, craftedItems),
+      runeRerollUnlocked: parsed.runeRerollUnlocked === true,
     }
   } catch {
     return null
@@ -452,6 +465,7 @@ const createFreshGameState = (): PersistedGameState => ({
   manaUpdatedAt: null,
   preparedScheduleTradeIds: [],
   scheduleMarket: createEmptyScheduleMarketState(),
+  runeRerollUnlocked: false,
 })
 
 const createEmptyExplorationProgress = (): ExplorationProgress => ({
@@ -1536,6 +1550,7 @@ const useAppStore = create<AppState>((set, get) => ({
       inventory: fresh.inventory,
       craftedItems: {},
       magicStoneHints: {},
+      runeRerollUnlocked: false,
       mana: fresh.mana,
       manaUpdatedAt: fresh.manaUpdatedAt,
       discoveredSpiritIds: [],
@@ -1552,6 +1567,49 @@ const useAppStore = create<AppState>((set, get) => ({
   inventory: initialInventoryWithPersisted,
   craftedItems: persistedCraftedItems,
   magicStoneHints: persistedGameState?.magicStoneHints ?? {},
+  runeRerollUnlocked: persistedGameState?.runeRerollUnlocked ?? false,
+  sellMagicStone: (itemId) => {
+    const state = get()
+    const item = state.craftedItems[itemId]
+    if (!item?.liquidSnapshot || (state.inventory[itemId] ?? 0) < 1) return { ok: false, reason: 'notOwned' }
+    const price = getMagicStoneSalePrice(item).total
+    const inventory = { ...state.inventory, [itemId]: state.inventory[itemId] - 1 }
+    const coins = state.coins + price
+    try {
+      saveGameStateStrict({
+        level: state.level, expInLevel: state.expInLevel, coins, inventory,
+        mana: state.mana, manaUpdatedAt: state.manaUpdatedAt,
+        preparedScheduleTradeIds: state.preparedScheduleTradeIds, scheduleMarket: state.scheduleMarket,
+        craftedItems: state.craftedItems, magicStoneHints: state.magicStoneHints,
+        runeRerollUnlocked: state.runeRerollUnlocked,
+      })
+    } catch (error) {
+      console.error('마법석 판매를 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set({ inventory, coins })
+    return { ok: true, price }
+  },
+  unlockRuneReroll: () => {
+    const state = get()
+    if (state.runeRerollUnlocked) return { ok: false, reason: 'alreadyUnlocked' }
+    if (state.coins < RUNE_REROLL_UNLOCK_COST) return { ok: false, reason: 'insufficientCoins' }
+    const coins = state.coins - RUNE_REROLL_UNLOCK_COST
+    try {
+      saveGameStateStrict({
+        level: state.level, expInLevel: state.expInLevel, coins, inventory: state.inventory,
+        mana: state.mana, manaUpdatedAt: state.manaUpdatedAt,
+        preparedScheduleTradeIds: state.preparedScheduleTradeIds, scheduleMarket: state.scheduleMarket,
+        craftedItems: state.craftedItems, magicStoneHints: state.magicStoneHints,
+        runeRerollUnlocked: true,
+      })
+    } catch (error) {
+      console.error('세공법 해금을 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set({ coins, runeRerollUnlocked: true })
+    return { ok: true }
+  },
   setItemCount: (id, count) => {
     set((st) => ({ inventory: { ...st.inventory, [id]: Math.max(0, Math.floor(count)) } }))
     saveGameState({
@@ -1590,7 +1648,7 @@ const useAppStore = create<AppState>((set, get) => ({
     const parsedBoard = runeBoard ? parseCraftRuneBoard(runeBoard, materialIds, modifierId) : null
     if (materialIds.length !== 3 || distinctMaterials.size !== 3 || !isValidCraftRatios(ratios) || materialIds.some((id) => !CRAFTING_MATERIALS.some((material) => material.id === id))
       || !isValidLiquidSnapshot(liquidSnapshot) || !Number.isInteger(mixTenths) || mixTenths < 0 || mixTenths > 1000 || !isMagicStoneTarget(targetTenths)
-      || parsedBoard?.version !== 3
+      || (parsedBoard?.version !== 3 && parsedBoard?.version !== 4 && parsedBoard?.version !== 5)
       || !Object.prototype.hasOwnProperty.call(MAGIC_STONE_TARGETS, modifierId)) {
       return { ok: false, reason: 'invalidSelection' }
     }

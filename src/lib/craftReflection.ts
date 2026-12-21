@@ -14,6 +14,11 @@ export function getStirReflectionStrength(elapsedMs: number): number {
   return Math.exp(-Math.max(0, elapsedMs) / 550)
 }
 
+export function getGoalApproachStrength(mixTenths: number, targetTenths: number, halfWidth: number): number {
+  const distance = Math.max(0, Math.abs(targetTenths - mixTenths) - halfWidth)
+  return Math.max(0, 1 - distance / 200)
+}
+
 export function getRibbonReflections(
   liquid: Pick<CraftLiquid, 'getVelocityAt'>,
   pixels: Uint8ClampedArray,

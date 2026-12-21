@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import TopBar from './TopBar'
 import ParticlesCanvas from './ParticlesCanvas'
 import useAppStore, { EXCHANGE_MAX_REFRESH_PER_CYCLE, EXCHANGE_REFRESH_COSTS } from '../lib/store'
 import { ITEMS } from '../data/items'
+import { playCoinSound } from '../lib/coinSound'
 
 type UiMessage = {
   id: number
@@ -31,7 +32,6 @@ export default function ExchangeScreen() {
   const buyExchangeOffer = useAppStore((s) => s.buyExchangeOffer)
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [message, setMessage] = useState<UiMessage | null>(null)
-  const exchangeSfxRef = useRef<HTMLAudioElement | null>(null)
 
   useEffect(() => {
     ensureExchangeCycle()
@@ -60,22 +60,10 @@ export default function ExchangeScreen() {
   const materialOffers = exchange.offers.filter((offer) => offer.kind === 'material')
   const remainText = formatRemaining(exchange.cycleEndsAt - nowMs)
 
-  const playExchangeSfx = () => {
-    try {
-      if (!exchangeSfxRef.current) {
-        exchangeSfxRef.current = new Audio(a('assets/sound/num_coin.mp3'))
-      }
-      exchangeSfxRef.current.currentTime = 0
-      void exchangeSfxRef.current.play()
-    } catch {
-      // ignore sound playback errors
-    }
-  }
-
   const onRefresh = () => {
-    playExchangeSfx()
     const result = refreshExchangeOffers()
     if (result.ok) {
+      playCoinSound()
       setMessage({ id: Date.now(), text: `새로고침 완료 (-${result.cost ?? 0}G)` })
       return
     }
@@ -91,9 +79,9 @@ export default function ExchangeScreen() {
   }
 
   const onBuy = (offerId: string) => {
-    playExchangeSfx()
     const result = buyExchangeOffer(offerId)
     if (result.ok) {
+      playCoinSound()
       setMessage({ id: Date.now(), text: '교환이 완료되었습니다.' })
       return
     }

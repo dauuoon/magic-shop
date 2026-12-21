@@ -7,10 +7,11 @@ import useAppStore from '../lib/store'
 import { getRarityByItemId, INVENTORY_RARITY_UI, SPIRIT_RARITY_TOKENS } from '../data/rarity'
 import type { SpiritRarity } from '../types/game'
 import { TRACE_ITEM_BY_STAGE } from '../data/items'
-import { isCraftedItem } from '../data/itemCrafting'
+import { getMagicStoneSalePrice, isCraftedItem, RUNE_REROLL_UNLOCK_COST } from '../data/itemCrafting'
 import CraftedItemIcon from './CraftedItemIcon'
 import { REGIONS } from '../data/regions'
 import { formatRuneEffects } from '../lib/runeBoard'
+import { playCoinSound } from '../lib/coinSound'
 
 const HIDDEN_TRACE_REQUIRED = 10
 const INVENTORY_ICON_SCALE_BY_FILE: Record<string, number> = {
@@ -45,13 +46,17 @@ export default function InventoryScreen() {
   const a = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^[\/]?/, '')}`
   const inventory = useAppStore(s => s.inventory)
   const craftedItems = useAppStore(s => s.craftedItems)
+  const sellMagicStone = useAppStore(s => s.sellMagicStone)
+  const coins = useAppStore(s => s.coins)
+  const rerollUnlocked = useAppStore(s => s.runeRerollUnlocked)
   const setScreen = useAppStore(s => s.setScreen)
   const requestHiddenStageJump = useAppStore(s => s.requestHiddenStageJump)
   const seenOwnedItemIds = useAppStore(s => s.seenOwnedItemIds)
   const acknowledgeBagNotifications = useAppStore(s => s.acknowledgeBagNotifications)
-  const filters = ['전체', '마법석', '재료', '기타'] as const
-  const [tab, setTab] = useState<(typeof filters)[number]>('전체')
+  const filters = ['마법석', '재료', '기타'] as const
+  const [tab, setTab] = useState<(typeof filters)[number]>('마법석')
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null)
+  const [saleNotice, setSaleNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const [entrySeenOwnedItemIds] = useState<string[]>(() => seenOwnedItemIds)
   const detailSheetRef = useRef<HTMLDivElement | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -78,6 +83,12 @@ export default function InventoryScreen() {
   useEffect(() => {
     acknowledgeBagNotifications()
   }, [acknowledgeBagNotifications])
+
+  useEffect(() => {
+    if (saleNotice?.type !== 'success') return
+    const timer = window.setTimeout(() => setSaleNotice(null), 3000)
+    return () => window.clearTimeout(timer)
+  }, [saleNotice])
 
   useLayoutEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = 0
@@ -168,7 +179,7 @@ export default function InventoryScreen() {
 
   const visibleItems = useMemo(() => {
     const owned = allItems.filter((it) => (inventory[it.id] ?? 0) > 0)
-    return tab === '전체' ? owned : owned.filter((it) => (
+    return owned.filter((it) => (
       tab === '마법석'
         ? isCraftedItem(it) && Boolean(it.liquidSnapshot)
         : tab === '기타'
@@ -177,19 +188,18 @@ export default function InventoryScreen() {
     ))
   }, [tab, inventory, allItems])
   
-  // owned counts per category and total (types owned with count > 0)
+  // owned counts per category (types owned with count > 0)
   const ownedCounts = useMemo(() => {
-    let mat = 0, stone = 0, etc = 0, total = 0
+    let mat = 0, stone = 0, etc = 0
     for (const it of allItems) {
       const cnt = inventory[it.id] ?? 0
       if (cnt > 0) {
         if (isCraftedItem(it) && it.liquidSnapshot) stone++
         else if (it.category === '재료') mat++
         else etc++
-        total++
       }
     }
-    return { total, '마법석': stone, '재료': mat, '기타': etc } as const
+    return { '마법석': stone, '재료': mat, '기타': etc } as const
   }, [inventory, allItems])
 
   const ownedItemIds = useMemo(() => {
@@ -245,7 +255,7 @@ export default function InventoryScreen() {
                   key={it.id}
                   layout
                   type="button"
-                  onClick={() => setSelectedItemId(it.id)}
+                  onClick={() => { setSaleNotice(null); setSelectedItemId(it.id) }}
                   initial={{ opacity: 0, y: 10, scale: 0.97 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: -8, scale: 0.97 }}
@@ -291,7 +301,8 @@ export default function InventoryScreen() {
                     </span>
                   </div>
                   <div className="mt-[8px] h-[32px] text-center flex items-start justify-center px-[2px]">
-                    <span className="block text-[14px] font-semibold text-[#ebc8ab] drop-shadow-[0_2px_5px_rgba(0,0,0,0.7)] leading-[1.05] break-words [word-break:keep-all] overflow-hidden text-ellipsis [display:-webkit-box] [-webkit-line-clamp:2] [-webkit-box-orient:vertical]">
+                    <span className="block text-[14px] font-semibold text-[#ebc8ab] drop-shadow-[0_2px_5px_rgba(0,0,0,0.7)] leading-[1.05] break-words [word-break:keep-all] overflow-hidden text-ellipsis [display:-webkit-box] [-webkit-line-clamp:2] [-webkit-box-orient:vertical]"
+                      style={isCraftedItem(it) ? { color: SPIRIT_RARITY_TOKENS[rarity].mainColor } : undefined}>
                       {it.name}
                     </span>
                   </div>
@@ -310,7 +321,7 @@ export default function InventoryScreen() {
 
       <div className="absolute left-5 right-5 top-[70px] z-[20]">
         <div className="mb-2">
-          <h2 className="text-[#b78960] text-[26px] font-medium drop-shadow-[0_2px_10px_rgba(0,0,0,0.5)]">아이템 가방</h2>
+          <h2 className="text-[#b78960] text-[26px] font-medium drop-shadow-[0_2px_10px_rgba(0,0,0,0.5)]">가방</h2>
         </div>
         <div className="mt-[20px] mb-1 flex w-[84%] min-w-max items-center gap-1">
           {filters.map((t) => (
@@ -326,12 +337,25 @@ export default function InventoryScreen() {
                   : 'text-[#E3BD87]/80 bg-white/[0.04] border-[#6A59A8]/30 hover:bg-white/[0.08]')
               }
             >
-              {t}{'('}{t === '전체' ? ownedCounts.total : ownedCounts[t]}{')'}
+              {t}{'('}{ownedCounts[t]}{')'}
             </button>
           ))}
         </div>
       </div>
 
+      <AnimatePresence>
+        {saleNotice && (
+          <motion.div
+            role="status"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            className={`pointer-events-none absolute inset-x-4 ${saleNotice.type === 'success' ? 'bottom-6' : 'top-[84px]'} z-[45] rounded-lg bg-black/85 px-3 py-2 text-center text-[12px] text-[#f8e4c3]`}
+          >
+            {saleNotice.text}
+          </motion.div>
+        )}
+      </AnimatePresence>
       <AnimatePresence>
         {selectedItem && selectedCategory && selectedRarity && selectedDescription && (
           <motion.div
@@ -346,7 +370,7 @@ export default function InventoryScreen() {
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 220, opacity: 0.96 }}
               transition={{ duration: 0.24, ease: 'easeOut' }}
-              className="pointer-events-auto absolute left-0 right-0 bottom-0 h-[176px] rounded-t-[18px] border-t border-white/15 bg-[linear-gradient(180deg,rgb(26_22_42_/_100%)_0%,rgb(9_11_26_/_100%)_100%)] shadow-[0_-14px_36px_rgba(0,0,0,0.45)] px-4 py-4"
+              className={`pointer-events-auto absolute left-0 right-0 bottom-0 ${isCraftedItem(selectedItem) && selectedItem.liquidSnapshot ? 'max-h-[55%] overflow-y-auto' : 'h-[176px]'} rounded-t-[18px] border-t border-white/15 bg-[linear-gradient(180deg,rgb(26_22_42_/_100%)_0%,rgb(9_11_26_/_100%)_100%)] shadow-[0_-14px_36px_rgba(0,0,0,0.45)] px-4 py-4`}
             >
               <button
                 type="button"
@@ -391,6 +415,34 @@ export default function InventoryScreen() {
                     {selectedDescription}
                   </p>
                   {isCraftedItem(selectedItem) && selectedItem.runeBoard && <p className="mt-2 text-[12px] text-[#f4d395]">세공 효과 · {formatRuneEffects(selectedItem.runeBoard)}</p>}
+                  {isCraftedItem(selectedItem) && selectedItem.liquidSnapshot && selectedCount > 0 && (() => {
+                    const price = getMagicStoneSalePrice(selectedItem)
+                    return (
+                      <div className="mt-2 text-[12px] text-[#f4d395]">
+                        <p>기본 {price.base} + 각인 {price.engraving} = {price.total}코인</p>
+                        {!rerollUnlocked && <p className="mt-1 text-white/70">각인 재추첨 해금까지 {Math.max(0, RUNE_REROLL_UNLOCK_COST - coins).toLocaleString()}코인</p>}
+                        <button
+                          type="button"
+                          data-suppress-tap-sfx="true"
+                          className="mt-2 rounded-full border border-[#d6b88f]/45 bg-[rgba(104,78,44,0.56)] px-4 py-1.5 font-semibold text-[#f8e4c3]"
+                          onClick={() => {
+                            if (!window.confirm(`${selectedItem.name} 1개를 ${price.total}코인에 판매할까요?`)) return
+                            const result = sellMagicStone(selectedItem.id)
+                            if (result.ok) {
+                              playCoinSound()
+                              const remaining = Math.max(0, RUNE_REROLL_UNLOCK_COST - coins - result.price)
+                              setSaleNotice({ type: 'success', text: `마법석 판매 완료 · +${result.price}코인${rerollUnlocked ? '' : remaining ? ` · 세공법까지 ${remaining.toLocaleString()}코인` : ' · 세공법 해금 가능'}` })
+                              if (selectedCount === 1) setSelectedItemId(null)
+                            } else {
+                              setSaleNotice({ type: 'error', text: result.reason === 'storage' ? '판매를 저장하지 못했어요. 다시 시도해 주세요.' : '판매할 마법석이 없어요.' })
+                            }
+                          }}
+                        >
+                          마법석 1개 판매
+                        </button>
+                      </div>
+                    )
+                  })()}
                   {selectedHighDropRegions.length > 0 && (
                     <div className="mt-2 text-[12px] leading-relaxed text-white/72">
                       {selectedHighDropRegions.map((region, index) => (

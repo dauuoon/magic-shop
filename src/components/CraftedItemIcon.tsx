@@ -35,13 +35,17 @@ export default function CraftedItemIcon({ materialIds, modifierMaterialId, liqui
   return (
     <div role="img" aria-label={runeBoard?.effects.length ? `${description}, 세공 효과: ${formatRuneEffects(runeBoard)}` : description} className={`relative ${liquidSnapshot ? 'scale-90' : ''} ${className}`} style={stoneStyle}>
       {liquidSnapshot ? (
-        <img
-          src={liquidSnapshot}
-          alt=""
-          aria-hidden
-          draggable={false}
-          className="stone-color object-fill"
-        />
+        <>
+          <span aria-hidden className="stone-color stone-base" />
+          <img
+            src={liquidSnapshot}
+            alt=""
+            aria-hidden
+            draggable={false}
+            className="stone-color stone-liquid object-fill"
+            onError={() => console.error('마법석 색결 이미지를 불러오지 못했습니다.')}
+          />
+        </>
       ) : (
         <svg
           viewBox="0 0 100 100"
