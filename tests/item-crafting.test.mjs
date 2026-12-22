@@ -198,7 +198,7 @@ test('new random targets preserve previous hints and survive reload', async () =
   }
 })
 
-test('stone sales and rune technique unlock are atomic and persist', async () => {
+test('appraised stone auctions and rune technique unlock are atomic and persist', async () => {
   const saved = new Map()
   let failWrites = false
   globalThis.localStorage = {
@@ -211,6 +211,7 @@ test('stone sales and rune technique unlock are atomic and persist', async () =>
   }
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
   let itemId
+  let salePrice
   try {
     const { getAppraisal } = await vite.ssrLoadModule('/src/data/trade.ts')
     const { rerollRuneMark } = await vite.ssrLoadModule('/src/lib/runeBoard.ts')
@@ -234,22 +235,34 @@ test('stone sales and rune technique unlock are atomic and persist', async () =>
     assert.equal(result.ok, true)
     assert.equal(store.getState().buyerId, 'serena')
     itemId = result.itemId
+    assert.equal(store.getState().startStoneAppraisal(itemId).ok, true)
+    assert.equal(store.getState().startStoneAppraisalClock(itemId).ok, true)
+    assert.equal(store.getState().completeStoneAppraisal(itemId, 'frame').ok, true)
+    assert.equal(store.getState().stoneAppraisals[itemId].finalPrice, 250)
+    store.setState({ auction: { ...store.getState().auction, tickets: 1 } })
+    assert.equal(store.getState().startAuction(itemId).ok, true)
+    for (let round = 0; round < 30 && store.getState().auction.active.phase === 'live'; round++) store.getState().advanceAuction()
+    assert.equal(store.getState().callAuctionBid().ok, true)
+    salePrice = store.getState().auction.active.bids.at(-1).amount
+    assert.ok(salePrice >= 250)
     failWrites = true
-    assert.equal(store.getState().sellMagicStone(itemId).reason, 'storage')
+    assert.equal(store.getState().settleAuction().reason, 'storage')
     assert.equal(store.getState().coins, 1480)
     assert.equal(store.getState().inventory[itemId], 1)
     failWrites = false
-    assert.deepEqual(store.getState().sellMagicStone(itemId), { ok: true, price: 250 })
-    assert.equal(store.getState().coins, 1730)
+    assert.equal(store.getState().settleAuction().ok, true)
+    assert.equal(store.getState().coins, 1480 + salePrice)
     assert.equal(store.getState().inventory[itemId], 0)
-    assert.equal(store.getState().sellMagicStone(itemId).reason, 'notOwned')
+    assert.equal(store.getState().settleAuction().ok, true)
+    assert.equal(store.getState().coins, 1480 + salePrice)
+    assert.equal(store.getState().startStoneAppraisal(itemId).reason, 'notOwned')
     failWrites = true
     assert.equal(store.getState().unlockRuneReroll().reason, 'storage')
-    assert.equal(store.getState().coins, 1730)
+    assert.equal(store.getState().coins, 1480 + salePrice)
     assert.equal(store.getState().runeRerollUnlocked, false)
     failWrites = false
     assert.equal(store.getState().unlockRuneReroll().ok, true)
-    assert.equal(store.getState().coins, 230)
+    assert.equal(store.getState().coins, salePrice - 20)
     assert.equal(store.getState().unlockRuneReroll().reason, 'alreadyUnlocked')
     store.getState().addCoins(1)
   } finally {
@@ -258,11 +271,12 @@ test('stone sales and rune technique unlock are atomic and persist', async () =>
   const reload = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
   try {
     const { default: store } = await reload.ssrLoadModule('/src/lib/store.ts')
-    assert.equal(store.getState().coins, 231)
+    assert.equal(store.getState().coins, salePrice - 19)
     assert.equal(store.getState().inventory[itemId], 0)
     assert.equal(store.getState().runeRerollUnlocked, true)
     store.getState().resetGameData()
     assert.equal(store.getState().runeRerollUnlocked, false)
+    assert.deepEqual(store.getState().stoneAppraisals, {})
   } finally {
     await reload.close()
     delete globalThis.localStorage
@@ -312,6 +326,103 @@ test('discovered target digits accumulate and survive item removal and reload', 
     assert.deepEqual(store.getState().magicStoneHints, {})
   } finally {
     await reload.close()
+    delete globalThis.localStorage
+  }
+})
+
+test('craft drafts restore partial placements and atomically persist optional ornaments', async () => {
+  const saved = new Map()
+  let fail = false
+  globalThis.localStorage = {
+    getItem: key => saved.get(key) ?? null,
+    setItem: (key, value) => { if (fail) throw new Error('storage unavailable'); saved.set(key, String(value)) },
+    removeItem: key => saved.delete(key),
+  }
+  const ids = ['flower', 'wind', 'star']
+  const puzzle = {
+    size: 4, openCells: [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1]],
+    marks: [{ position: [0, 1], effect: 'ward' }], ornament: { kind: 'butterfly', position: [1, 1] },
+  }
+  const placements = [
+    { materialId: 'flower', anchor: [0, 0], turns: 0 },
+    { materialId: 'wind', anchor: [2, 0], turns: 0 },
+    { materialId: 'star', anchor: [2, 1], turns: 0 },
+  ]
+  const draft = { materialIds: ids, ratios: [40, 30, 30], modifierId: ids[0], leaderShape: 'corner', targetTenths: 343, puzzle, placements: [] }
+  let vite
+  try {
+    vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+    let { default: store } = await vite.ssrLoadModule('/src/lib/store.ts')
+    store.setState({ inventory: { flower: 2, wind: 2, star: 2 } })
+    assert.equal(store.getState().saveCraftDraft(draft).ok, true)
+    const partial = { ...draft, placements: placements.slice(0, 1) }
+    assert.equal(store.getState().saveCraftDraft(partial).ok, true)
+    const previous = saved.get('spiria.game-state.v1')
+    fail = true
+    assert.deepEqual(store.getState().saveCraftDraft({ ...draft, placements }), { ok: false, reason: 'storage' })
+    assert.deepEqual(store.getState().saveCraftDraft(null), { ok: false, reason: 'storage' })
+    assert.deepEqual(store.getState().craftDraft, partial)
+    assert.equal(saved.get('spiria.game-state.v1'), previous)
+    fail = false
+    await vite.close()
+    vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+    ;({ default: store } = await vite.ssrLoadModule('/src/lib/store.ts'))
+    assert.deepEqual(store.getState().craftDraft, partial)
+    const { default: CraftScreen } = await vite.ssrLoadModule('/src/components/CraftScreen.tsx')
+    const resumed = renderToStaticMarkup(React.createElement(CraftScreen))
+    assert.equal((resumed.match(/data-rune-cell="true"/g) ?? []).length, 16)
+    assert.match(resumed, /은빛 나비 부착/)
+    const { evaluateCraftBoard } = await vite.ssrLoadModule('/src/lib/runeBoard.ts')
+    assert.equal(store.getState().saveCraftDraft({ ...draft, placements: [placements[0], placements[0]] }).reason, 'invalidSelection')
+    assert.deepEqual(store.getState().craftDraft, partial)
+    assert.equal(store.getState().saveCraftDraft({ ...draft, placements }).ok, true)
+    const board = evaluateCraftBoard(placements, ids[0], 'corner', puzzle)
+    const craft = value => store.getState().craftItemFromMaterials(ids, [40, 30, 30], 'data:image/png;base64,aGVsbG8=', ids[0], 343, value, 343)
+    assert.equal(craft({ ...board, mark: { ...board.mark, effect: 'glow' } }).reason, 'invalidSelection')
+    const beforeCraft = saved.get('spiria.game-state.v1')
+    fail = true
+    assert.equal(craft(board).reason, 'storage')
+    assert.deepEqual(store.getState().craftDraft.placements, placements)
+    assert.deepEqual(ids.map(id => store.getState().inventory[id]), [2, 2, 2])
+    assert.equal(saved.get('spiria.game-state.v1'), beforeCraft)
+    fail = false
+    const result = craft(board)
+    assert.equal(result.ok, true)
+    assert.equal(store.getState().craftDraft, null)
+    assert.deepEqual(ids.map(id => store.getState().inventory[id]), [1, 1, 1])
+    assert.equal(store.getState().craftedItems[result.itemId].runeBoard.ornament, 'butterfly')
+    const engravingOnly = [
+      { materialId: 'flower', anchor: [2, 1], turns: 2 },
+      { materialId: 'wind', anchor: [0, 1], turns: 0 },
+      { materialId: 'star', anchor: [0, 0], turns: 0 },
+    ]
+    assert.equal(store.getState().saveCraftDraft({ ...draft, placements: engravingOnly }).ok, true)
+    const plain = craft(evaluateCraftBoard(engravingOnly, ids[0], 'corner', puzzle))
+    assert.equal(plain.ok, true)
+    assert.equal(store.getState().craftedItems[plain.itemId].runeBoard.ornament, undefined)
+    assert.deepEqual(ids.map(id => store.getState().inventory[id]), [0, 0, 0])
+    await vite.close()
+    vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+    ;({ default: store } = await vite.ssrLoadModule('/src/lib/store.ts'))
+    assert.equal(store.getState().craftDraft, null)
+    assert.equal(store.getState().craftedItems[result.itemId].runeBoard.ornament, 'butterfly')
+    assert.equal(store.getState().craftedItems[plain.itemId].runeBoard.ornament, undefined)
+    const { default: CraftedItemIcon } = await vite.ssrLoadModule('/src/components/CraftedItemIcon.tsx')
+    for (const frame of ['classic', 'rounded', 'circle']) {
+      for (const kind of ['butterfly', 'feather', 'shell', 'vine']) {
+        const markup = renderToStaticMarkup(React.createElement(CraftedItemIcon, {
+          materialIds: ids, modifierMaterialId: ids[0], frame, runeBoard: { ...board, ornament: kind },
+        }))
+        assert.match(markup, new RegExp(`stone-ornament-${kind}`))
+        assert.match(markup, /stone-engraving/)
+      }
+    }
+    const plainMarkup = renderToStaticMarkup(React.createElement(CraftedItemIcon, {
+      materialIds: ids, modifierMaterialId: ids[0], runeBoard: store.getState().craftedItems[plain.itemId].runeBoard,
+    }))
+    assert.doesNotMatch(plainMarkup, /stone-ornament/)
+  } finally {
+    if (vite) await vite.close()
     delete globalThis.localStorage
   }
 })
@@ -659,7 +770,7 @@ test('all material combinations resolve names and preserve crafted names in inve
     assert.match(inventoryMarkup, /몽환적인 꽃에테르잎/)
     assert.match(inventoryMarkup, /data-effect="glow"/)
     assert.match(inventoryMarkup, /style="color:#5FBFFF">몽환적인 꽃에테르잎<\/span>/)
-    assert.match(inventoryMarkup, /style="color:#F6E7A8">묵직한 바람별흙<\/span>/)
+    assert.match(inventoryMarkup, /style="color:#F2CB52">묵직한 바람별흙<\/span>/)
     assert.match(inventoryMarkup, /style="color:#A894FF">빛나는 바람별흙<\/span>/)
     assert.match(inventoryMarkup, /style="color:#C2C7D1">빛나는 바람별흙<\/span>/)
     for (const rarity of ['common', 'rare', 'epic', 'lehendary']) {

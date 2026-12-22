@@ -336,7 +336,7 @@ export default function MainScreen() {
             <motion.button key={mode} type="button" whileTap={{ scale: 0.96 }} onClick={() => openTrade(mode, 'main')}
               className="h-[58px] w-[105px] rounded-md border border-[#d6b88f]/55 bg-[rgba(17,21,28,0.82)] text-[15px] font-semibold text-[#f2dfbd] shadow-[0_8px_24px_rgba(0,0,0,0.35)] backdrop-blur-sm">
               {mode === 'sale' ? <span className="flex flex-col items-center justify-center gap-0.5">
-                <span>판매하기</span>
+                <span>감정하기</span>
                 <span className="flex items-center gap-1 text-[10px] leading-none">
                   <span aria-hidden className="h-[18px] w-[18px] rounded-full border border-[#d6b88f]/70"
                     style={{ backgroundImage: `url("${a(BUYERS[buyerId].portrait)}")`, backgroundSize: '300% 200%', backgroundPosition: '0 0' }} />

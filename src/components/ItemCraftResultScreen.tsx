@@ -10,7 +10,8 @@ import { formatRuneEffects } from '../lib/runeBoard'
 import './ItemCraftResultScreen.css'
 
 export default function ItemCraftResultScreen() {
-  const craftResult = useAppStore((state) => state.craftResult)
+  const currentCraftResult = useAppStore(state => state.craftResult)
+  const [craftResult] = useState(currentCraftResult)
   const craftedItems = useAppStore((state) => state.craftedItems)
   const clearCraftResult = useAppStore((state) => state.clearCraftResult)
   const setScreen = useAppStore((state) => state.setScreen)

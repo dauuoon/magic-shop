@@ -274,10 +274,10 @@ test('a multi-cell block can snap using its visible footprint when the pointer i
   }
 })
 
-test('random six-cell puzzles have distinct complete solutions and reachable marks', async () => {
+test('three- and four-wide puzzles guarantee one engraving and optional ornament solutions', async () => {
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
   try {
-    const { createRunePuzzle, canPlaceOpenRune, evaluateMarkedBoard, parseCraftRuneBoard } = await vite.ssrLoadModule('/src/lib/runeBoard.ts')
+    const { createRunePuzzle, canPlaceOpenRune, evaluateCraftBoard, parseCraftRuneBoard } = await vite.ssrLoadModule('/src/lib/runeBoard.ts')
     const { default: RuneBoardScreen } = await vite.ssrLoadModule('/src/components/RuneBoardScreen.tsx')
     const ids = ['wind', 'magic', 'ether']
     for (const shape of ['corner', 'line']) {
@@ -286,44 +286,45 @@ test('random six-cell puzzles have distinct complete solutions and reachable mar
         for (const roll of [0, 0.4, 0.8]) {
           const randoms = [(sample + 0.5) / 100, roll]
           const puzzle = createRunePuzzle(shape, () => randoms.shift() ?? roll)
+          const cells = Array.from({ length: puzzle.size ** 2 }, (_, index) => [index % puzzle.size, Math.floor(index / puzzle.size)])
           seen.add(puzzle.openCells.map(point => point.join(',')).join('|'))
           assert.equal(puzzle.openCells.length, 6)
           assert.equal(new Set(puzzle.openCells.map(point => point.join(','))).size, 6)
-          assert.equal(puzzle.marks.length, 1 + Math.floor(roll * 3))
-          assert.equal(new Set(puzzle.marks.map(mark => mark.effect)).size, puzzle.marks.length)
-          assert.equal(new Set(puzzle.marks.map(mark => mark.position.join(','))).size, puzzle.marks.length)
+          assert.equal(puzzle.marks.length, 1)
+          assert.equal(puzzle.size, sample < 50 ? 4 : 3)
+          assert.equal(Boolean(puzzle.ornament), puzzle.size === 4)
+          if (puzzle.ornament) assert.notDeepEqual(puzzle.ornament.position, puzzle.marks[0].position)
           const solutions = new Set()
-          const reached = new Set()
-          for (const anchor of allRuneCells) for (let turns = 0; turns < 4; turns++) {
+          const options = new Set()
+          for (const anchor of cells) for (let turns = 0; turns < 4; turns++) {
             const leader = { materialId: ids[0], anchor, turns }
-            if (!canPlaceOpenRune(leader, [], ids[0], shape, puzzle.openCells)) continue
+            if (!canPlaceOpenRune(leader, [], ids[0], shape, puzzle.openCells, puzzle.size)) continue
             for (const first of puzzle.openCells) for (const second of puzzle.openCells) {
               const pieces = [leader, { materialId: ids[1], anchor: first, turns: 0 }, { materialId: ids[2], anchor: second, turns: 0 }]
-              if (!pieces.every((piece, index) => canPlaceOpenRune(piece, pieces.slice(0, index), ids[0], shape, puzzle.openCells))) continue
-              for (const mark of puzzle.marks) {
-                const board = evaluateMarkedBoard(pieces, ids[0], mark, shape, puzzle.openCells)
+              if (!pieces.every((piece, index) => canPlaceOpenRune(piece, pieces.slice(0, index), ids[0], shape, puzzle.openCells, puzzle.size))) continue
+              {
+                const board = evaluateCraftBoard(pieces, ids[0], shape, puzzle)
                 if (!board.effects.length) continue
-                reached.add(mark.effect)
-                const leaderCells = allRuneCells.filter(point => !canPlaceOpenRune({ materialId: 'magic', anchor: point, turns: 0 }, [leader], ids[0], shape))
-                solutions.add(`${leaderCells.map(point => point.join(',')).join('|')}:${first}:${second}`)
+                options.add(Boolean(board.ornament))
+                solutions.add(JSON.stringify(pieces))
                 assert.deepEqual(parseCraftRuneBoard(board, ids, ids[0]), board)
               }
             }
           }
           assert.ok(solutions.size >= 2)
-          assert.equal(reached.size, puzzle.marks.length)
-          const blocked = allRuneCells.find(point => !puzzle.openCells.some(open => open.join() === point.join()))
-          assert.equal(canPlaceOpenRune({ materialId: ids[1], anchor: blocked, turns: 0 }, [], ids[0], shape, puzzle.openCells), false)
+          assert.deepEqual(options, new Set(puzzle.ornament ? [false, true] : [false]))
+          const blocked = cells.find(point => !puzzle.openCells.some(open => open.join() === point.join()))
+          assert.equal(canPlaceOpenRune({ materialId: ids[1], anchor: blocked, turns: 0 }, [], ids[0], shape, puzzle.openCells, puzzle.size), false)
         }
       }
       assert.ok(seen.size > 1)
-      const puzzle = createRunePuzzle(shape, () => 0)
+      const puzzle = createRunePuzzle(shape, () => 0, 0)
       const leader = allRuneCells.flatMap(anchor => [0, 1, 2, 3].map(turns => ({ materialId: ids[0], anchor, turns })))
         .find(piece => canPlaceOpenRune(piece, [], ids[0], shape, puzzle.openCells))
       const empty = puzzle.openCells.filter(anchor => canPlaceOpenRune({ materialId: ids[1], anchor, turns: 0 }, [leader], ids[0], shape, puzzle.openCells))
       const pieces = [leader, ...ids.slice(1).map((materialId, index) => ({ materialId, anchor: empty[index], turns: 0 }))]
       const mark = { effect: 'ward', position: leader.anchor }
-      const board = evaluateMarkedBoard(pieces, ids[0], mark, shape, puzzle.openCells)
+      const board = evaluateCraftBoard(pieces, ids[0], shape, { ...puzzle, marks: [mark] })
       const blocked = allRuneCells.find(point => !puzzle.openCells.some(open => open.join() === point.join()))
       assert.equal(parseCraftRuneBoard({ ...board, placements: [leader, { ...pieces[1], anchor: blocked }, pieces[2]] }, ids, ids[0]), null)
       assert.equal(parseCraftRuneBoard({ ...board, mark: { ...mark, position: blocked } }, ids, ids[0]), null)
@@ -337,6 +338,51 @@ test('random six-cell puzzles have distinct complete solutions and reachable mar
       assert.doesNotMatch(markup, /각인 다시 뽑기|각인 재추첨|세공법.*해금/)
       assert.match(markup, /솥으로 옮기기/)
     }
+    for (const [roll, kind] of [[0, 'butterfly'], [.25, 'feather'], [.5, 'shell'], [.75, 'vine']]) {
+      const puzzle = createRunePuzzle('corner', () => roll, 1)
+      assert.equal(puzzle.ornament.kind, kind)
+      assert.equal(createRunePuzzle('corner', () => roll, 0).ornament, null)
+    }
+  } finally {
+    await vite.close()
+  }
+})
+
+test('ornaments use the whole footprint but cannot replace the mandatory engraving', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { evaluateCraftBoard, parseCraftRuneBoard, parseRunePuzzle } = await vite.ssrLoadModule('/src/lib/runeBoard.ts')
+    const { default: RuneBoardScreen } = await vite.ssrLoadModule('/src/components/RuneBoardScreen.tsx')
+    const ids = ['flower', 'wind', 'star']
+    const puzzle = {
+      size: 4, openCells: [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1]],
+      marks: [{ position: [0, 1], effect: 'ward' }], ornament: { kind: 'butterfly', position: [1, 1] },
+    }
+    const piece = (materialId, anchor, turns = 0) => ({ materialId, anchor, turns })
+    const both = [piece('flower', [0, 0]), piece('wind', [2, 0]), piece('star', [2, 1])]
+    const engravingOnly = [piece('flower', [2, 1], 2), piece('wind', [0, 1]), piece('star', [0, 0])]
+    const ornamentOnly = [piece('flower', [2, 1], 2), piece('wind', [1, 1]), piece('star', [0, 0])]
+    for (const [placements, effects, ornament] of [[both, ['ward'], 'butterfly'], [engravingOnly, ['ward'], undefined], [ornamentOnly, [], 'butterfly']]) {
+      const board = evaluateCraftBoard(placements, ids[0], 'corner', puzzle)
+      assert.deepEqual(board.effects, effects)
+      assert.equal(board.ornament, ornament)
+      const parsed = parseCraftRuneBoard({ ...board, effects: ['glow'], ornament: 'vine' }, ids, ids[0])
+      assert.deepEqual(parsed, effects.length ? board : null)
+      const markup = renderToStaticMarkup(React.createElement(RuneBoardScreen, {
+        materialIds: ids, ratios: [40, 30, 30], modifierId: ids[0], leaderShape: 'corner',
+        ...puzzle, initialBoard: board, onBack() {}, onContinue() {},
+      }))
+      assert.equal(/class="craft-action-button[^"]*"[^>]*disabled|disabled=""[^>]*class="craft-action-button/.test(markup), !effects.length)
+      assert.equal(markup.includes('은빛 나비 부착'), Boolean(ornament))
+      assert.equal((markup.match(/data-rune-cell="true"/g) ?? []).length, 16)
+    }
+    assert.equal(parseRunePuzzle({ ...puzzle, ornament: { ...puzzle.ornament, position: [0, 1] } }, 'corner'), null)
+    assert.equal(parseRunePuzzle({ ...puzzle, ornament: { ...puzzle.ornament, kind: '__proto__' } }, 'corner'), null)
+    assert.equal(parseRunePuzzle({ ...puzzle, size: 3 }, 'corner'), null)
+    assert.equal(parseRunePuzzle({ ...puzzle, marks: [...puzzle.marks, puzzle.marks[0]] }, 'corner'), null)
+    const board = evaluateCraftBoard(both, ids[0], 'corner', puzzle)
+    assert.equal(parseCraftRuneBoard({ ...board, placements: [...both.slice(0, 2), piece('star', [0, 1])] }, ids, ids[0]), null)
+    assert.equal(parseCraftRuneBoard({ ...board, placements: [...both.slice(0, 2), piece('star', [4, 1])] }, ids, ids[0]), null)
   } finally {
     await vite.close()
   }

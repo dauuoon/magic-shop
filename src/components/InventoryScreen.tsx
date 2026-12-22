@@ -8,6 +8,7 @@ import { getRarityByItemId, INVENTORY_RARITY_UI, SPIRIT_RARITY_TOKENS } from '..
 import type { SpiritRarity } from '../types/game'
 import { TRACE_ITEM_BY_STAGE } from '../data/items'
 import { isCraftedItem } from '../data/itemCrafting'
+import { getAppraisalBonusLabel } from '../data/trade'
 import CraftedItemIcon from './CraftedItemIcon'
 import { REGIONS } from '../data/regions'
 import { formatRuneEffects } from '../lib/runeBoard'
@@ -48,6 +49,7 @@ export default function InventoryScreen() {
   const openTrade = useAppStore(s => s.openTrade)
   const bagSelectedItemId = useAppStore(s => s.bagSelectedItemId)
   const auctionTickets = useAppStore(s => s.auction.tickets)
+  const stoneAppraisals = useAppStore(s => s.stoneAppraisals)
   const setScreen = useAppStore(s => s.setScreen)
   const requestHiddenStageJump = useAppStore(s => s.requestHiddenStageJump)
   const seenOwnedItemIds = useAppStore(s => s.seenOwnedItemIds)
@@ -396,10 +398,19 @@ export default function InventoryScreen() {
                     {selectedDescription}
                   </p>
                   {isCraftedItem(selectedItem) && selectedItem.runeBoard && <p className="mt-2 text-[12px] text-[#f4d395]">세공 효과 · {formatRuneEffects(selectedItem.runeBoard)}</p>}
+                  {isCraftedItem(selectedItem) && selectedItem.liquidSnapshot && (() => {
+                    const appraisal = stoneAppraisals[selectedItem.id]
+                    return <p className="mt-2 text-[12px] text-[#f4d395]">
+                      {appraisal?.status === 'completed'
+                        ? <>감정가 {appraisal.finalPrice.toLocaleString()}G{appraisal.bonusFeature && <> · {getAppraisalBonusLabel(selectedItem, appraisal)} +{appraisal.bonusAmount}G</>}</>
+                        : '미감정'}
+                    </p>
+                  })()}
                   {isCraftedItem(selectedItem) && selectedItem.liquidSnapshot && selectedCount > 0 && (
                     <div className="mt-3 flex flex-wrap items-center gap-2 text-[12px]">
-                      <button type="button" className="rounded-full border border-[#d6b88f]/45 bg-[rgba(104,78,44,0.56)] px-3 py-2 font-semibold text-[#f8e4c3]" onClick={() => openTrade('sale', 'bag', selectedItem.id)}>매입상에게 팔기</button>
-                      <button type="button" className="rounded-full border border-[#d6b88f]/45 bg-[rgba(104,78,44,0.56)] px-3 py-2 font-semibold text-[#f8e4c3]" onClick={() => openTrade('auction', 'bag', selectedItem.id)}>경매 출품 · 경매권 {auctionTickets}장</button>
+                      <button type="button" className="rounded-full border border-[#d6b88f]/45 bg-[rgba(104,78,44,0.56)] px-3 py-2 font-semibold text-[#f8e4c3]" onClick={() => openTrade('sale', 'bag', selectedItem.id)}>{stoneAppraisals[selectedItem.id]?.status === 'completed' ? '감정 가격표 확인' : '감정하기'}</button>
+                      <button type="button" className="rounded-full border border-[#d6b88f]/45 bg-[rgba(104,78,44,0.56)] px-3 py-2 font-semibold text-[#f8e4c3]" onClick={() => openTrade('auction', 'bag', selectedItem.id)}>경매 출품 · 경매권 1장</button>
+                      <span>경매권 {auctionTickets}장</span>
                     </div>
                   )}
                   {selectedHighDropRegions.length > 0 && (

@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
-import { animate, motion, useReducedMotion } from 'framer-motion'
-import type { ReactNode } from 'react'
+import { motion, useReducedMotion } from 'framer-motion'
+import type { ReactNode, Ref } from 'react'
 import useAppStore from '../lib/store'
+import AnimatedNumber from './AnimatedNumber'
 
 type CoinGainAnimation = { id: number; from: number; to: number }
 
@@ -12,30 +12,11 @@ type Props = {
   backDisabled?: boolean
   backImage?: string
   coinGain?: CoinGainAnimation | null
+  coinTargetRef?: Ref<HTMLImageElement>
   secondaryResource?: ReactNode
 }
 
-function AnimatedCoinBalance({ from, to, reducedMotion }: { from: number; to: number; reducedMotion: boolean | null }) {
-  const [value, setValue] = useState(reducedMotion ? to : from)
-
-  useEffect(() => {
-    if (reducedMotion) {
-      setValue(to)
-      return
-    }
-    const animation = animate(from, to, {
-      duration: 0.8,
-      ease: 'easeOut',
-      onUpdate: latest => setValue(Math.floor(latest)),
-      onComplete: () => setValue(to),
-    })
-    return () => animation.stop()
-  }, [from, to, reducedMotion])
-
-  return <>{value.toLocaleString()}</>
-}
-
-export default function TopBar({ onBack, title, hideResources = false, backDisabled = false, backImage = 'assets/particle/back.png', coinGain = null, secondaryResource }: Props) {
+export default function TopBar({ onBack, title, hideResources = false, backDisabled = false, backImage = 'assets/particle/back.png', coinGain = null, coinTargetRef, secondaryResource }: Props) {
   const setScreen = useAppStore((s) => s.setScreen)
   const mana = useAppStore((s) => s.mana)
   const coins = useAppStore((s) => s.coins)
@@ -77,11 +58,11 @@ export default function TopBar({ onBack, title, hideResources = false, backDisab
             animate={activeCoinGain && !reducedMotion ? { scale: [1, 1.25, 1], rotate: [0, -12, 8, 0] } : { scale: 1, rotate: 0 }}
             transition={{ duration: 0.55 }}>
             <span aria-hidden className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(closest-side,rgba(255,214,99,0.55),rgba(255,214,99,0)_70%)] blur-[6px]" />
-            <img src={a('assets/particle/money.png')} alt="coin" className="relative w-5 h-5 drop-shadow-[0_0_8px_rgba(227,189,135,0.35)]" />
+            <img ref={coinTargetRef} src={a('assets/particle/money.png')} alt="coin" className="relative w-5 h-5 drop-shadow-[0_0_8px_rgba(227,189,135,0.35)]" />
           </motion.span>
           <span className="text-white/90 text-[14px] font-semibold tabular-nums">
-            {activeCoinGain ? <AnimatedCoinBalance key={activeCoinGain.id} from={activeCoinGain.from} to={activeCoinGain.to}
-              reducedMotion={reducedMotion} /> : coins.toLocaleString()}
+            {activeCoinGain ? <AnimatedNumber key={activeCoinGain.id} initialValue={activeCoinGain.from} value={activeCoinGain.to}
+              duration={.8} reducedMotion={reducedMotion} /> : coins.toLocaleString()}
           </span>
         </motion.button>
 

@@ -72,7 +72,7 @@ export default function SpiritDetailScreen() {
     common: '#C2C7D1',
     rare: '#A894FF',
     epic: '#5FBFFF',
-    legendary: '#F6E7A8',
+    legendary: SPIRIT_RARITY_TOKENS.legendary.mainColor,
   }
   const detailRarityColor = detailRarityColorByKey[meta.rarityKey]
   const conversationLines = (meta.conversationLines ?? [])

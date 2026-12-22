@@ -7,6 +7,7 @@ import type { StoneFrame } from '../data/itemCrafting'
 import { formatRuneEffects } from '../lib/runeBoard'
 import type { RuneBoard } from '../lib/runeBoard'
 import StoneEngraving from './StoneEngraving'
+import { STONE_ORNAMENTS } from '../data/stoneOrnaments'
 import './CraftedItemIcon.css'
 
 type Props = {
@@ -34,9 +35,11 @@ export default function CraftedItemIcon({ materialIds, modifierMaterialId, liqui
   const fallbackColors = placedMaterials.map(id => MATERIAL_COLOR_STOPS[id]?.[0] ?? '#a995c7')
   const stoneStyle: CSSProperties & { '--stone-accent': string } = { '--stone-accent': MATERIAL_COLOR_STOPS[modifierMaterialId]?.[0] ?? '#a995c7' }
   const description = liquidSnapshot ? '저은 무늬가 담긴 마법석' : `재료 원 세 개가 겹친 아이콘, 위쪽: ${modifierMaterial?.name ?? '재료'}`
+  const ornament = runeBoard?.ornament
+  const effectDescription = runeBoard?.effects.length ? `${description}, 세공 효과: ${formatRuneEffects(runeBoard)}` : description
 
   return (
-    <div role="img" aria-label={runeBoard?.effects.length ? `${description}, 세공 효과: ${formatRuneEffects(runeBoard)}` : description} className={`relative crafted-item-icon stone-frame-${frame} ${liquidSnapshot ? 'scale-90' : ''} ${className}`} style={stoneStyle}>
+    <div role="img" aria-label={`${effectDescription}${ornament ? `, 장식: ${STONE_ORNAMENTS[ornament].name}` : ''}`} className={`relative crafted-item-icon stone-frame-${frame} ${liquidSnapshot ? 'scale-90' : ''} ${className}`} style={stoneStyle}>
       {liquidSnapshot ? (
         <>
           <span aria-hidden className="stone-color stone-base" />
@@ -99,6 +102,9 @@ export default function CraftedItemIcon({ materialIds, modifierMaterialId, liqui
         </>
       )}
       {runeBoard && <StoneEngraving effects={runeBoard.effects} />}
+      {ornament && <img className={`stone-ornament stone-ornament-${ornament}`}
+        src={`${import.meta.env.BASE_URL}${STONE_ORNAMENTS[ornament].image}`} alt="" aria-hidden draggable={false}
+        onError={() => console.error('마법석 장식을 불러오지 못했습니다.', ornament)} />}
     </div>
   )
 }

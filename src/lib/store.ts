@@ -3,8 +3,8 @@ import { DUNGEONS } from '../data/dungeons'
 import { ITEMS } from '../data/items'
 import { CRAFTING_MATERIALS } from '../data/items'
 import { createCraftedItem, isStoneFrame, isValidCraftRatios, isValidLiquidSnapshot, RUNE_REROLL_UNLOCK_COST } from '../data/itemCrafting'
-import { auctionGaugeMaximum, auctionMinimums, buyerFeatureMatches, createAuctionState, getAppraisal, getBuyerBaseOffer, nextAuctionBid, TRADE_SETTINGS, upgradeAuctionState } from '../data/trade'
-import type { AuctionState, BuyerFeature, BuyerId } from '../data/trade'
+import { auctionGaugeMaximum, createAuctionState, createCompletedAppraisal, getAuctionParticipants, nextAuctionBid, TRADE_SETTINGS, upgradeAuctionState } from '../data/trade'
+import type { AuctionState, BuyerFeature, BuyerId, StoneAppraisal } from '../data/trade'
 import { getRuneConnectionScore } from './runeConnectionScore'
 import { getMagicStoneHintMask, getMagicStoneRarity, isMagicStoneTarget, MAGIC_STONE_TARGETS } from '../data/magicStoneBalance'
 import type { CraftedItemDef, StoneFrame } from '../data/itemCrafting'
@@ -17,17 +17,20 @@ import { REGIONS } from '../data/regions'
 import { SPIRITS } from '../data/spirits'
 import { clearSpiritSummonHistory } from './spiritSummonHistory'
 import { PROFILE_NICKNAME_STORAGE_KEY } from './profile'
-import { parseCraftRuneBoard } from './runeBoard'
+import { evaluateCraftBoard, parseCraftRuneBoard } from './runeBoard'
 import type { RuneBoard } from './runeBoard'
+import { parseCraftDraft } from './craftDraft'
+import type { CraftDraft } from './craftDraft'
 
 type Screen = 'loading' | 'main' | 'expedition' | 'book' | 'craft' | 'craftResult' | 'bag' | 'profile' | 'license' | 'map1' | 'map2' | 'map3' | 'map4' | 'map5' | 'spiritDetail' | 'exchange' | 'sale' | 'auction'
 
-export const EXCHANGE_CYCLE_MS = 20 * 60 * 1000
-export const EXCHANGE_REFRESH_COSTS = [30, 60, 90] as const
+export const EXCHANGE_CYCLE_MS = 6 * 60 * 60 * 1000
+export const EXCHANGE_REFRESH_COSTS = [100, 200, 300] as const
 export const EXCHANGE_MAX_REFRESH_PER_CYCLE = EXCHANGE_REFRESH_COSTS.length
+const EXCHANGE_MATERIAL_COSTS = { nature: 60, element: 70, sky: 80, mystic: 90 } as const
 export const SPIRIT_COMMUNICATION_DAILY_LIMIT = 3
 
-type ExchangeOfferKind = 'material'
+type ExchangeOfferKind = 'material' | 'auctionTicket'
 
 export type ExchangeOffer = {
   id: string
@@ -47,7 +50,7 @@ export type ExchangeState = {
 
 export type ExchangeActionResult = {
   ok: boolean
-  reason?: 'notFound' | 'alreadyPurchased' | 'insufficientCoins' | 'limitReached'
+  reason?: 'notFound' | 'alreadyPurchased' | 'insufficientCoins' | 'limitReached' | 'storage'
   cost?: number
 }
 
@@ -81,16 +84,7 @@ type ItemCraftResult =
   | { ok: true; itemId: string }
   | { ok: false; reason: 'invalidSelection' | 'insufficientMaterials' | 'storage' }
 
-type StoneSaleResult =
-  | { ok: true; price: number }
-  | { ok: false; reason: 'notOwned' | 'storage' | 'locked' | 'invalidPrice' }
-
-type SaleRejections = { dayKey: string; itemIds: string[]; buyerId?: BuyerId }
-type SaleProposalResult =
-  | { ok: true; accepted: boolean }
-  | { ok: false; reason: 'notOwned' | 'storage' | 'locked' | 'invalidPrice' }
-
-type TradeActionResult = { ok: true } | { ok: false; reason: 'storage' | 'notOwned' | 'locked' | 'noTicket' | 'invalidMinimum' | 'noAuction' | 'invalidPhase' }
+type TradeActionResult = { ok: true } | { ok: false; reason: 'storage' | 'notOwned' | 'locked' | 'noTicket' | 'noAuction' | 'invalidPhase' | 'notAppraised' | 'alreadyAppraised' | 'invalidFeature' }
 
 type RuneUnlockResult =
   | { ok: true }
@@ -104,11 +98,13 @@ type PersistedGameState = {
   mana: number
   manaUpdatedAt: number | null
   craftedItems?: Record<string, CraftedItemDef>
+  craftDraft?: CraftDraft | null
   magicStoneHints?: Record<string, { targetTenths: number; mask: number }>
   runeRerollUnlocked?: boolean
   auction?: AuctionState
   buyerId?: BuyerId
-  saleRejections?: SaleRejections
+  stoneAppraisals?: Record<string, StoneAppraisal>
+  exchange?: ExchangeState
 }
 
 type PersistedNotificationSeenState = {
@@ -192,13 +188,16 @@ type AppState = {
   recomputeMana: () => void
   inventory: Record<string, number>
   craftedItems: Record<string, CraftedItemDef>
+  craftDraft: CraftDraft | null
+  saveCraftDraft: (draft: CraftDraft | null) => { ok: boolean; reason?: 'storage' | 'invalidSelection' }
   magicStoneHints: Record<string, { targetTenths: number; mask: number }>
   runeRerollUnlocked: boolean
   buyerId: BuyerId
   buyerPersisted: boolean
-  saleRejections: SaleRejections
-  submitSaleProposal: (itemId: string, feature: BuyerFeature | null, increment: number) => SaleProposalResult
-  sellMagicStone: (itemId: string, price?: number) => StoneSaleResult
+  stoneAppraisals: Record<string, StoneAppraisal>
+  startStoneAppraisal: (itemId: string) => TradeActionResult
+  startStoneAppraisalClock: (itemId: string) => TradeActionResult
+  completeStoneAppraisal: (itemId: string, feature: BuyerFeature | null) => TradeActionResult
   tradeItemId: string | null
   tradeOrigin: 'main' | 'bag'
   bagSelectedItemId: string | null
@@ -206,8 +205,10 @@ type AppState = {
   setTradeItemId: (id: string | null) => void
   returnFromTrade: () => void
   auction: AuctionState
+  grantAuctionTicket: () => TradeActionResult
+  refillAuctionTickets: () => TradeActionResult
   visitMarket: () => TradeActionResult
-  startAuction: (itemId: string, minimum: number) => TradeActionResult
+  startAuction: (itemId: string) => TradeActionResult
   advanceAuction: () => TradeActionResult
   callAuctionBid: () => TradeActionResult
   settleAuction: () => TradeActionResult
@@ -221,7 +222,8 @@ type AppState = {
   addCoins: (delta?: number) => void
   spendCoins: (delta?: number) => number
   exchange: ExchangeState
-  ensureExchangeCycle: () => void
+  exchangePersisted: boolean
+  ensureExchangeCycle: () => ExchangeActionResult
   refreshExchangeOffers: () => ExchangeActionResult
   buyExchangeOffer: (offerId: string) => ExchangeActionResult
   spiritCommunicationRewards: SpiritCommunicationRewardState
@@ -323,6 +325,35 @@ const sanitizeCraftedItems = (value: unknown): Record<string, CraftedItemDef> =>
   }, {})
 }
 
+const sanitizeStoneAppraisals = (value: unknown, items: Record<string, CraftedItemDef>): Record<string, StoneAppraisal> => {
+  const records: Record<string, StoneAppraisal> = {}
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return records
+  const isAmount = (amount: unknown): amount is number => typeof amount === 'number' && Number.isSafeInteger(amount) && amount >= 0
+  for (const [id, entry] of Object.entries(value)) {
+    if (!items[id] || !entry || typeof entry !== 'object' || Array.isArray(entry)) continue
+    const record = entry as Record<string, unknown>
+    const buyerId = record.buyerId
+    if (buyerId !== 'serena' && buyerId !== 'edwin') continue
+    if (record.status === 'pending' && isAmount(record.durationMs) && record.durationMs > 0
+      && (record.deadline === null || isAmount(record.deadline))) {
+      records[id] = { status: 'pending', buyerId, durationMs: record.durationMs, deadline: record.deadline }
+    } else if (record.status === 'completed' && isAmount(record.basePrice) && record.basePrice > 0
+      && isAmount(record.finalPrice) && isAmount(record.bonusAmount)
+      && record.finalPrice === record.basePrice + record.bonusAmount
+      && (record.bonusFeature === null || record.bonusFeature === 'frame' || record.bonusFeature === 'engraving')
+      && (record.outcome === 'matched' || record.outcome === 'different' || record.outcome === 'timeout')
+      && (record.outcome === 'matched'
+        ? record.bonusFeature !== null && record.bonusAmount > 0
+        : record.bonusFeature === null && record.bonusAmount === 0)) {
+      records[id] = {
+        status: 'completed', buyerId, basePrice: record.basePrice, finalPrice: record.finalPrice,
+        bonusFeature: record.bonusFeature, bonusAmount: record.bonusAmount, outcome: record.outcome,
+      }
+    }
+  }
+  return records
+}
+
 const loadMagicStoneHints = (value: unknown, craftedItems: Record<string, CraftedItemDef>) => {
   const hints: Record<string, { targetTenths: number; mask: number }> = {}
   if (value && typeof value === 'object' && !Array.isArray(value)) {
@@ -364,6 +395,8 @@ const loadGameState = (): PersistedGameState | null => {
     const parsed = JSON.parse(raw) as Partial<PersistedGameState>
     if (!parsed || typeof parsed !== 'object') return null
     const craftedItems = sanitizeCraftedItems(parsed.craftedItems)
+    const craftDraft = parseCraftDraft(parsed.craftDraft)
+    if (parsed.craftDraft != null && !craftDraft) console.warn('저장된 세공판이 올바르지 않아 복원하지 못했습니다.')
     return {
       level: Math.max(1, Math.floor(parsed.level ?? INITIAL_LEVEL)),
       expInLevel: Math.max(0, Math.floor(parsed.expInLevel ?? 0)),
@@ -372,16 +405,13 @@ const loadGameState = (): PersistedGameState | null => {
       mana: Math.max(0, Math.floor(parsed.mana ?? INITIAL_MANA)),
       manaUpdatedAt: parsed.manaUpdatedAt ?? null,
       craftedItems,
+      craftDraft,
       magicStoneHints: loadMagicStoneHints(parsed.magicStoneHints, craftedItems),
       runeRerollUnlocked: parsed.runeRerollUnlocked === true,
       auction: parsed.auction ? upgradeAuctionState(parsed.auction) : createAuctionState(),
       buyerId: parsed.buyerId === 'serena' || parsed.buyerId === 'edwin' ? parsed.buyerId : undefined,
-      saleRejections: parsed.saleRejections && typeof parsed.saleRejections.dayKey === 'string'
-        && (parsed.saleRejections.buyerId === 'serena' || parsed.saleRejections.buyerId === 'edwin')
-        && parsed.saleRejections.buyerId === parsed.buyerId
-        && Array.isArray(parsed.saleRejections.itemIds)
-        ? { dayKey: parsed.saleRejections.dayKey, buyerId: parsed.saleRejections.buyerId, itemIds: parsed.saleRejections.itemIds.filter((id): id is string => typeof id === 'string') }
-        : undefined,
+      stoneAppraisals: sanitizeStoneAppraisals(parsed.stoneAppraisals, craftedItems),
+      exchange: parseExchangeState(parsed.exchange) ?? undefined,
     }
   } catch {
     return null
@@ -418,12 +448,13 @@ const saveGameStateStrict = (state: PersistedGameState) => {
   }))
 }
 
-const saveTradeState = (state: AppState, auction: AuctionState, coins = state.coins, inventory = state.inventory) => {
+const saveTradeState = (state: AppState, auction: AuctionState, coins = state.coins, inventory = state.inventory,
+  stoneAppraisals = state.stoneAppraisals, exchange = state.exchange) => {
   saveGameStateStrict({
     level: state.level, expInLevel: state.expInLevel, coins, inventory,
     mana: state.mana, manaUpdatedAt: state.manaUpdatedAt,
     craftedItems: state.craftedItems, magicStoneHints: state.magicStoneHints,
-    runeRerollUnlocked: state.runeRerollUnlocked, auction, buyerId: state.buyerId,
+    runeRerollUnlocked: state.runeRerollUnlocked, auction, buyerId: state.buyerId, stoneAppraisals, exchange,
   })
 }
 
@@ -467,6 +498,7 @@ const createInitialInventory = () => {
 }
 
 const createFreshGameState = (): PersistedGameState => ({
+  craftDraft: null,
   level: INITIAL_LEVEL,
   expInLevel: 0,
   coins: INITIAL_COINS,
@@ -592,30 +624,20 @@ const pickUniqueWeighted = <T,>(entries: readonly T[], weightOf: (entry: T) => n
 }
 
 const createMaterialOffer = (itemId: string, category: 'nature' | 'element' | 'sky' | 'mystic', slot: number): ExchangeOffer => {
-  const amountRangeByCategory = {
-    nature: { min: 4, max: 7 },
-    element: { min: 3, max: 6 },
-    sky: { min: 3, max: 5 },
-    mystic: { min: 2, max: 4 },
-  } as const
-  const costMultiplierByCategory = {
-    nature: 1,
-    element: 1.15,
-    sky: 1.35,
-    mystic: 1.8,
-  } as const
-  const range = amountRangeByCategory[category]
-  const amount = randomInt(range.min, range.max)
-  const cost = Math.max(20, Math.round(amount * 9 * costMultiplierByCategory[category]))
   return {
     id: `material-${slot}`,
     kind: 'material',
     receiveItemId: itemId,
-    receiveAmount: amount,
-    costCoins: cost,
+    receiveAmount: 2,
+    costCoins: EXCHANGE_MATERIAL_COSTS[category],
     purchased: false,
   }
 }
+
+const createTicketOffer = (): ExchangeOffer => ({
+  id: 'auction-ticket', kind: 'auctionTicket', receiveItemId: 'auction_ticket',
+  receiveAmount: 1, costCoins: 100, purchased: false,
+})
 
 const generateExchangeOffers = (): ExchangeOffer[] => {
   const materialWeightsByCategory = {
@@ -629,7 +651,10 @@ const generateExchangeOffers = (): ExchangeOffer[] => {
     (item) => materialWeightsByCategory[item.materialCategory],
     3,
   )
-  return materialPicks.map((item, index) => createMaterialOffer(item.id, item.materialCategory, index + 1))
+  return [
+    ...materialPicks.map((item, index) => createMaterialOffer(item.id, item.materialCategory, index + 1)),
+    createTicketOffer(),
+  ]
 }
 
 const createExchangeState = (startedAt = Date.now()): ExchangeState => ({
@@ -639,42 +664,45 @@ const createExchangeState = (startedAt = Date.now()): ExchangeState => ({
   offers: generateExchangeOffers(),
 })
 
+const parseExchangeState = (value: unknown): ExchangeState | null => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const parsed = value as Partial<ExchangeState>
+  if (typeof parsed.cycleStartedAt !== 'number' || !Number.isFinite(parsed.cycleStartedAt)
+    || typeof parsed.cycleEndsAt !== 'number' || !Number.isFinite(parsed.cycleEndsAt)
+    || !Array.isArray(parsed.offers)) return null
+  const materialOffers = parsed.offers.flatMap(offer => {
+    if (offer?.kind !== 'material') return []
+    const material = CRAFTING_MATERIALS.find(item => item.id === offer.receiveItemId)
+    return material ? [{ offer, material }] : []
+  })
+  if (materialOffers.length !== 3) return null
+  const ticket = parsed.offers.find(offer => offer?.kind === 'auctionTicket' && offer.receiveItemId === 'auction_ticket')
+  return {
+    cycleStartedAt: parsed.cycleStartedAt,
+    cycleEndsAt: parsed.cycleStartedAt + EXCHANGE_CYCLE_MS,
+    refreshUsedCount: typeof parsed.refreshUsedCount === 'number' && Number.isFinite(parsed.refreshUsedCount)
+      ? Math.max(0, Math.min(EXCHANGE_MAX_REFRESH_PER_CYCLE, Math.floor(parsed.refreshUsedCount))) : 0,
+    offers: [
+      ...materialOffers.map(({ offer, material }, index) => {
+        return {
+          ...createMaterialOffer(material.id, material.materialCategory, index + 1),
+          id: typeof offer.id === 'string' ? offer.id : `material-${index + 1}`,
+          purchased: offer.purchased === true,
+        }
+      }),
+      { ...createTicketOffer(), purchased: ticket?.purchased === true },
+    ],
+  }
+}
+
 const loadExchangeState = (): ExchangeState | null => {
   try {
     const raw = localStorage.getItem(EXCHANGE_STORAGE_KEY)
     if (!raw) return null
-    const parsed = JSON.parse(raw) as Partial<ExchangeState>
-    if (!parsed || typeof parsed !== 'object') return null
-    if (typeof parsed.cycleStartedAt !== 'number' || typeof parsed.cycleEndsAt !== 'number') return null
-    if (!Array.isArray(parsed.offers)) return null
-    const materialOffers = parsed.offers.filter((offer) => (
-      offer?.kind === 'material'
-      && CRAFTING_MATERIALS.some((item) => item.id === offer.receiveItemId)
-    ))
-    if (materialOffers.length !== 3) return null
-    return {
-      cycleStartedAt: parsed.cycleStartedAt,
-      cycleEndsAt: parsed.cycleEndsAt,
-      refreshUsedCount: Math.max(0, Math.min(EXCHANGE_MAX_REFRESH_PER_CYCLE, Math.floor(parsed.refreshUsedCount ?? 0))),
-      offers: materialOffers.map((offer, index) => ({
-        id: typeof offer.id === 'string' ? offer.id : `offer-${index + 1}`,
-        kind: 'material',
-        receiveItemId: offer.receiveItemId,
-        receiveAmount: Math.max(1, Math.floor(offer.receiveAmount ?? 1)),
-        costCoins: Math.max(1, Math.floor(offer.costCoins ?? 1)),
-        purchased: offer.purchased === true,
-      })),
-    }
-  } catch {
+    return parseExchangeState(JSON.parse(raw))
+  } catch (error) {
+    console.error('기존 교환소 목록을 불러오지 못했습니다.', error)
     return null
-  }
-}
-
-const saveExchangeState = (state: ExchangeState) => {
-  try {
-    localStorage.setItem(EXCHANGE_STORAGE_KEY, JSON.stringify(state))
-  } catch {
-    // ignore
   }
 }
 
@@ -783,7 +811,7 @@ if (!initialBuyerPersisted && typeof localStorage !== 'undefined') {
     console.error('감정사 방문 정보를 저장하지 못했습니다.', error)
   }
 }
-const loadedExchangeState = loadExchangeState()
+const loadedExchangeState = persistedGameState?.exchange ?? loadExchangeState()
 const initialExchangeState = ensureExchangeStateFresh(loadedExchangeState ?? createExchangeState())
 const initialSpiritCommunicationRewards = loadSpiritCommunicationRewardState()
 const initialTutorialCompleted = loadTutorialCompleted()
@@ -1166,19 +1194,25 @@ const useAppStore = create<AppState>((set, get) => ({
     return spent
   },
   exchange: initialExchangeState,
-  ensureExchangeCycle: () => set((state) => {
+  exchangePersisted: persistedGameState?.exchange === initialExchangeState,
+  ensureExchangeCycle: () => {
+    const state = get()
     const next = ensureExchangeStateFresh(state.exchange)
-    if (next === state.exchange) return state
-    saveExchangeState(next)
-    return { exchange: next }
-  }),
-  refreshExchangeOffers: () => {
-    const { exchange, coins } = get()
-    const current = ensureExchangeStateFresh(exchange)
-    if (current !== exchange) {
-      saveExchangeState(current)
-      set({ exchange: current })
+    if (next === state.exchange && state.exchangePersisted) return { ok: true }
+    try { saveTradeState(state, state.auction, state.coins, state.inventory, state.stoneAppraisals, next) } catch (error) {
+      console.error('교환소 목록을 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
     }
+    set({ exchange: next, exchangePersisted: true })
+    return { ok: true }
+  },
+  refreshExchangeOffers: () => {
+    const previousCycle = get().exchange.cycleStartedAt
+    const ready = get().ensureExchangeCycle()
+    if (!ready.ok) return ready
+    const state = get()
+    const { exchange: current, coins } = state
+    if (current.cycleStartedAt !== previousCycle) return { ok: true, cost: 0 }
     if (current.refreshUsedCount >= EXCHANGE_MAX_REFRESH_PER_CYCLE) {
       return { ok: false, reason: 'limitReached' }
     }
@@ -1186,30 +1220,36 @@ const useAppStore = create<AppState>((set, get) => ({
     if (coins < refreshCost) {
       return { ok: false, reason: 'insufficientCoins', cost: refreshCost }
     }
-    get().spendCoins(refreshCost)
     const next: ExchangeState = {
       ...current,
       refreshUsedCount: current.refreshUsedCount + 1,
       offers: generateExchangeOffers(),
     }
-    saveExchangeState(next)
-    set({ exchange: next })
+    try { saveTradeState(state, state.auction, coins - refreshCost, state.inventory, state.stoneAppraisals, next) } catch (error) {
+      console.error('교환소 새로고침을 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set({ exchange: next, coins: coins - refreshCost, exchangePersisted: true })
     return { ok: true, cost: refreshCost }
   },
   buyExchangeOffer: (offerId) => {
-    const { exchange, coins } = get()
-    const current = ensureExchangeStateFresh(exchange)
-    if (current !== exchange) {
-      saveExchangeState(current)
-      set({ exchange: current })
-    }
+    const previousCycle = get().exchange.cycleStartedAt
+    const ready = get().ensureExchangeCycle()
+    if (!ready.ok) return ready
+    const state = get()
+    const { exchange: current, coins } = state
+    if (current.cycleStartedAt !== previousCycle) return { ok: false, reason: 'notFound' }
     const target = current.offers.find((offer) => offer.id === offerId)
     if (!target) return { ok: false, reason: 'notFound' }
     if (target.purchased) return { ok: false, reason: 'alreadyPurchased' }
     if (coins < target.costCoins) return { ok: false, reason: 'insufficientCoins' }
 
-    get().spendCoins(target.costCoins)
-    get().addItem(target.receiveItemId, target.receiveAmount)
+    const inventory = target.kind === 'material'
+      ? { ...state.inventory, [target.receiveItemId]: (state.inventory[target.receiveItemId] ?? 0) + target.receiveAmount }
+      : state.inventory
+    const auction = target.kind === 'auctionTicket'
+      ? { ...state.auction, tickets: state.auction.tickets + target.receiveAmount }
+      : state.auction
 
     const next: ExchangeState = {
       ...current,
@@ -1219,8 +1259,11 @@ const useAppStore = create<AppState>((set, get) => ({
           : offer
       )),
     }
-    saveExchangeState(next)
-    set({ exchange: next })
+    try { saveTradeState(state, auction, coins - target.costCoins, inventory, state.stoneAppraisals, next) } catch (error) {
+      console.error('교환소 구매를 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set({ exchange: next, coins: coins - target.costCoins, inventory, auction, exchangePersisted: true })
     return { ok: true }
   },
   spiritCommunicationRewards: initialSpiritCommunicationRewards,
@@ -1321,7 +1364,7 @@ const useAppStore = create<AppState>((set, get) => ({
   resetGameData: () => {
     const fresh = createFreshGameState()
     fresh.buyerId = Math.random() < 0.5 ? 'serena' : 'edwin'
-    fresh.saleRejections = { dayKey: getTodayLocalKey(), itemIds: [] }
+    fresh.stoneAppraisals = {}
     try {
       localStorage.removeItem(GAME_STATE_STORAGE_KEY)
       localStorage.removeItem(MANA_STORAGE_KEY)
@@ -1340,6 +1383,7 @@ const useAppStore = create<AppState>((set, get) => ({
     }
     clearSpiritSummonHistory()
     const refreshedExchange = createExchangeState()
+    fresh.exchange = refreshedExchange
     const refreshedCommunicationRewards = {
       dayKey: getTodayLocalKey(),
       claimedCountBySpiritId: {},
@@ -1353,7 +1397,6 @@ const useAppStore = create<AppState>((set, get) => ({
     } catch (error) {
       console.error('감정사 방문 정보를 저장하지 못했습니다.', error)
     }
-    saveExchangeState(refreshedExchange)
     saveSpiritCommunicationRewardState(refreshedCommunicationRewards)
     const freshNotificationSeenState = {
       seenDiscoveredSpiritCount: 0,
@@ -1378,14 +1421,16 @@ const useAppStore = create<AppState>((set, get) => ({
       expInLevel: fresh.expInLevel,
       coins: fresh.coins,
       exchange: refreshedExchange,
+      exchangePersisted: buyerPersisted,
       spiritCommunicationRewards: refreshedCommunicationRewards,
       inventory: fresh.inventory,
       craftedItems: {},
+      craftDraft: null,
       magicStoneHints: {},
       runeRerollUnlocked: false,
       buyerId: fresh.buyerId,
       buyerPersisted,
-      saleRejections: { dayKey: getTodayLocalKey(), itemIds: [] },
+      stoneAppraisals: {},
       mana: fresh.mana,
       manaUpdatedAt: fresh.manaUpdatedAt,
       discoveredSpiritIds: [],
@@ -1401,11 +1446,87 @@ const useAppStore = create<AppState>((set, get) => ({
   },
   inventory: initialInventoryWithPersisted,
   craftedItems: persistedCraftedItems,
+  craftDraft: persistedGameState?.craftDraft ?? null,
+  saveCraftDraft: (draft) => {
+    const parsed = draft === null ? null : parseCraftDraft(draft)
+    if (draft !== null && !parsed) {
+      console.error('저장할 세공판이 올바르지 않습니다.')
+      return { ok: false, reason: 'invalidSelection' }
+    }
+    const state = get()
+    if (parsed === null && state.craftDraft === null) return { ok: true }
+    try {
+      saveGameStateStrict({
+        level: state.level, expInLevel: state.expInLevel, coins: state.coins, inventory: state.inventory,
+        mana: state.mana, manaUpdatedAt: state.manaUpdatedAt, craftDraft: parsed,
+      })
+    } catch (error) {
+      console.error('진행 중인 세공판을 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set({ craftDraft: parsed })
+    return { ok: true }
+  },
   magicStoneHints: persistedGameState?.magicStoneHints ?? {},
   runeRerollUnlocked: persistedGameState?.runeRerollUnlocked ?? false,
   buyerId: initialBuyerId,
   buyerPersisted: initialBuyerPersisted,
-  saleRejections: persistedGameState?.saleRejections ?? { dayKey: getTodayLocalKey(), itemIds: [] },
+  stoneAppraisals: persistedGameState?.stoneAppraisals ?? {},
+  startStoneAppraisal: (itemId) => {
+    const state = get()
+    if (!state.craftedItems[itemId]?.liquidSnapshot || (state.inventory[itemId] ?? 0) < 1) return { ok: false, reason: 'notOwned' }
+    if (state.auction.active?.status === 'pending' && state.auction.active.itemId === itemId) return { ok: false, reason: 'locked' }
+    if (state.stoneAppraisals[itemId]?.status === 'completed') return { ok: false, reason: 'alreadyAppraised' }
+    if (state.stoneAppraisals[itemId]?.status === 'pending') return { ok: true }
+    const stoneAppraisals: Record<string, StoneAppraisal> = {
+      ...state.stoneAppraisals,
+      [itemId]: { status: 'pending', buyerId: state.buyerId, durationMs: TRADE_SETTINGS.appraisalDurationMs, deadline: null },
+    }
+    try { saveTradeState(state, state.auction, state.coins, state.inventory, stoneAppraisals) } catch (error) {
+      console.error('감정 시작을 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set({ stoneAppraisals })
+    return { ok: true }
+  },
+  startStoneAppraisalClock: (itemId) => {
+    const state = get()
+    const record = state.stoneAppraisals[itemId]
+    if (!state.craftedItems[itemId]?.liquidSnapshot || (state.inventory[itemId] ?? 0) < 1) return { ok: false, reason: 'notOwned' }
+    if (state.auction.active?.status === 'pending' && state.auction.active.itemId === itemId) return { ok: false, reason: 'locked' }
+    if (!record || record.status !== 'pending') return { ok: false, reason: 'invalidPhase' }
+    if (record.deadline !== null) return { ok: true }
+    const stoneAppraisals = { ...state.stoneAppraisals, [itemId]: { ...record, deadline: Date.now() + record.durationMs } }
+    try { saveTradeState(state, state.auction, state.coins, state.inventory, stoneAppraisals) } catch (error) {
+      console.error('감정 제한 시간을 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set({ stoneAppraisals })
+    return { ok: true }
+  },
+  completeStoneAppraisal: (itemId, feature) => {
+    const state = get()
+    const item = state.craftedItems[itemId]
+    const record = state.stoneAppraisals[itemId]
+    if (!item?.liquidSnapshot || (state.inventory[itemId] ?? 0) < 1) return { ok: false, reason: 'notOwned' }
+    if (state.auction.active?.status === 'pending' && state.auction.active.itemId === itemId) return { ok: false, reason: 'locked' }
+    if (record?.status === 'completed') return { ok: false, reason: 'alreadyAppraised' }
+    if (!record || record.deadline === null) return { ok: false, reason: 'invalidPhase' }
+    if ((feature !== null && feature !== 'frame' && feature !== 'engraving' && feature !== 'ornament')
+      || (feature === 'engraving' && !item.runeBoard?.effects.length)
+      || (feature === 'ornament' && !item.runeBoard?.ornament)) return { ok: false, reason: 'invalidFeature' }
+    const timedOut = Date.now() >= record.deadline
+    if (!timedOut && feature === null) return { ok: false, reason: 'invalidPhase' }
+    const stoneAppraisals = {
+      ...state.stoneAppraisals, [itemId]: createCompletedAppraisal(item, record.buyerId, timedOut ? null : feature),
+    }
+    try { saveTradeState(state, state.auction, state.coins, state.inventory, stoneAppraisals) } catch (error) {
+      console.error('감정 가격표를 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set({ stoneAppraisals })
+    return { ok: true }
+  },
   tradeItemId: null,
   tradeOrigin: 'main',
   bagSelectedItemId: null,
@@ -1413,6 +1534,27 @@ const useAppStore = create<AppState>((set, get) => ({
   setTradeItemId: (id) => set({ tradeItemId: id }),
   returnFromTrade: () => set(state => ({ screen: state.tradeOrigin === 'bag' ? 'bag' : 'main', bagSelectedItemId: state.tradeOrigin === 'bag' ? state.bagSelectedItemId : null })),
   auction: persistedGameState?.auction ?? createAuctionState(),
+  grantAuctionTicket: () => {
+    const state = get()
+    const auction: AuctionState = { ...state.auction, tickets: state.auction.tickets + 1 }
+    try { saveTradeState(state, auction) } catch (error) {
+      console.error('경매권 보상을 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set({ auction })
+    return { ok: true }
+  },
+  refillAuctionTickets: () => {
+    const state = get()
+    if (state.auction.tickets === 10) return { ok: true }
+    const auction: AuctionState = { ...state.auction, tickets: 10 }
+    try { saveTradeState(state, auction) } catch (error) {
+      console.error('테스트 경매권을 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set({ auction })
+    return { ok: true }
+  },
   visitMarket: () => {
     const state = get()
     const previous = state.auction
@@ -1432,22 +1574,23 @@ const useAppStore = create<AppState>((set, get) => ({
     set({ auction, buyerPersisted: true })
     return { ok: true }
   },
-  startAuction: (itemId, minimum) => {
+  startAuction: (itemId) => {
     const state = get()
     const item = state.craftedItems[itemId]
     if (state.auction.active) return { ok: false, reason: 'locked' }
     if (!item?.liquidSnapshot || (state.inventory[itemId] ?? 0) < 1) return { ok: false, reason: 'notOwned' }
+    const record = state.stoneAppraisals[itemId]
+    if (record?.status !== 'completed') return { ok: false, reason: 'notAppraised' }
     if (state.auction.tickets < 1) return { ok: false, reason: 'noTicket' }
-    const appraisal = getAppraisal(item)
-    if (!auctionMinimums(appraisal).some(option => option.amount === minimum)) return { ok: false, reason: 'invalidMinimum' }
-    const participants = TRADE_SETTINGS.participants.map(participant => ({ ...participant }))
+    const appraisal = record.finalPrice
+    const participants = getAuctionParticipants()
     const auction: AuctionState = {
       ...state.auction,
       tickets: state.auction.tickets - 1,
       active: {
-        version: 2, itemId, minimum, appraisal, participants,
-        opening: Math.round(appraisal * TRADE_SETTINGS.openingMultiplier),
-        gaugeMaximum: auctionGaugeMaximum(appraisal, minimum, participants),
+        version: 4, itemId, minimum: appraisal, appraisal, participants,
+        opening: appraisal,
+        gaugeMaximum: auctionGaugeMaximum(appraisal, appraisal, participants),
         bids: [], phase: 'live', extraBidOutcome: null,
         result: { winnerId: null, price: 0 }, status: 'pending', ticketUsed: true,
       },
@@ -1511,7 +1654,6 @@ const useAppStore = create<AppState>((set, get) => ({
     if (active.status === 'settled') return { ok: true }
     if (!state.craftedItems[active.itemId]?.liquidSnapshot || (state.inventory[active.itemId] ?? 0) < 1) return { ok: false, reason: 'notOwned' }
     const lastBid = active.bids[active.bids.length - 1]
-    if (!lastBid && active.phase === 'live' && !active.legacyResult) return { ok: false, reason: 'invalidPhase' }
     const result = active.legacyResult ?? {
       winnerId: lastBid && lastBid.amount >= active.minimum ? lastBid.participantId : null,
       price: lastBid?.amount ?? 0,
@@ -1537,69 +1679,6 @@ const useAppStore = create<AppState>((set, get) => ({
     }
     set({ auction })
     return { ok: true }
-  },
-  submitSaleProposal: (itemId, feature, increment) => {
-    const state = get()
-    const item = state.craftedItems[itemId]
-    if (!item?.liquidSnapshot || (state.inventory[itemId] ?? 0) < 1) return { ok: false, reason: 'notOwned' }
-    const today = getTodayLocalKey()
-    if ((state.auction.active?.status === 'pending' && state.auction.active.itemId === itemId)
-      || (state.saleRejections.dayKey === today && state.saleRejections.itemIds.includes(itemId))) return { ok: false, reason: 'locked' }
-    if (!Number.isInteger(increment) || increment < TRADE_SETTINGS.haggleMinIncrement
-      || increment > TRADE_SETTINGS.haggleMaxIncrement || increment % TRADE_SETTINGS.haggleIncrement !== 0
-      || (feature !== null && feature !== 'frame' && feature !== 'engraving')
-      || (feature === 'engraving' && !item.runeBoard?.effects.length)) return { ok: false, reason: 'invalidPrice' }
-    if (Math.random() < TRADE_SETTINGS.haggleAcceptanceChance) return { ok: true, accepted: true }
-    const saleRejections = {
-      dayKey: today,
-      buyerId: state.buyerId,
-      itemIds: [...(state.saleRejections.dayKey === today ? state.saleRejections.itemIds : []), itemId],
-    }
-    try {
-      saveGameStateStrict({
-        level: state.level, expInLevel: state.expInLevel, coins: state.coins, inventory: state.inventory,
-        mana: state.mana, manaUpdatedAt: state.manaUpdatedAt, craftedItems: state.craftedItems,
-        magicStoneHints: state.magicStoneHints, runeRerollUnlocked: state.runeRerollUnlocked,
-        auction: state.auction, buyerId: state.buyerId, saleRejections,
-      })
-    } catch (error) {
-      console.error('판매 거절 정보를 저장하지 못했습니다.', error)
-      return { ok: false, reason: 'storage' }
-    }
-    set({ saleRejections })
-    return { ok: true, accepted: false }
-  },
-  sellMagicStone: (itemId, requestedPrice) => {
-    const state = get()
-    const item = state.craftedItems[itemId]
-    if (!item?.liquidSnapshot || (state.inventory[itemId] ?? 0) < 1) return { ok: false, reason: 'notOwned' }
-    if ((state.auction.active?.status === 'pending' && state.auction.active.itemId === itemId)
-      || (state.saleRejections.dayKey === getTodayLocalKey() && state.saleRejections.itemIds.includes(itemId))) return { ok: false, reason: 'locked' }
-    const baseOffer = getBuyerBaseOffer(item, state.buyerId)
-    const hasFeature = buyerFeatureMatches(item, 'frame', state.buyerId) || buyerFeatureMatches(item, 'engraving', state.buyerId)
-    const price = requestedPrice ?? baseOffer
-    const validBase = [baseOffer, ...(hasFeature ? [baseOffer + TRADE_SETTINGS.featureBonus] : [])]
-    if (!Number.isSafeInteger(price)
-      || !validBase.some(base => price >= base + TRADE_SETTINGS.haggleMinIncrement
-        && price <= base + TRADE_SETTINGS.haggleMaxIncrement
-        && (price - base) % TRADE_SETTINGS.haggleIncrement === 0)) {
-      return { ok: false, reason: 'invalidPrice' }
-    }
-    const inventory = { ...state.inventory, [itemId]: state.inventory[itemId] - 1 }
-    const coins = state.coins + price
-    try {
-      saveGameStateStrict({
-        level: state.level, expInLevel: state.expInLevel, coins, inventory,
-        mana: state.mana, manaUpdatedAt: state.manaUpdatedAt,
-        craftedItems: state.craftedItems, magicStoneHints: state.magicStoneHints,
-        runeRerollUnlocked: state.runeRerollUnlocked, auction: state.auction, buyerId: state.buyerId,
-      })
-    } catch (error) {
-      console.error('마법석 판매를 저장하지 못했습니다.', error)
-      return { ok: false, reason: 'storage' }
-    }
-    set({ inventory, coins })
-    return { ok: true, price }
   },
   unlockRuneReroll: () => {
     const state = get()
@@ -1658,12 +1737,18 @@ const useAppStore = create<AppState>((set, get) => ({
     const parsedBoard = runeBoard ? parseCraftRuneBoard(runeBoard, materialIds, modifierId) : null
     if (materialIds.length !== 3 || distinctMaterials.size !== 3 || !isValidCraftRatios(ratios) || materialIds.some((id) => !CRAFTING_MATERIALS.some((material) => material.id === id))
       || !isValidLiquidSnapshot(liquidSnapshot) || !isStoneFrame(frame) || !Number.isInteger(mixTenths) || mixTenths < 0 || mixTenths > 1000 || !isMagicStoneTarget(targetTenths)
-      || (parsedBoard?.version !== 3 && parsedBoard?.version !== 4 && parsedBoard?.version !== 5)
+      || (parsedBoard?.version !== 3 && parsedBoard?.version !== 4 && parsedBoard?.version !== 5 && parsedBoard?.version !== 6)
       || !Object.prototype.hasOwnProperty.call(MAGIC_STONE_TARGETS, modifierId)) {
       return { ok: false, reason: 'invalidSelection' }
     }
 
     const state = get()
+    const draft = state.craftDraft
+    if (draft && (materialIds.some((id, index) => id !== draft.materialIds[index])
+      || ratios.some((ratio, index) => ratio !== draft.ratios[index]) || targetTenths !== draft.targetTenths
+      || JSON.stringify(parsedBoard) !== JSON.stringify(evaluateCraftBoard(draft.placements, draft.modifierId, draft.leaderShape, draft.puzzle)))) {
+      return { ok: false, reason: 'invalidSelection' }
+    }
     if (materialIds.some((id) => (state.inventory[id] ?? 0) < 1)) {
       return { ok: false, reason: 'insufficientMaterials' }
     }
@@ -1688,7 +1773,6 @@ const useAppStore = create<AppState>((set, get) => ({
     for (const id of materialIds) nextInventory[id] -= 1
     nextInventory[craftedItem.id] = (nextInventory[craftedItem.id] ?? 0) + 1
     const nextBuyerId: BuyerId = state.buyerId === 'serena' ? 'edwin' : 'serena'
-    const saleRejections = { dayKey: getTodayLocalKey(), itemIds: [], buyerId: nextBuyerId }
 
     try {
       saveGameStateStrict({
@@ -1699,16 +1783,17 @@ const useAppStore = create<AppState>((set, get) => ({
         mana: state.mana,
         manaUpdatedAt: state.manaUpdatedAt,
         craftedItems: nextCraftedItems,
+        craftDraft: null,
         magicStoneHints: nextHints,
         buyerId: nextBuyerId,
-        saleRejections,
+        stoneAppraisals: state.stoneAppraisals,
       })
     } catch (error) {
       console.error('마법석을 저장하지 못했습니다.', error)
       return { ok: false, reason: 'storage' }
     }
 
-    set({ inventory: nextInventory, craftedItems: nextCraftedItems, magicStoneHints: nextHints, buyerId: nextBuyerId, buyerPersisted: true, saleRejections })
+    set({ inventory: nextInventory, craftedItems: nextCraftedItems, craftDraft: null, magicStoneHints: nextHints, buyerId: nextBuyerId, buyerPersisted: true })
     return { ok: true, itemId: craftedItem.id }
   },
 }))

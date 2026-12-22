@@ -34,8 +34,8 @@ export const SPIRIT_RARITY_TOKENS: Record<SpiritRarity, SpiritRarityToken> = {
     key: 'legendary',
     ko: '전설',
     en: 'Legendary',
-    mainColor: '#F6E7A8',
-    borderColor: '#E7C55B',
+    mainColor: '#F2CB52',
+    borderColor: '#D7A431',
   },
 }
 
@@ -64,8 +64,8 @@ export const INVENTORY_RARITY_UI: Record<SpiritRarity, { badgeClass: string; tit
     bgImage: 'assets/background/item_epic_bg.png',
   },
   legendary: {
-    badgeClass: 'text-[#F6E7A8] bg-[#F6E7A8]/12 border-[#E7C55B]/35',
-    titleClass: 'text-[#F6E7A8]',
+    badgeClass: 'text-[#F2CB52] bg-[#F2CB52]/12 border-[#D7A431]/35',
+    titleClass: 'text-[#F2CB52]',
     bgImage: 'assets/background/item_lehendary_bg.png',
   },
 }
@@ -93,10 +93,10 @@ export const RESULT_RARITY_UI: Record<SpiritRarity, { rowClass: string; textClas
     borderColor: '#8A73F5',
   },
   legendary: {
-    rowClass: 'bg-[#F6E7A8]/15 border border-[#E7C55B]/55',
-    textClass: 'text-[#F6E7A8]',
-    valueClass: 'text-[#E7C55B]',
-    lootClass: 'border border-[#E7C55B]/55 bg-[#F6E7A8]/16',
-    borderColor: '#E7C55B',
+    rowClass: 'bg-[#F2CB52]/15 border border-[#D7A431]/55',
+    textClass: 'text-[#F2CB52]',
+    valueClass: 'text-[#D7A431]',
+    lootClass: 'border border-[#D7A431]/55 bg-[#F2CB52]/16',
+    borderColor: '#D7A431',
   },
 }

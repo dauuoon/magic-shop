@@ -1,0 +1,34 @@
+import { createCraftedItem, isValidCraftRatios } from '../data/itemCrafting'
+import type { CraftRatios } from '../data/itemCrafting'
+import { isMagicStoneTarget } from '../data/magicStoneBalance'
+import { parsePuzzlePlacements, parseRunePuzzle } from './runeBoard'
+import type { RuneLeaderShape, RunePlacement, RunePuzzle } from './runeBoard'
+
+export type CraftDraft = {
+  materialIds: [string, string, string]
+  ratios: CraftRatios
+  modifierId: string
+  leaderShape: RuneLeaderShape
+  puzzle: RunePuzzle
+  placements: RunePlacement[]
+  targetTenths: number
+}
+
+export function parseCraftDraft(value: unknown): CraftDraft | null {
+  if (!value || typeof value !== 'object'
+    || !('materialIds' in value) || !Array.isArray(value.materialIds) || value.materialIds.length !== 3
+    || !value.materialIds.every((id: unknown) => typeof id === 'string')
+    || !('ratios' in value) || !Array.isArray(value.ratios) || value.ratios.length !== 3
+    || !value.ratios.every((ratio: unknown) => typeof ratio === 'number')
+    || !('modifierId' in value) || typeof value.modifierId !== 'string'
+    || !('leaderShape' in value) || (value.leaderShape !== 'corner' && value.leaderShape !== 'line')
+    || !('targetTenths' in value) || typeof value.targetTenths !== 'number' || !isMagicStoneTarget(value.targetTenths)
+    || !('puzzle' in value) || !('placements' in value)) return null
+  const materialIds: [string, string, string] = [value.materialIds[0], value.materialIds[1], value.materialIds[2]]
+  const ratios: CraftRatios = [value.ratios[0], value.ratios[1], value.ratios[2]]
+  if (!isValidCraftRatios(ratios) || !createCraftedItem(materialIds, ratios, () => 0, value.modifierId)) return null
+  const puzzle = parseRunePuzzle(value.puzzle, value.leaderShape)
+  if (!puzzle) return null
+  const placements = parsePuzzlePlacements(value.placements, materialIds, value.modifierId, value.leaderShape, puzzle)
+  return placements ? { materialIds, ratios, modifierId: value.modifierId, leaderShape: value.leaderShape, puzzle, placements, targetTenths: value.targetTenths } : null
+}

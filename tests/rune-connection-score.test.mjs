@@ -27,6 +27,7 @@ test('scores distinct orthogonal connections between complete rune pieces', asyn
     // Rotated line and the version 5 representation use the same geometry.
     const rotated = evaluateMarkedBoard([piece('wind', 2, 0, 1), piece('magic', 1, 0), piece('ether', 0, 0)], 'wind', mark, 'line', [[2, 0], [2, 1], [2, 2], [1, 0], [0, 0], [0, 1]])
     assert.equal(getRuneConnectionScore(rotated), 2)
+    assert.equal(getRuneConnectionScore({ ...rotated, version: 6, size: 4, ornament: 'butterfly' }), 2)
 
     // A piece's own adjacent cells and diagonal contacts do not count.
     const disconnected = evaluateRuneBoard([piece('moon', 0, 0), piece('flower', 2, 1), piece('soil', 0, 3)], 'free')

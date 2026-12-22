@@ -19,6 +19,8 @@ type Props = {
 
 export default function DevRemote({ screen, onSelect, bgmEnabled, onToggleBgm, viewportPresetId, onViewportPresetChange }: Props) {
   const [isOpen, setIsOpen] = useState(false)
+  const [maxError, setMaxError] = useState('')
+  const refillAuctionTickets = useAppStore(s => s.refillAuctionTickets)
   const level = useAppStore(s => s.level)
   const setLevel = useAppStore(s => s.setLevel)
   const expInLevel = useAppStore(s => s.expInLevel)
@@ -34,6 +36,12 @@ export default function DevRemote({ screen, onSelect, bgmEnabled, onToggleBgm, v
   const expToNext = EXP_TO_NEXT[level] ?? 0
 
   const applyMaxPreset = () => {
+    const result = refillAuctionTickets()
+    if (!result.ok) {
+      setMaxError('경매권 충전을 저장하지 못했습니다. 다시 시도해 주세요.')
+      return
+    }
+    setMaxError('')
     const targetLevel = 90
     const targetCoins = 8000
     const targetMana = 5
@@ -127,6 +135,7 @@ export default function DevRemote({ screen, onSelect, bgmEnabled, onToggleBgm, v
           >
             Max
           </button>
+          {maxError && <p role="alert" className="mt-1 text-[10px] text-red-200">{maxError}</p>}
         </div>
         <button
           type="button"

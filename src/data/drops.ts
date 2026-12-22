@@ -8,6 +8,7 @@ export const EXPEDITION_REWARD_DRAFT = {
   traceDropAmountMin: 1,
   traceDropAmountMax: 2,
   manaSingleDropChancePerExpedition: 0.0001,
+  auctionTicketDropChancePerExpedition: 0.5,
   manaRewardMin: 0,
   manaRewardMax: 1,
   resultRevealDelayMs: 700,
@@ -25,3 +26,7 @@ export const EXPEDITION_REWARD_DRAFT = {
     none: 0.09,
   },
 } as const
+
+export function rollExplorationAuctionTickets(random = Math.random()): 0 | 1 {
+  return random < EXPEDITION_REWARD_DRAFT.auctionTicketDropChancePerExpedition ? 1 : 0
+}

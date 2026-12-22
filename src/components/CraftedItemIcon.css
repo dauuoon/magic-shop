@@ -242,3 +242,25 @@
   .stone-frame-reflection, .stone-frame-sparkles { display: none; }
   .stone-surface-gloss-animated::before, .stone-surface-gloss-animated::after { animation: none; }
 }
+.stone-ornament {
+  position: absolute;
+  z-index: 4;
+  width: 54%;
+  height: 54%;
+  object-fit: contain;
+  pointer-events: none;
+  transform: translate(-50%, -50%) rotate(var(--ornament-angle, 0deg));
+  filter: drop-shadow(0 1px 2px #160e2680);
+}
+.stone-ornament-butterfly { left: 50%; top: 8%; }
+.stone-ornament-shell { left: 78%; top: 75%; --ornament-angle: -12deg; }
+.stone-ornament-feather { left: 86%; top: 44%; --ornament-angle: 18deg; }
+.stone-ornament-vine { left: 85%; top: 57%; --ornament-angle: 12deg; }
+.stone-frame-rounded .stone-ornament-butterfly { top: 10%; }
+.stone-frame-rounded .stone-ornament-shell { left: 80%; top: 76%; --ornament-angle: -5deg; }
+.stone-frame-rounded .stone-ornament-feather { left: 88%; top: 43%; --ornament-angle: 5deg; }
+.stone-frame-rounded .stone-ornament-vine { left: 88%; top: 57%; --ornament-angle: 0deg; }
+.stone-frame-circle .stone-ornament-butterfly { top: 9%; --ornament-angle: -8deg; }
+.stone-frame-circle .stone-ornament-shell { left: 68%; top: 68%; --ornament-angle: -25deg; }
+.stone-frame-circle .stone-ornament-feather { left: 80%; top: 43%; --ornament-angle: -20deg; }
+.stone-frame-circle .stone-ornament-vine { left: 78%; top: 58%; --ornament-angle: -18deg; }

@@ -10,7 +10,7 @@ import ParticlesCanvas from './ParticlesCanvas'
 import TopBar from './TopBar'
 import CraftStirScreen from './CraftStirScreen'
 import RuneBoardScreen from './RuneBoardScreen'
-import { createRunePuzzle } from '../lib/runeBoard'
+import { createRunePuzzle, evaluateCraftBoard } from '../lib/runeBoard'
 import { rollMagicStoneTarget } from '../data/magicStoneBalance'
 import type { RuneBoard, RuneLeaderShape, RunePuzzle } from '../lib/runeBoard'
 
@@ -21,15 +21,18 @@ export default function CraftScreen() {
   const openCraftResult = useAppStore((state) => state.openCraftResult)
   const craftItemFromMaterials = useAppStore((state) => state.craftItemFromMaterials)
   const inventory = useAppStore((state) => state.inventory)
-  const [selectedSlots, setSelectedSlots] = useState<CraftSlots>([null, null, null])
-  const [ratios, setRatios] = useState<CraftRatios>([...INITIAL_CRAFT_RATIOS])
+  const draft = useAppStore(state => state.craftDraft)
+  const saveCraftDraft = useAppStore(state => state.saveCraftDraft)
+  const [selectedSlots, setSelectedSlots] = useState<CraftSlots>(draft?.materialIds ?? [null, null, null])
+  const [ratios, setRatios] = useState<CraftRatios>(draft?.ratios ?? [...INITIAL_CRAFT_RATIOS])
   const [isCraftPending, setIsCraftPending] = useState(false)
-  const [stage, setStage] = useState<'materials' | 'board' | 'stir'>('materials')
+  const [stage, setStage] = useState<'materials' | 'board' | 'stir'>(draft ? 'board' : 'materials')
   const [runeBoard, setRuneBoard] = useState<RuneBoard | null>(null)
-  const [runePuzzle, setRunePuzzle] = useState<RunePuzzle | null>(null)
-  const [modifierId, setModifierId] = useState<string | null>(null)
-  const [leaderShape, setLeaderShape] = useState<RuneLeaderShape | null>(null)
-  const [targetTenths, setTargetTenths] = useState<number | null>(null)
+  const [runePuzzle, setRunePuzzle] = useState<RunePuzzle | null>(draft?.puzzle ?? null)
+  const [modifierId, setModifierId] = useState<string | null>(draft?.modifierId ?? null)
+  const [leaderShape, setLeaderShape] = useState<RuneLeaderShape | null>(draft?.leaderShape ?? null)
+  const [targetTenths, setTargetTenths] = useState<number | null>(draft?.targetTenths ?? null)
+  const [craftError, setCraftError] = useState('')
   const craftLockRef = useRef(false)
   const a = (path: string) => `${import.meta.env.BASE_URL}${path.replace(/^\//, '')}`
   const selectedMaterialIds = selectedSlots.filter((id): id is string => Boolean(id))
@@ -38,9 +41,21 @@ export default function CraftScreen() {
     ? createCraftedItem([selectedSlots[0], selectedSlots[1], selectedSlots[2]], ratios, Math.random, modifierId)?.name
     : undefined
   const canCraft = selectedMaterialIds.length === 3 && !isCraftPending
+  const clearDraft = () => {
+    const result = saveCraftDraft(null)
+    if (!result.ok) {
+      setCraftError('진행 중인 세공판을 저장하지 못했습니다. 다시 시도해 주세요.')
+      return false
+    }
+    setCraftError('')
+    setRuneBoard(null)
+    setTargetTenths(null)
+    return true
+  }
 
   const toggleMaterial = (materialId: string) => {
     if (!selectedSlots.includes(materialId) && !selectedSlots.includes(null)) return
+    if (!clearDraft()) return
     const selected = selectedSlots.filter((id): id is string => id !== null)
     const existingIndex = selected.indexOf(materialId)
     if (existingIndex >= 0) selected.splice(existingIndex, 1)
@@ -65,6 +80,7 @@ export default function CraftScreen() {
       console.error('재료 배합을 확인하지 못했습니다.')
       return
     }
+    if (next.some((value, index) => value !== ratios[index]) && !clearDraft()) return
     setRatios(next)
     setModifierId(item.modifierMaterialId)
     if (next.some((value, index) => value !== ratios[index])) {
@@ -104,7 +120,17 @@ export default function CraftScreen() {
 
   if (stage === 'board') {
     const [first, second, third] = selectedSlots
-    if (first && second && third && modifierId && leaderShape && runePuzzle) return <RuneBoardScreen materialIds={[first, second, third]} ratios={ratios} modifierId={modifierId} leaderShape={leaderShape} openCells={runePuzzle.openCells} marks={runePuzzle.marks} initialBoard={runeBoard} onBack={() => { setRuneBoard(null); setStage('materials') }} onContinue={(board) => { setRuneBoard(board); setStage('stir') }} />
+    if (first && second && third && modifierId && leaderShape && runePuzzle) return <RuneBoardScreen
+      materialIds={[first, second, third]} ratios={ratios} modifierId={modifierId} leaderShape={leaderShape}
+      openCells={runePuzzle.openCells} marks={runePuzzle.marks} size={runePuzzle.size} ornament={runePuzzle.ornament}
+      initialBoard={draft ? evaluateCraftBoard(draft.placements, modifierId, leaderShape, runePuzzle) : runeBoard}
+      onPlacementsChange={placements => {
+        const current = useAppStore.getState().craftDraft
+        if (!current) { console.error('진행 중인 세공판을 찾지 못했습니다.'); return false }
+        return saveCraftDraft({ ...current, placements }).ok
+      }}
+      onBack={() => setStage('materials')}
+      onContinue={board => { setRuneBoard(board); setStage('stir') }} />
   }
 
   if (stage === 'stir') {
@@ -142,6 +168,7 @@ export default function CraftScreen() {
       </div>
       <div className="absolute inset-0 bg-black/25" />
       <TopBar onBack={() => setScreen('main')} />
+      {craftError && <p role="alert" className="absolute bottom-1 left-4 right-4 z-20 text-center text-xs text-red-200">{craftError}</p>}
       <div className="absolute inset-0 z-[3] opacity-60 pointer-events-none">
         <ParticlesCanvas density={0.00007} baseAlpha={0.2} swingAlpha={0.7} sizeScale={1.35} />
       </div>
@@ -175,7 +202,7 @@ export default function CraftScreen() {
         <div className="absolute left-1/2 top-[43%] w-[92%] max-w-[440px] -translate-x-1/2 translate-y-[19px]" data-tutorial-target="ingredient-grid">
           <button
             type="button"
-            onClick={() => { setSelectedSlots([null, null, null]); setRatios([...INITIAL_CRAFT_RATIOS]); setModifierId(null); setLeaderShape(null); setRunePuzzle(null) }}
+            onClick={() => { if (!clearDraft()) return; setSelectedSlots([null, null, null]); setRatios([...INITIAL_CRAFT_RATIOS]); setModifierId(null); setLeaderShape(null); setRunePuzzle(null) }}
             disabled={selectedMaterialIds.length === 0 || isCraftPending}
             className="absolute right-0 -top-[40px] h-8 w-8 overflow-hidden rounded-full border-[2px] border-[#caa56e]/70 shadow-[0_8px_20px_rgba(0,0,0,0.35)] active:scale-95 disabled:opacity-45"
             aria-label="선택 재료 초기화"
@@ -269,12 +296,21 @@ export default function CraftScreen() {
                 return
               }
               const shape = leaderShape ?? (Math.random() < 0.5 ? 'corner' : 'line')
-              if (!leaderShape) setLeaderShape(shape)
-              setTargetTenths(rollMagicStoneTarget([first, second, third]))
-              setRuneBoard(null)
-              if (!runePuzzle) {
-                setRunePuzzle(createRunePuzzle(shape))
+              const puzzle = runePuzzle ?? createRunePuzzle(shape)
+              const target = targetTenths ?? rollMagicStoneTarget([first, second, third])
+              const result = saveCraftDraft({
+                materialIds: [first, second, third], ratios, modifierId, leaderShape: shape, puzzle,
+                placements: useAppStore.getState().craftDraft?.placements ?? [], targetTenths: target,
+              })
+              if (!result.ok) {
+                setCraftError('세공판을 저장하지 못했습니다. 다시 시도해 주세요.')
+                return
               }
+              setCraftError('')
+              setLeaderShape(shape)
+              setTargetTenths(target)
+              setRuneBoard(null)
+              setRunePuzzle(puzzle)
               setStage('board')
             }}
           >

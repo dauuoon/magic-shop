@@ -27,17 +27,23 @@ export default function ExchangeScreen() {
   const silverButtonBg = a('assets/particle/btn_bg_sliver.png')
   const exchange = useAppStore((s) => s.exchange)
   const coins = useAppStore((s) => s.coins)
+  const auctionTickets = useAppStore((s) => s.auction.tickets)
   const ensureExchangeCycle = useAppStore((s) => s.ensureExchangeCycle)
   const refreshExchangeOffers = useAppStore((s) => s.refreshExchangeOffers)
   const buyExchangeOffer = useAppStore((s) => s.buyExchangeOffer)
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [message, setMessage] = useState<UiMessage | null>(null)
+  const [cycleError, setCycleError] = useState('')
 
   useEffect(() => {
-    ensureExchangeCycle()
+    const updateCycle = () => {
+      const result = ensureExchangeCycle()
+      setCycleError(result.ok ? '' : '교환소 목록을 저장하지 못했어요. 저장을 다시 시도하고 있습니다.')
+    }
+    updateCycle()
     const interval = window.setInterval(() => {
       setNowMs(Date.now())
-      ensureExchangeCycle()
+      updateCycle()
     }, 1000)
     return () => window.clearInterval(interval)
   }, [ensureExchangeCycle])
@@ -58,13 +64,14 @@ export default function ExchangeScreen() {
   const canRefresh = nextRefreshCost !== null && coins >= nextRefreshCost
 
   const materialOffers = exchange.offers.filter((offer) => offer.kind === 'material')
+  const ticketOffers = exchange.offers.filter((offer) => offer.kind === 'auctionTicket')
   const remainText = formatRemaining(exchange.cycleEndsAt - nowMs)
 
   const onRefresh = () => {
     const result = refreshExchangeOffers()
     if (result.ok) {
       playCoinSound()
-      setMessage({ id: Date.now(), text: `새로고침 완료 (-${result.cost ?? 0}G)` })
+      setMessage({ id: Date.now(), text: result.cost ? `새로고침 완료 (-${result.cost}G)` : '새 교환 목록으로 교체되었습니다.' })
       return
     }
     if (result.reason === 'limitReached') {
@@ -73,6 +80,10 @@ export default function ExchangeScreen() {
     }
     if (result.reason === 'insufficientCoins') {
       setMessage({ id: Date.now(), text: '골드가 부족합니다.' })
+      return
+    }
+    if (result.reason === 'storage') {
+      setMessage({ id: Date.now(), text: '새로고침을 저장하지 못했어요. 골드는 차감되지 않았어요. 다시 시도해 주세요.' })
       return
     }
     setMessage({ id: Date.now(), text: '새로고침에 실패했습니다.' })
@@ -91,6 +102,14 @@ export default function ExchangeScreen() {
     }
     if (result.reason === 'insufficientCoins') {
       setMessage({ id: Date.now(), text: '골드가 부족합니다.' })
+      return
+    }
+    if (result.reason === 'storage') {
+      setMessage({ id: Date.now(), text: '구매를 저장하지 못했어요. 골드는 차감되지 않았어요. 다시 시도해 주세요.' })
+      return
+    }
+    if (result.reason === 'notFound') {
+      setMessage({ id: Date.now(), text: '교환 목록이 바뀌었어요. 상품을 다시 선택해 주세요.' })
       return
     }
     setMessage({ id: Date.now(), text: '교환에 실패했습니다.' })
@@ -116,9 +135,10 @@ export default function ExchangeScreen() {
         <div className="mx-auto w-full max-w-[360px]">
           <div className="grid grid-cols-[1fr_auto] items-center gap-x-3 px-1">
             <div className="text-left">
-              <p className="text-[14px] text-[#f1cf95]">다음 교체까지</p>
+              <p className="text-[14px] text-[#f1cf95]">다음 교체까지 (6시간)</p>
               <p className="mt-1 text-[26px] font-bold tracking-widest text-[#ffe3bc] tabular-nums">{remainText}</p>
             </div>
+            {cycleError && <p className="mt-3 text-[12px] text-[#ffc1c1]" role="alert">{cycleError}</p>}
 
             <div className="w-[142px]">
               <div className="text-right text-[12px] text-[#f1cf95]">
@@ -138,7 +158,7 @@ export default function ExchangeScreen() {
                   <span className="inline-flex items-center gap-1">
                     <span>새로고침</span>
                     <img src={goldIcon} alt="골드" className="h-3.5 w-3.5 object-contain" />
-                    <span>{nextRefreshCost}G</span>
+                    <span>{nextRefreshCost}</span>
                   </span>
                 )}
               </button>
@@ -169,6 +189,19 @@ export default function ExchangeScreen() {
             </div>
           </section>
 
+          <section className="mt-6">
+            <div className="flex items-center justify-between px-1">
+              <h3 className="text-[14px] font-semibold text-[#f6d7ab]">기타 교환</h3>
+              <span className="text-[12px] text-[#f1cf95]">보유 경매권 {auctionTickets}장</span>
+            </div>
+            <div className="mt-2 space-y-2">
+              {ticketOffers.map(offer => <OfferRow key={offer.id} goldIcon={goldIcon}
+                brownButtonBg={brownButtonBg} silverButtonBg={silverButtonBg}
+                icon={a('assets/particle/ticket.png')} iconClassName="h-8 w-8" name="경매권" amount={offer.receiveAmount} unit="장" cost={offer.costCoins}
+                purchased={offer.purchased} disabled={offer.purchased || coins < offer.costCoins}
+                onBuy={() => onBuy(offer.id)} />)}
+            </div>
+          </section>
         </div>
       </div>
 
@@ -192,8 +225,10 @@ function OfferRow({
   brownButtonBg,
   silverButtonBg,
   icon,
+  iconClassName = 'h-12 w-12',
   name,
   amount,
+  unit = '개',
   cost,
   purchased,
   disabled,
@@ -203,8 +238,10 @@ function OfferRow({
   brownButtonBg: string
   silverButtonBg: string
   icon: string
+  iconClassName?: string
   name: string
   amount: number
+  unit?: '개' | '장'
   cost: number
   purchased: boolean
   disabled: boolean
@@ -212,13 +249,16 @@ function OfferRow({
 }) {
   return (
     <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-[rgba(9,12,26,0.62)] px-3 py-2">
-      <img src={icon} alt={name} className="h-12 w-12 object-contain" />
+      <span className="flex h-12 w-12 shrink-0 items-center justify-center">
+        <img src={icon} alt={name} className={`${iconClassName} object-contain`} />
+      </span>
       <div className="min-w-0 flex-1">
         <p className="truncate text-[14px] font-bold text-[#f4d6ad]">{name} X{amount}</p>
       </div>
       <button
         type="button"
         onClick={onBuy}
+        aria-label={purchased ? `${name} 교환 완료` : `${name} ${amount}${unit} ${cost}골드에 교환`}
         disabled={disabled}
         data-suppress-tap-sfx="true"
         className={`h-9 w-[106px] rounded-lg bg-cover bg-center bg-no-repeat px-2 text-[12px] font-semibold transition ${
@@ -237,7 +277,7 @@ function OfferRow({
           <span className="inline-flex items-center justify-center gap-1">
             <span>교환</span>
             <img src={goldIcon} alt="골드" className="h-3.5 w-3.5 object-contain" />
-            <span>{cost}G</span>
+            <span>{cost}</span>
           </span>
         )}
       </button>

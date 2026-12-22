@@ -1,11 +1,16 @@
+import { isStoneOrnament } from '../data/stoneOrnaments'
+import type { StoneOrnament } from '../data/stoneOrnaments'
+
 export type RunePoint = [number, number]
 export type RuneEffect = 'glow' | 'ward' | 'stable'
 export type RunePlacement = { materialId: string; anchor: RunePoint; turns: number }
 export type RunePath = { start: RunePoint; end: RunePoint }
 export type RuneMark = { position: RunePoint; effect: RuneEffect }
 export type RuneLeaderShape = 'corner' | 'line'
-export type RuneBoard = { size: number; placements: RunePlacement[]; effects: RuneEffect[]; paths: RunePath[]; version?: 2 | 3 | 4 | 5; leaderId?: string; leaderShape?: RuneLeaderShape; mark?: RuneMark; openCells?: RunePoint[] }
-export type RunePuzzle = { openCells: RunePoint[]; marks: RuneMark[] }
+export type RuneOrnamentMark = { position: RunePoint; kind: StoneOrnament }
+export type RuneBoard = { size: number; placements: RunePlacement[]; effects: RuneEffect[]; paths: RunePath[]; version?: 2 | 3 | 4 | 5 | 6; leaderId?: string; leaderShape?: RuneLeaderShape; mark?: RuneMark; openCells?: RunePoint[]; ornamentMark?: RuneOrnamentMark | null; ornament?: StoneOrnament }
+export type RunePuzzle = { size: 3 | 4; openCells: RunePoint[]; marks: [RuneMark]; ornament: RuneOrnamentMark | null }
+export const RUNE_PUZZLE_SETTINGS = { ornamentChance: .5 }
 export const RUNE_EFFECT_NAMES: Record<RuneEffect, string> = { glow: '광채', ward: '보호', stable: '안정' }
 export function formatRuneEffects(board: RuneBoard): string {
   return [...board.effects.map(effect => RUNE_EFFECT_NAMES[effect]), ...(board.paths.length ? ['공명'] : [])].join(' · ') || '발현된 효과 없음'
@@ -31,7 +36,7 @@ const LEADER_SHAPES: Record<RuneLeaderShape, RunePoint[]> = {
   line: [[0, 0], [1, 0], [2, 0]],
 }
 export const getBoardLeaderShape = (board: RuneBoard): RuneLeaderShape | undefined =>
-  board.version === 4 || board.version === 5 ? board.leaderShape : board.leaderId ? 'corner' : undefined
+  board.version === 4 || board.version === 5 || board.version === 6 ? board.leaderShape : board.leaderId ? 'corner' : undefined
 
 export function runeCells(placement: RunePlacement, leaderId?: string, leaderShape: RuneLeaderShape = 'corner'): RunePoint[] {
   const shape = leaderId ? placement.materialId === leaderId ? LEADER_SHAPES[leaderShape] : [[0, 0]] : RUNE_SHAPES[placement.materialId] ?? [[0, 0]]
@@ -66,10 +71,10 @@ export function canPlaceSocketRune(placement: RunePlacement, placements: RunePla
     mold.some(cell => same(cell, point)) && !occupied.some(cell => same(cell, point)))
 }
 
-export function canPlaceOpenRune(placement: RunePlacement, placements: RunePlacement[], leaderId: string, leaderShape: RuneLeaderShape = 'corner', openCells?: readonly RunePoint[]): boolean {
+export function canPlaceOpenRune(placement: RunePlacement, placements: RunePlacement[], leaderId: string, leaderShape: RuneLeaderShape = 'corner', openCells?: readonly RunePoint[], size = 3): boolean {
   const occupied = placements.filter(piece => piece.materialId !== placement.materialId).flatMap(piece => runeCells(piece, leaderId, leaderShape))
   return runeCells(placement, leaderId, leaderShape).every(([x, y]) =>
-    x >= 0 && x < 3 && y >= 0 && y < 3 && (!openCells || openCells.some(point => same(point, [x, y])))
+    x >= 0 && x < size && y >= 0 && y < size && (!openCells || openCells.some(point => same(point, [x, y])))
     && !occupied.some(point => same(point, [x, y])))
 }
 
@@ -79,24 +84,89 @@ export function createRuneMark(random = Math.random): RuneMark {
   return { position: [index % 3, Math.floor(index / 3)], effect: effects[Math.floor(random() * effects.length)] }
 }
 
-export function createRunePuzzle(leaderShape: RuneLeaderShape, random = Math.random): RunePuzzle {
-  const points = Array.from({ length: 9 }, (_, index): RunePoint => [index % 3, Math.floor(index / 3)])
-  const molds: RunePoint[][] = []
-  for (let mask = 0; mask < 1 << 9; mask += 1) {
-    const openCells = points.filter((_, index) => mask & (1 << index))
-    if (openCells.length !== 6) continue
-    if (openCells.some(anchor => [0, 1, 2, 3].some(turns =>
-      canPlaceOpenRune({ materialId: 'leader', anchor, turns }, [], 'leader', leaderShape, openCells)))) molds.push(openCells)
-  }
-  const openCells = molds[Math.floor(random() * molds.length)]
-  const positions = [...openCells]
+export function createRunePuzzle(leaderShape: RuneLeaderShape, random = Math.random, ornamentChance = RUNE_PUZZLE_SETTINGS.ornamentChance): RunePuzzle {
+  const decorated = random() < ornamentChance
+  const size = decorated ? 4 : 3
+  const points = Array.from({ length: size * size }, (_, index): RunePoint => [index % size, Math.floor(index / size)])
+  const leaders = points.flatMap(anchor => [0, 1, 2, 3].map(turns => ({ materialId: 'leader', anchor, turns })))
+    .filter(piece => canPlaceOpenRune(piece, [], 'leader', leaderShape, undefined, size))
+  const leader = leaders[Math.floor(random() * leaders.length)]
+  const leaderCells = runeCells(leader, 'leader', leaderShape)
+  const remaining = points.filter(point => !leaderCells.some(cell => same(cell, point)))
+  const extras = Array.from({ length: 3 }, () => remaining.splice(Math.floor(random() * remaining.length), 1)[0])
+  const openCells = [...leaderCells, ...extras]
+  // Keeping the ornament outside this witness leader lets either singleton opt into it.
+  const ornament: RuneOrnamentMark | null = decorated ? {
+    kind: (['butterfly', 'feather', 'shell', 'vine'] as const)[Math.floor(random() * 4)],
+    position: extras[Math.floor(random() * extras.length)],
+  } : null
+  const positions = openCells.filter(point => !ornament || !same(point, ornament.position))
   const effects: RuneEffect[] = ['glow', 'ward', 'stable']
-  const count = 1 + Math.floor(random() * effects.length)
-  const marks = Array.from({ length: count }, () => ({
-    position: positions.splice(Math.floor(random() * positions.length), 1)[0],
-    effect: effects.splice(Math.floor(random() * effects.length), 1)[0],
+  const mark = { position: positions[Math.floor(random() * positions.length)], effect: effects[Math.floor(random() * effects.length)] }
+  return { size, openCells, marks: [mark], ornament }
+}
+
+const isPoint = (value: unknown, size: number): value is RunePoint =>
+  Array.isArray(value) && value.length === 2 && value.every(n => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < size)
+
+export function parseRunePuzzle(value: unknown, leaderShape: RuneLeaderShape): RunePuzzle | null {
+  if (!value || typeof value !== 'object' || !('size' in value) || (value.size !== 3 && value.size !== 4)
+    || !('openCells' in value) || !Array.isArray(value.openCells) || value.openCells.length !== 6
+    || !('marks' in value) || !Array.isArray(value.marks) || value.marks.length !== 1) return null
+  const size = value.size
+  if (!value.openCells.every((point: unknown) => isPoint(point, size))
+    || new Set(value.openCells.map((point: RunePoint) => point.join(','))).size !== 6) return null
+  const openCells: RunePoint[] = value.openCells.map((point: RunePoint) => [...point])
+  const raw: unknown = value.marks[0]
+  if (!raw || typeof raw !== 'object' || !('position' in raw) || !isPoint(raw.position, size) || !('effect' in raw)
+    || (raw.effect !== 'glow' && raw.effect !== 'ward' && raw.effect !== 'stable')) return null
+  const mark: RuneMark = { position: [...raw.position], effect: raw.effect }
+  if (!openCells.some(point => same(point, mark.position))) return null
+  if (!('ornament' in value)) return null
+  let ornament: RuneOrnamentMark | null = null
+  if (value.ornament !== null) {
+    const candidate = value.ornament
+    if (size !== 4 || !candidate || typeof candidate !== 'object' || !('kind' in candidate) || !isStoneOrnament(candidate.kind)
+      || !('position' in candidate) || !isPoint(candidate.position, size) || same(mark.position, candidate.position)) return null
+    ornament = { kind: candidate.kind, position: [...candidate.position] }
+    const position = ornament.position
+    if (!openCells.some(point => same(point, position))) return null
+  } else if (size !== 3) return null
+  const optionalPosition = ornament?.position
+  const solvable = openCells.some(anchor => [0, 1, 2, 3].some(turns => {
+    const piece = { materialId: 'leader', anchor, turns }
+    return canPlaceOpenRune(piece, [], 'leader', leaderShape, openCells, size)
+      && (!optionalPosition || !runeCells(piece, 'leader', leaderShape).some(point => same(point, optionalPosition)))
   }))
-  return { openCells, marks }
+  return solvable ? { size, openCells, marks: [mark], ornament } : null
+}
+
+export function parsePuzzlePlacements(value: unknown, materialIds: readonly string[], leaderId: string, leaderShape: RuneLeaderShape, puzzle: RunePuzzle): RunePlacement[] | null {
+  if (!Array.isArray(value) || value.length > 3) return null
+  const placements: RunePlacement[] = []
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object' || !materialIds.includes(raw.materialId)
+      || placements.some(piece => piece.materialId === raw.materialId) || !Number.isInteger(raw.turns) || raw.turns < 0 || raw.turns > 3
+      || !isPoint(raw.anchor, puzzle.size)) return null
+    const piece: RunePlacement = { materialId: raw.materialId, anchor: [raw.anchor[0], raw.anchor[1]], turns: raw.turns }
+    if (!canPlaceOpenRune(piece, placements, leaderId, leaderShape, puzzle.openCells, puzzle.size)) return null
+    placements.push(piece)
+  }
+  return placements
+}
+
+export function coversRunePoint(placements: RunePlacement[], leaderId: string, leaderShape: RuneLeaderShape, position: RunePoint): boolean {
+  return placements.some(piece => runeCells(piece, leaderId, leaderShape).some(point => same(point, position)))
+}
+
+export function evaluateCraftBoard(placements: RunePlacement[], leaderId: string, leaderShape: RuneLeaderShape, puzzle: RunePuzzle): RuneBoard {
+  const mark = puzzle.marks[0]
+  const ornament = puzzle.ornament
+  return {
+    version: 6, size: puzzle.size, leaderId, leaderShape, openCells: puzzle.openCells, mark,
+    ornamentMark: ornament, placements, effects: coversRunePoint(placements, leaderId, leaderShape, mark.position) ? [mark.effect] : [], paths: [],
+    ...(ornament && coversRunePoint(placements, leaderId, leaderShape, ornament.position) ? { ornament: ornament.kind } : {}),
+  }
 }
 
 export function rerollRuneMark(mark: RuneMark, random = Math.random): RuneMark {
@@ -164,6 +234,20 @@ export function evaluateSocketBoard(placements: RunePlacement[], leaderId: strin
 export function parseCraftRuneBoard(value: unknown, materialIds: readonly string[], modifierId?: string): RuneBoard | null {
   if (!value || typeof value !== 'object' || !('placements' in value) || !Array.isArray(value.placements) || value.placements.length !== 3) return null
   const version = 'version' in value ? value.version : undefined
+  if (version === 6) {
+    if (!('leaderId' in value) || typeof value.leaderId !== 'string' || !materialIds.includes(value.leaderId)
+      || (modifierId !== undefined && value.leaderId !== modifierId)
+      || !('leaderShape' in value) || (value.leaderShape !== 'corner' && value.leaderShape !== 'line')) return null
+    const puzzle = parseRunePuzzle({
+      size: 'size' in value ? value.size : undefined, openCells: 'openCells' in value ? value.openCells : undefined,
+      marks: ['mark' in value ? value.mark : undefined], ornament: 'ornamentMark' in value ? value.ornamentMark : undefined,
+    }, value.leaderShape)
+    if (!puzzle) return null
+    const placements = parsePuzzlePlacements(value.placements, materialIds, value.leaderId, value.leaderShape, puzzle)
+    if (!placements || placements.length !== 3) return null
+    const board = evaluateCraftBoard(placements, value.leaderId, value.leaderShape, puzzle)
+    return board.effects.length === 1 ? board : null
+  }
   if (version !== undefined && version !== 2 && version !== 3 && version !== 4 && version !== 5) return null
   const leaderId = version !== undefined && 'leaderId' in value && typeof value.leaderId === 'string' ? value.leaderId : undefined
   if (version !== undefined && (!leaderId || !materialIds.includes(leaderId) || (modifierId !== undefined && leaderId !== modifierId))) return null

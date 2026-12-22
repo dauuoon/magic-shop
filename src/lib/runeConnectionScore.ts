@@ -24,10 +24,10 @@ export function getRuneConnectionScore(board: unknown): 0 | 1 | 2 {
     || !('size' in board) || !Number.isSafeInteger(board.size) || (board.size as number) < 1) return 0
 
   const version = 'version' in board ? board.version : undefined
-  if (version !== undefined && version !== 2 && version !== 3 && version !== 4 && version !== 5) return 0
+  if (version !== undefined && version !== 2 && version !== 3 && version !== 4 && version !== 5 && version !== 6) return 0
   const leaderId = version === undefined ? undefined : 'leaderId' in board ? board.leaderId : undefined
   if (version !== undefined && (typeof leaderId !== 'string' || !leaderId)) return 0
-  const leaderShape = version === 4 || version === 5 ? ('leaderShape' in board ? board.leaderShape : undefined) : 'corner'
+  const leaderShape = version === 4 || version === 5 || version === 6 ? ('leaderShape' in board ? board.leaderShape : undefined) : 'corner'
   if (leaderShape !== 'corner' && leaderShape !== 'line') return 0
 
   const ids = new Set<string>()

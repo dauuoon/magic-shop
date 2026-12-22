@@ -1,34 +1,51 @@
-import { useEffect, useRef, useState } from 'react'
-import type { CSSProperties } from 'react'
-import { STONE_FRAMES } from '../data/itemCrafting'
-import type { CraftedItemDef } from '../data/itemCrafting'
-import { auctionGaugeMaximum, auctionMinimums, getAppraisal, participantMatches, TRADE_SETTINGS } from '../data/trade'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { CSSProperties, PointerEvent, ReactNode } from 'react'
+import { motion, useReducedMotion } from 'framer-motion'
+import { auctionGaugeMaximum, auctionGaugePosition, getAuctionParticipants, participantMatches, TRADE_SETTINGS } from '../data/trade'
 import type { AuctionParticipant } from '../data/trade'
-import { RUNE_EFFECT_NAMES } from '../lib/runeBoard'
-import { playStoneDropSound } from '../lib/stoneDropSound'
+import { SCENE_DESIGN_HEIGHT } from '../lib/screenEditor'
 import useAppStore from '../lib/store'
-import CraftedItemIcon from './CraftedItemIcon'
+import { playCoinSound } from '../lib/coinSound'
+import TradeStoneBag, { StonePriceTag, TradeStoneIcon } from './TradeStoneBag'
+import StoneAppraisalCard from './StoneAppraisalCard'
 import TopBar from './TopBar'
+import AnimatedNumber from './AnimatedNumber'
 import './AuctionScreen.css'
 
 const asset = (path: string) => `${import.meta.env.BASE_URL}${path}`
+const HAMMER_STRIKE_MS = 400
+type CoinGain = { id: number; from: number; to: number; x: number; y: number; targetX: number; targetY: number }
 
-function GoldAmount({ amount }: { amount: number }) {
+function GoldAmount({ amount, children }: { amount: number; children?: ReactNode }) {
   return <span className="auction-gold" aria-label={`${amount.toLocaleString()}코인`}>
     <img src={asset('assets/particle/money.png')} alt="" draggable={false} />
-    <span aria-hidden="true">{amount.toLocaleString()}</span>
+    <span aria-hidden="true">{children ?? amount.toLocaleString()}</span>
   </span>
 }
 
-function playAuctionSound(name: 'tap.mp3' | 'thud.mp3') {
+const FEMALE_BID_VOICES = ['f-aha.mp3', 'f-huh.mp3', 'f-umm.mp3'] as const
+const MALE_BID_VOICES = ['m-hmm.mp3', 'm-hmum.mp3', 'm-yep.mp3'] as const
+type BidVoice = typeof FEMALE_BID_VOICES[number] | typeof MALE_BID_VOICES[number]
+
+function playAuctionSound(name: 'check.mp3' | BidVoice | 'hammering.mp3' | 'merchant_open.mp3') {
   const sound = new Audio(asset(`assets/sound/${name}`))
   sound.volume = 0.65
   void sound.play().catch((error: unknown) => console.warn('경매 효과음을 재생하지 못했습니다.', error))
 }
 
-function Stone({ item, className }: { item: CraftedItemDef; className: string }) {
-  return <CraftedItemIcon materialIds={item.craftedMaterialIds} modifierMaterialId={item.modifierMaterialId}
-    liquidSnapshot={item.liquidSnapshot} frame={item.frame} runeBoard={item.runeBoard} className={className} />
+const BID_VOICES: Readonly<Record<string, readonly BidVoice[] | undefined>> = {
+  heart: FEMALE_BID_VOICES, ward: FEMALE_BID_VOICES, square: FEMALE_BID_VOICES, magic: FEMALE_BID_VOICES,
+  glow: MALE_BID_VOICES, epic: MALE_BID_VOICES, kian: MALE_BID_VOICES, silas: MALE_BID_VOICES,
+}
+
+export function playNewAuctionBidSounds(previousCount: number) {
+  const bids = useAppStore.getState().auction.active?.bids
+  if (!bids || bids.length <= previousCount) return
+  const bidderId = bids[bids.length - 1].participantId
+  playAuctionSound('check.mp3')
+  const voices = BID_VOICES[bidderId]
+  if (voices) playAuctionSound(voices[Math.floor(Math.random() * voices.length)])
+  else console.warn('입찰자의 음성을 찾지 못했습니다.', bidderId)
 }
 
 function Portrait({ participant }: { participant: AuctionParticipant }) {
@@ -46,6 +63,8 @@ export default function AuctionScreen() {
   const returnFromTrade = useAppStore(s => s.returnFromTrade)
   const inventory = useAppStore(s => s.inventory)
   const craftedItems = useAppStore(s => s.craftedItems)
+  const appraisals = useAppStore(s => s.stoneAppraisals)
+  const setScreen = useAppStore(s => s.setScreen)
   const auction = useAppStore(s => s.auction)
   const visitMarket = useAppStore(s => s.visitMarket)
   const startAuction = useAppStore(s => s.startAuction)
@@ -55,19 +74,39 @@ export default function AuctionScreen() {
   const dismissAuction = useAppStore(s => s.dismissAuction)
   const [marketReady, setMarketReady] = useState(false)
   const [notice, setNotice] = useState('')
-  const [minimumId, setMinimumId] = useState<'low' | 'normal' | 'high'>('normal')
-  const [pickerOpen, setPickerOpen] = useState(false)
+  const [sceneHeight, setSceneHeight] = useState(SCENE_DESIGN_HEIGHT)
   const [speakerId, setSpeakerId] = useState<string | null>(null)
   const [pointerX, setPointerX] = useState(50)
   const [striking, setStriking] = useState(false)
   const [halted, setHalted] = useState(false)
   const [bidError, setBidError] = useState(false)
+  const [delivery, setDelivery] = useState<{ x: number; y: number } | null>(null)
+  const [coinGain, setCoinGain] = useState<CoinGain | null>(null)
+  const reducedMotion = useReducedMotion()
   const visited = useRef(false)
-  const lastPlacedId = useRef<string | null>(null)
+  const screenRef = useRef<HTMLElement>(null)
+  const targetRef = useRef<HTMLDivElement>(null)
+  const lotRef = useRef<HTMLDivElement>(null)
+  const priceRef = useRef<HTMLDivElement>(null)
+  const coinTargetRef = useRef<HTMLImageElement>(null)
+  const deliveringRef = useRef(false)
+  const coinGainSequence = useRef(0)
   const strikingRef = useRef(false)
   const strikeTimer = useRef<number | null>(null)
   const rosterRef = useRef<HTMLDivElement>(null)
+  const rosterDrag = useRef<{ pointerId: number; x: number; y: number; scrollLeft: number; scale: number; moved: boolean } | null>(null)
+  const rosterClickSuppressed = useRef(false)
   const bubbleRef = useRef<HTMLParagraphElement>(null)
+
+  useEffect(() => {
+    const screen = screenRef.current
+    if (!screen) return
+    const resize = () => setSceneHeight(screen.clientHeight)
+    const observer = new ResizeObserver(resize)
+    observer.observe(screen)
+    resize()
+    return () => observer.disconnect()
+  }, [])
 
   useEffect(() => {
     if (visited.current) return
@@ -78,45 +117,34 @@ export default function AuctionScreen() {
   }, [visitMarket])
 
   const active = auction.active
-  const available = Object.entries(craftedItems).filter(([id, item]) =>
-    Boolean(item.liquidSnapshot) && (inventory[id] ?? 0) > 0
-      && !(active?.status === 'pending' && active.itemId === id))
+  const available = useMemo(() => Object.entries(craftedItems).filter(([id, item]) =>
+    Boolean(item.liquidSnapshot) && (inventory[id] ?? 0) > 0), [craftedItems, inventory])
   const selected = tradeItemId ? available.find(([id]) => id === tradeItemId) : undefined
   const selectedId = selected?.[0] ?? null
   const item = active ? craftedItems[active.itemId] : selected?.[1]
-  const participants: readonly AuctionParticipant[] = active?.participants ?? TRADE_SETTINGS.participants
+  const participants: readonly AuctionParticipant[] = active?.participants ?? getAuctionParticipants()
   const bids = active?.bids ?? []
   const lastBid = bids[bids.length - 1]
   const leader = participants.find(participant => participant.id === lastBid?.participantId)
   const speaker = participants.find(participant => participant.id === speakerId)
-  const appraisal = active?.appraisal ?? (item ? getAppraisal(item) : 0)
-  const opening = active?.opening ?? Math.round(appraisal * TRADE_SETTINGS.openingMultiplier)
-  const choices = auctionMinimums(appraisal)
-  const minimum = active?.minimum ?? choices.find(choice => choice.id === minimumId)?.amount ?? 0
+  const appraisalRecord = item && appraisals[item.id]
+  const isAppraised = appraisalRecord?.status === 'completed'
+  const appraisal = active?.appraisal ?? (appraisalRecord?.status === 'completed' ? appraisalRecord.finalPrice : 0)
+  const opening = active?.opening ?? appraisal
+  const minimum = active?.minimum ?? appraisal
   const gaugeMaximum = active?.gaugeMaximum ?? auctionGaugeMaximum(appraisal, minimum, [...participants])
   const current = lastBid?.amount ?? 0
   const cleared = Boolean(lastBid) && current >= minimum
   const proposed = current < minimum ? Math.max(lastBid ? current + TRADE_SETTINGS.bidIncrement : opening, minimum) : current + TRADE_SETTINGS.bidIncrement
 
   useEffect(() => {
-    if (active) return
-    if (!selectedId) {
-      lastPlacedId.current = null
-      return
-    }
-    if (lastPlacedId.current === selectedId) return
-    lastPlacedId.current = selectedId
-    playStoneDropSound()
-  }, [active, selectedId])
-
-  useEffect(() => {
     if (!active || active.status !== 'pending' || active.phase !== 'live' || striking || halted || bidError) return
     const timer = window.setTimeout(() => {
       if (strikingRef.current) return
-      const before = useAppStore.getState().auction.active?.bids.length
+      const before = useAppStore.getState().auction.active?.bids.length ?? 0
       const result = advanceAuction()
       if (!result.ok) { setBidError(true); setNotice(`입찰을 저장하지 못했습니다. (${result.reason})`) }
-      else if (useAppStore.getState().auction.active?.bids.length !== before) playAuctionSound('tap.mp3')
+      else playNewAuctionBidSounds(before)
     }, 850)
     return () => window.clearTimeout(timer)
   }, [active, advanceAuction, striking, halted, bidError])
@@ -140,6 +168,12 @@ export default function AuctionScreen() {
     if (strikeTimer.current !== null) window.clearTimeout(strikeTimer.current)
   }, [])
 
+  useEffect(() => {
+    if (!coinGain) return
+    const timer = window.setTimeout(() => setCoinGain(null), 1100)
+    return () => window.clearTimeout(timer)
+  }, [coinGain])
+
   const updatePointer = () => {
     const track = rosterRef.current
     const bubble = bubbleRef.current
@@ -152,41 +186,132 @@ export default function AuctionScreen() {
   }
   useEffect(updatePointer, [speakerId, active?.status])
 
+  const startRosterDrag = (event: PointerEvent<HTMLDivElement>) => {
+    if (deliveringRef.current || !event.isPrimary || event.button !== 0) return
+    const track = event.currentTarget
+    rosterClickSuppressed.current = false
+    rosterDrag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY,
+      scrollLeft: track.scrollLeft, scale: track.clientWidth / track.getBoundingClientRect().width, moved: false }
+  }
+  const moveRosterDrag = (event: PointerEvent<HTMLDivElement>) => {
+    const drag = rosterDrag.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    const dx = event.clientX - drag.x
+    if (!drag.moved) {
+      if (Math.abs(dx) <= 6 || Math.abs(dx) <= Math.abs(event.clientY - drag.y)) return
+      drag.moved = true
+      rosterClickSuppressed.current = true
+      event.currentTarget.classList.add('is-dragging')
+      event.currentTarget.setPointerCapture(event.pointerId)
+    }
+    event.preventDefault()
+    event.currentTarget.scrollLeft = drag.scrollLeft - dx * drag.scale
+  }
+  const endRosterDrag = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.type === 'lostpointercapture' && event.target !== event.currentTarget) return
+    if (rosterDrag.current?.pointerId !== event.pointerId) return
+    rosterDrag.current = null
+    event.currentTarget.classList.remove('is-dragging')
+  }
+
   const start = () => {
     if (!selected) return
-    const result = startAuction(selected[0], minimum)
-    if (!result.ok) setNotice(`경매를 시작하지 못했습니다. (${result.reason})`)
+    const result = startAuction(selected[0])
+    if (!result.ok) setNotice(result.reason === 'noTicket' ? '경매권이 부족합니다. 경매 시작에는 경매권 1장이 필요해요.' : `경매를 시작하지 못했습니다. (${result.reason})`)
     else { setNotice(''); setSpeakerId(null) }
   }
   const extraBid = () => {
+    const before = useAppStore.getState().auction.active?.bids.length ?? 0
     const result = callAuctionBid()
     if (!result.ok) setNotice(`추가 호가를 처리하지 못했습니다. (${result.reason})`)
     else {
       setNotice('')
-      if (useAppStore.getState().auction.active?.extraBidOutcome === 'accepted') playAuctionSound('tap.mp3')
+      playNewAuctionBidSounds(before)
     }
+  }
+  const showCoinGain = (from: number, to: number) => {
+    playCoinSound()
+    const screen = screenRef.current
+    const source = priceRef.current
+    const target = coinTargetRef.current
+    if (!screen || !source || !target) {
+      console.warn('경매 골드 획득 연출의 위치를 찾지 못했습니다.')
+      return
+    }
+    const bounds = screen.getBoundingClientRect()
+    const start = source.getBoundingClientRect()
+    const end = target.getBoundingClientRect()
+    const scale = screen.clientWidth / bounds.width
+    setCoinGain({
+      id: ++coinGainSequence.current, from, to,
+      x: (start.left + start.width / 2 - bounds.left) * scale,
+      y: (start.top + start.height / 2 - bounds.top) * scale,
+      targetX: (end.left + end.width / 2 - bounds.left) * scale,
+      targetY: (end.top + end.height / 2 - bounds.top) * scale,
+    })
   }
   const strike = () => {
     if (strikingRef.current) return
     strikingRef.current = true
     setHalted(true)
     setStriking(true)
+    // The impact is at 70% of the first swing; settle after both swings finish.
     strikeTimer.current = window.setTimeout(() => {
-      playAuctionSound('thud.mp3')
-      const result = settleAuction()
-      if (!result.ok) setNotice(`경매 정산을 저장하지 못했습니다. 다시 쳐 주세요. (${result.reason})`)
-      strikingRef.current = false
-      setStriking(false)
-      strikeTimer.current = null
-    }, 210)
+      playAuctionSound('hammering.mp3')
+      strikeTimer.current = window.setTimeout(() => {
+        const before = useAppStore.getState()
+        const result = settleAuction()
+        if (!result.ok) setNotice(`경매 정산을 저장하지 못했습니다. 다시 쳐 주세요. (${result.reason})`)
+        else {
+          setNotice('')
+          const coins = useAppStore.getState().coins
+          if (before.auction.active?.status === 'pending' && coins > before.coins) showCoinGain(before.coins, coins)
+        }
+        strikingRef.current = false
+        setStriking(false)
+        strikeTimer.current = null
+      }, HAMMER_STRIKE_MS * 1.3 + 50)
+    }, HAMMER_STRIKE_MS * .7)
+  }
+  const finishDismiss = () => {
+    const winnerId = useAppStore.getState().auction.active?.result.winnerId
+    const result = dismissAuction()
+    deliveringRef.current = false
+    setDelivery(null)
+    if (!result.ok) setNotice(`결과를 저장하지 못했습니다. (${result.reason})`)
+    else {
+      if (winnerId) playAuctionSound('merchant_open.mp3')
+      setNotice(''); setTradeItemId(null); setSpeakerId(null); setHalted(false); setBidError(false)
+    }
   }
   const dismiss = () => {
-    const result = dismissAuction()
-    if (!result.ok) setNotice(`결과를 저장하지 못했습니다. (${result.reason})`)
-    else { setNotice(''); setTradeItemId(null); setSpeakerId(null); setHalted(false); setBidError(false) }
+    if (deliveringRef.current) return
+    const settled = useAppStore.getState().auction.active
+    if (settled?.status !== 'settled') return
+    const winnerId = settled.result.winnerId
+    if (!winnerId || reducedMotion) { finishDismiss(); return }
+    const screen = screenRef.current
+    const lot = lotRef.current
+    const track = rosterRef.current
+    const bidder = Array.from(track?.querySelectorAll<HTMLButtonElement>('[data-bidder]') ?? [])
+      .find(button => button.dataset.bidder === winnerId)
+    const portrait = bidder?.querySelector('.auction-portrait')
+    if (!screen || !lot || !track || !bidder || !portrait) {
+      console.warn('낙찰자에게 마법석을 전달할 위치를 찾지 못했습니다.', winnerId)
+      finishDismiss()
+      return
+    }
+    track.scrollLeft = bidder.offsetLeft - (track.clientWidth - bidder.offsetWidth) / 2
+    const start = lot.getBoundingClientRect()
+    const end = portrait.getBoundingClientRect()
+    const scale = screen.clientWidth / screen.getBoundingClientRect().width
+    deliveringRef.current = true
+    setSpeakerId(winnerId)
+    setDelivery({ x: (end.left + end.width / 2 - start.left - start.width / 2) * scale,
+      y: (end.top + end.height / 2 - start.top - start.height / 2) * scale })
   }
   const winner = active?.participants.find(participant => participant.id === active.result.winnerId)
-  const canStrike = active?.status === 'pending' && (Boolean(lastBid) || active.phase === 'waiting')
+  const canStrike = active?.status === 'pending'
   const speakerDetails = speaker && TRADE_SETTINGS.participants.find(candidate => candidate.id === speaker.id)
   const speech = active?.extraBidOutcome === 'none' ? '팻말을 든 사람이 없어요.'
     : speaker ? (item && participantMatches(item, speaker) ? speaker.line ?? speakerDetails?.line ?? '찾고 있던 마법석이에요.' : '이 마법석을 눈여겨보고 있어요.')
@@ -196,82 +321,103 @@ export default function AuctionScreen() {
     return bid ? [{ participant, bid }] : []
   }).sort((a, b) => a.bid.amount - b.bid.amount)
 
-  return <main className="auction-screen">
+  return <main ref={screenRef} className={`auction-screen ${delivery ? 'is-delivering' : ''}`}
+    style={{ '--sale-scene-height': `${sceneHeight}px`, '--auction-strike-duration': `${HAMMER_STRIKE_MS}ms` } as CSSProperties}>
     <section className="auction-scene" aria-label="경매장" style={{ backgroundImage: `url("${asset('assets/background/auction_back.png')}")` }}>
-      <TopBar title="마법석 경매" onBack={returnFromTrade} secondaryResource={<>경매권 {auction.tickets}</>} />
+      <TopBar title="마법석 경매" onBack={returnFromTrade} backDisabled={Boolean(delivery)} coinGain={coinGain} coinTargetRef={coinTargetRef}
+        secondaryResource={<><img className="auction-ticket-icon" src={asset('assets/particle/ticket.png')} alt="경매권" draggable={false} />{auction.tickets}</>} />
       <div className="auction-roster">
-        <button type="button" className="auction-arrow" aria-label="이전 입찰자" onClick={() => rosterRef.current?.scrollBy({ left: -180, behavior: 'smooth' })}>‹</button>
-        <div className="auction-roster-track" ref={rosterRef} onScroll={updatePointer} aria-label="입찰자 프로필">
+        <button type="button" className="auction-arrow" disabled={Boolean(delivery)} aria-label="이전 입찰자" onClick={() => rosterRef.current?.scrollBy({ left: -180, behavior: 'smooth' })}>‹</button>
+        <div className="auction-roster-track" ref={rosterRef} onScroll={updatePointer} aria-label="입찰자 프로필"
+          onPointerDown={startRosterDrag} onPointerMove={moveRosterDrag} onPointerUp={endRosterDrag}
+          onPointerCancel={endRosterDrag} onLostPointerCapture={endRosterDrag}
+          onClickCapture={event => {
+            if (event.detail !== 0 && rosterClickSuppressed.current) { event.preventDefault(); event.stopPropagation() }
+          }}>
           {participants.map(participant => <button key={participant.id} type="button" data-bidder={participant.id}
+            disabled={Boolean(delivery)}
             className={`auction-bidder ${lastBid?.participantId === participant.id ? 'is-leading' : ''}`}
             onClick={() => setSpeakerId(participant.id)} aria-pressed={speakerId === participant.id}>
             <Portrait participant={participant} /><strong>{participant.name}</strong><small>{participant.preference}</small>
           </button>)}
         </div>
-        <button type="button" className="auction-arrow" aria-label="다음 입찰자" onClick={() => rosterRef.current?.scrollBy({ left: 180, behavior: 'smooth' })}>›</button>
+        <button type="button" className="auction-arrow" disabled={Boolean(delivery)} aria-label="다음 입찰자" onClick={() => rosterRef.current?.scrollBy({ left: 180, behavior: 'smooth' })}>›</button>
       </div>
       <p className={`auction-bubble ${speaker && active?.extraBidOutcome !== 'none' ? 'has-speaker' : ''}`} ref={bubbleRef}
         style={{ '--speaker-x': `${pointerX}%` } as CSSProperties} role="status">{speech}</p>
-      {item && <div className="auction-lot"><Stone item={item} className="h-full w-full" /></div>}
-      <button type="button" className={`auction-hammer ${striking ? 'is-striking' : ''}`} disabled={!canStrike || striking}
-        onClick={strike} data-suppress-tap-sfx="true" aria-label="경매봉 치기">
+      <div ref={targetRef} className="trade-stone-target auction-stone-target" aria-hidden />
+      {item && <div key={item.id} ref={lotRef} className={`auction-lot ${delivery ? 'is-delivering' : ''}`}>
+        <motion.div className="auction-lot-content" initial={false}
+          animate={delivery ? { x: [0, delivery.x * .5, delivery.x], y: [0, delivery.y * .4 - 30, delivery.y],
+            scale: [1, .65, .05], opacity: [1, 1, 0] } : { x: 0, y: 0, scale: 1, opacity: 1 }}
+          transition={{ duration: reducedMotion ? 0 : .7, ease: 'easeInOut' }}
+          onAnimationComplete={() => { if (delivery) finishDismiss() }}>
+          <div className="sale-stone-landing"><TradeStoneIcon item={item} className="h-full w-full" /></div>
+          <StonePriceTag appraisal={appraisalRecord} rarity={item.rarity ?? 'common'} />
+        </motion.div>
+      </div>}
+      {active && <button type="button" className={`auction-hammer ${striking ? 'is-striking' : ''}`} disabled={!canStrike || striking}
+        onClick={strike} data-suppress-tap-sfx="true" aria-label="경매봉 치기"
+        aria-describedby={canStrike && !striking ? 'auction-hammer-tooltip' : undefined}>
         <img src={asset('assets/particle/aution_bong.png')} alt="" draggable={false} />
-        <i className="auction-anvil" aria-hidden="true" />
-      </button>
-      {canStrike && !cleared && <p className="auction-hammer-warning">지금 마감하면 유찰</p>}
+        {canStrike && !striking && <span id="auction-hammer-tooltip" className="auction-hammer-tooltip" role="tooltip">{cleared ? '낙찰' : '유찰'}</span>}
+      </button>}
     </section>
 
-    <section className={`auction-stage ${cleared ? 'is-cleared' : ''}`} aria-label="가격과 거래 조작">
-      <div className="auction-price-header"><div><strong>최고 입찰가</strong><small>{leader?.name ?? '입찰 대기 중'}</small></div>
-        <div className="auction-price"><b>{lastBid ? <GoldAmount amount={current} /> : '—'}</b>
-          {lastBid && <small>{cleared ? '낙찰 가능' : <>기준까지 <GoldAmount amount={minimum - current} /></>}</small>}</div>
+    {item && <section className={`auction-stage ${active ? 'has-auction' : ''} ${cleared ? 'is-cleared' : ''}`} aria-label="가격과 거래 조작">
+      {active && <><div className="auction-price-header"><strong>최고 입찰가{leader && <> · <span className="auction-leader"><Portrait participant={leader} />{leader.name}</span></>}</strong>
+        <div className="auction-price" ref={priceRef}><b>{lastBid ? <GoldAmount amount={current}><AnimatedNumber value={current} reducedMotion={reducedMotion} /></GoldAmount> : '—'}</b>
+          {lastBid && !cleared && <small>기준까지 <GoldAmount amount={minimum - current} /></small>}</div>
       </div>
-      {item && <><div className="auction-gauge" aria-label="입찰자별 호가와 낙찰 기준선">
-        <div className="auction-track"><span style={{ width: `${Math.min(100, current / gaugeMaximum * 100)}%` }} /></div>
-        <div className="auction-threshold" style={{ left: `${minimum / gaugeMaximum * 100}%` }}><b>낙찰 기준 <GoldAmount amount={minimum} /></b></div>
+      <div className="auction-gauge" aria-label="입찰자별 호가와 낙찰 기준선">
+        <div className="auction-track"><span style={{ width: `${auctionGaugePosition(current, minimum, gaugeMaximum)}%` }} /></div>
+        <div className="auction-threshold"><b>낙찰 기준 <GoldAmount amount={minimum} /></b></div>
         {latestBids.map(({ participant, bid }, index) => <div key={participant.id}
           className={`auction-marker ${participant.id === lastBid?.participantId ? 'is-leading' : ''}`}
-          style={{ left: `${bid.amount / gaugeMaximum * 100}%`, bottom: `${15 + index % 2 * 29}px` }}>
+          style={{ left: `${auctionGaugePosition(bid.amount, minimum, gaugeMaximum)}%`, bottom: `${14 + index % 2 * 18}px` }}>
           <Portrait participant={participant} />
         </div>)}
-      </div>
-      <div className="auction-gauge-labels"><span>시작가 <GoldAmount amount={opening} /></span><span>감정가 <GoldAmount amount={appraisal} /></span></div></>}
-      <div className="auction-lotline">
-        <div><strong>{item?.name ?? '출품할 마법석을 골라 주세요'}</strong>
-          {item && <small>{STONE_FRAMES[item.frame ?? 'classic'].name} 틀 · {item.runeBoard?.effects.map(effect => RUNE_EFFECT_NAMES[effect]).join(' · ') || '각인 없음'}</small>}</div>
-        {!active && <button type="button" className="auction-thin" onClick={() => setPickerOpen(true)}>돌 바꾸기</button>}
-      </div>
+      </div></>}
+      <StoneAppraisalCard item={item} appraisal={appraisalRecord} compact={Boolean(active)} />
+    </section>}
+
+    <div className="auction-bottom">
+      <section className="auction-controls" aria-label="경매 출품과 결과">
       {!active && <>
-        <div className="auction-choices" aria-label="낙찰 기준가 설정">{choices.map(choice =>
-          <button key={choice.id} type="button" disabled={!item} aria-pressed={minimumId === choice.id} onClick={() => setMinimumId(choice.id)}>
-            {item ? <GoldAmount amount={choice.amount} /> : '—'}<span className="auction-choice-label">{choice.label}</span>
-          </button>)}</div>
-        <button className="auction-action" type="button" disabled={!selected || !marketReady || auction.tickets < 1} onClick={start}>경매 시작 · 경매권 1장</button>
-        {auction.tickets < 1 && <p className="auction-caption">경매권이 부족합니다.</p>}
+        {item && !isAppraised && <button type="button" className="auction-action"
+          onClick={() => setScreen('sale')}>이 마법석 감정하기</button>}
+        {item && isAppraised && <>
+          <button className="auction-action auction-start trade-auction-button" type="button" disabled={!selected || !marketReady || auction.tickets < 1}
+            aria-label="경매 시작, 경매권 1장 소모" onClick={start}>
+            <span>경매 시작</span><img src={asset('assets/particle/ticket.png')} alt="" draggable={false} /><span>-1</span>
+          </button>
+        </>}
       </>}
       {active?.status === 'pending' && <>
         {bidError && <button className="auction-action" type="button" onClick={() => { setNotice(''); setBidError(false) }}>입찰 다시 시도</button>}
         {active.phase === 'waiting' && active.extraBidOutcome === null && <button className="auction-action" type="button" onClick={extraBid}><GoldAmount amount={proposed} /> 한 번 더 부르기</button>}
       </>}
       {active?.status === 'settled' && <>
-        <p className="auction-result">{active.result.winnerId
-          ? <>낙찰 · {winner?.name ?? active.result.winnerId}<br />낙찰가 <GoldAmount amount={active.result.price} /> · 획득 <GoldAmount amount={active.result.price} /></>
-          : <>유찰 · 마법석은 가방에 남아요.</>}</p>
-        <button type="button" className="auction-action" onClick={dismiss}>확인하고 새 경매 열기</button>
+        <span className="sr-only" role="status">{active.result.winnerId ? `${winner?.name ?? active.result.winnerId}에게 낙찰되었습니다.` : '유찰되었습니다. 마법석이 가방으로 돌아갑니다.'}</span>
+        <button type="button" className="auction-action" disabled={Boolean(delivery)} onClick={dismiss}>확인하고 새 경매 열기</button>
       </>}
       {notice && <p role="alert" className="auction-error">{notice}</p>}
-    </section>
-
-    {pickerOpen && <div className="auction-modal-backdrop" onClick={() => setPickerOpen(false)}>
-      <section className="auction-modal" role="dialog" aria-modal="true" aria-label="출품할 마법석" onClick={event => event.stopPropagation()}>
-        <header><h2>출품할 마법석</h2><button className="auction-thin" type="button" onClick={() => setPickerOpen(false)}>닫기</button></header>
-        {available.length === 0 ? <p>출품할 마법석이 없어요.</p> : available.map(([id, candidate]) =>
-          <button className="auction-item" key={id} type="button" onClick={() => { setTradeItemId(id); setPickerOpen(false); setNotice('') }}>
-            <Stone item={candidate} className="h-12 w-12" /><span><strong>{candidate.name}</strong>
-              <small>{STONE_FRAMES[candidate.frame ?? 'classic'].name} 틀 · {candidate.runeBoard?.effects.map(effect => RUNE_EFFECT_NAMES[effect]).join(' · ') || '각인 없음'}</small></span>
-            <b><GoldAmount amount={getAppraisal(candidate)} /></b>
-          </button>)}
       </section>
+      <TradeStoneBag items={available} selectedId={active?.itemId ?? selectedId} appraisals={appraisals} targetRef={targetRef}
+        disabled={Boolean(active)} showBackground={false} reservedId={active?.status === 'pending' ? active.itemId : undefined}
+        onSelect={id => {
+          if (useAppStore.getState().auction.active) return
+          setTradeItemId(id); setNotice('')
+        }} />
+    </div>
+    {coinGain && !reducedMotion && <div className="auction-coin-flight" aria-hidden="true">
+    {Array.from({ length: 7 }, (_, index) => <motion.img key={`${coinGain.id}-${index}`}
+      src={asset('assets/particle/money.png')} alt="" draggable={false}
+      initial={{ x: coinGain.x - 11, y: coinGain.y - 11, scale: .6, opacity: 0 }}
+      animate={{ x: [coinGain.x - 11, coinGain.x + (index % 3 - 1) * 16, coinGain.targetX - 11],
+        y: [coinGain.y - 11, coinGain.y + 24 + index % 2 * 12, coinGain.targetY - 11],
+        scale: [.6, 1, .65], opacity: [0, 1, 1, 0] }}
+      transition={{ duration: .65, delay: index * .055, ease: 'easeIn' }} />)}
     </div>}
   </main>
 }

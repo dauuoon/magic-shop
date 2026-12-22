@@ -8,7 +8,7 @@ import { REGIONS } from '../data/regions'
 import ParticlesCanvas from './ParticlesCanvas'
 import SoftGlow from './SoftGlow'
 import { ITEMS, MATERIAL_ITEM_IDS, TRACE_ITEM_BY_STAGE } from '../data/items'
-import { EXPEDITION_REWARD_DRAFT } from '../data/drops'
+import { EXPEDITION_REWARD_DRAFT, rollExplorationAuctionTickets } from '../data/drops'
 import { HIDDEN_STAGE_BALANCE } from '../data/hiddenStage'
 import { getRarityByItemId, RESULT_RARITY_UI, SPIRIT_RARITY_TOKENS } from '../data/rarity'
 import type { SpiritRarity } from '../types/game'
@@ -40,6 +40,7 @@ type ExploreResult = {
   gold: number
   materials: number
   mana: number
+  auctionTickets: number
   etcRewards: Array<{ id: string; name: string; count: number; iconSrc: string; rarity: SpiritRarity }>
   itemRewards: Array<{ id: string; name: string; count: number; iconSrc: string; category: '재료' | '기타'; rarity: SpiritRarity }>
 }
@@ -418,6 +419,7 @@ export default function AdventureMapScreen({
   const addItem = useAppStore((s) => s.addItem)
   const consumeItem = useAppStore((s) => s.consumeItem)
   const addCoins = useAppStore((s) => s.addCoins)
+  const grantAuctionTicket = useAppStore((s) => s.grantAuctionTicket)
   const addMana = useAppStore((s) => s.addMana)
   const gainExp = useAppStore((s) => s.gainExp)
   const hiddenStageFirstClearByRegion = useAppStore((s) => s.hiddenStageFirstClearByRegion)
@@ -431,6 +433,7 @@ export default function AdventureMapScreen({
   const [showExitConfirm, setShowExitConfirm] = useState(false)
   const [showResult, setShowResult] = useState(false)
   const [result, setResult] = useState<ExploreResult | null>(null)
+  const [rewardError, setRewardError] = useState('')
   const [activeEvent, setActiveEvent] = useState<ActiveEventState | null>(null)
   const [showLevelUpBadge, setShowLevelUpBadge] = useState(false)
   const [floatingRewardToasts, setFloatingRewardToasts] = useState<FloatingRewardToast[]>([])
@@ -458,7 +461,8 @@ export default function AdventureMapScreen({
   const spiritMiniGameSuccessTimerRef = useRef<number | null>(null)
   const spiritPlanRef = useRef<ExplorationSpiritPlan | null>(null)
   const eventKindHistoryRef = useRef<ActiveEventState['kind'][]>([])
-  const hiddenResultGrantLockRef = useRef(false)
+  const resultGrantLockRef = useRef(false)
+  const hiddenRewardResultRef = useRef<ExploreResult | null>(null)
   const merchantEncounteredRef = useRef(false)
 
   const remaining = Math.max(0, TOTAL_EXPLORES - used)
@@ -931,6 +935,7 @@ export default function AdventureMapScreen({
       gold: EXPEDITION_REWARD_DRAFT.baseGoldMin + Math.floor(Math.random() * (EXPEDITION_REWARD_DRAFT.baseGoldMax - EXPEDITION_REWARD_DRAFT.baseGoldMin + 1)) + baseGold,
       materials: materialTotal,
       mana: Math.random() < EXPEDITION_REWARD_DRAFT.manaSingleDropChancePerExpedition ? 1 : 0,
+      auctionTickets: rollExplorationAuctionTickets(),
       etcRewards,
       itemRewards,
     }
@@ -972,6 +977,7 @@ export default function AdventureMapScreen({
       gold: profile.gold,
       materials: materialTotal,
       mana,
+      auctionTickets: rollExplorationAuctionTickets(),
       etcRewards: [],
       itemRewards: materialRewards,
     }
@@ -1221,6 +1227,7 @@ export default function AdventureMapScreen({
       exp: plan.expByStep.reduce((sum, n) => sum + n, 0),
       gold: plan.goldByStep.reduce((sum, n) => sum + n, 0),
       mana: plan.manaByStep.reduce((sum, n) => sum + n, 0),
+      auctionTickets: plan.result.auctionTickets,
       materials: materialTotal,
       etcRewards,
       itemRewards,
@@ -1229,14 +1236,24 @@ export default function AdventureMapScreen({
 
   const finalizeExploreResult = useCallback(() => {
     pendingFinalResultRef.current = false
+    if (resultGrantLockRef.current) return
+    const regionId = region?.id
+    const isFirstClear = regionId ? !hiddenStageFirstClearByRegion[regionId] : false
+    const plannedResult = isHiddenStage
+      ? hiddenRewardResultRef.current ?? (hiddenRewardResultRef.current = buildHiddenStageRewardResult(isFirstClear))
+      : ensureExplorationRewardPlan().result
+    if (plannedResult.auctionTickets > 0) {
+      const granted = grantAuctionTicket()
+      if (!granted.ok) {
+        setRewardError('경매권 보상을 저장하지 못했어요. 다시 시도해 주세요.')
+        return
+      }
+    }
+    resultGrantLockRef.current = true
+    setRewardError('')
 
     if (isHiddenStage) {
-      if (hiddenResultGrantLockRef.current) return
-      hiddenResultGrantLockRef.current = true
-
-      const regionId = region?.id
-      const isFirstClear = regionId ? !hiddenStageFirstClearByRegion[regionId] : false
-      const hiddenResult = buildHiddenStageRewardResult(isFirstClear)
+      const hiddenResult = plannedResult
 
       const levelUpInfo = gainExp(hiddenResult.exp)
       if (levelUpInfo) {
@@ -1273,6 +1290,14 @@ export default function AdventureMapScreen({
           text: `마나 +${hiddenResult.mana}`,
           iconPath: 'assets/particle/gem.png',
           colors: FLOATING_TOAST_COLORS.mana,
+        })
+      }
+
+      if (hiddenResult.auctionTickets > 0) {
+        hiddenToastEntries.push({
+          text: '경매권 +1',
+          iconPath: 'assets/particle/ticket.png',
+          colors: FLOATING_TOAST_COLORS.gold,
         })
       }
 
@@ -1314,6 +1339,13 @@ export default function AdventureMapScreen({
     if (!plan) return
 
     const deferredEtcEntries: FloatingRewardToastEntry[] = []
+    if (plannedResult.auctionTickets > 0) {
+      deferredEtcEntries.push({
+        text: '경매권 +1',
+        iconPath: 'assets/particle/ticket.png',
+        colors: FLOATING_TOAST_COLORS.gold,
+      })
+    }
     for (const item of plan.items) {
       if (item.category !== '기타') continue
       const totalDeferredAmount = item.countsByStep.reduce((sum, n) => sum + n, 0)
@@ -1358,6 +1390,7 @@ export default function AdventureMapScreen({
     buildHiddenStageRewardResult,
     buildResultFromPlan,
     gainExp,
+    grantAuctionTicket,
     getRarityToastColors,
     hiddenStageFirstClearByRegion,
     initializeExplorationRewardPlan,
@@ -2406,6 +2439,13 @@ export default function AdventureMapScreen({
           <span>레벨업!</span>
         </motion.div>
       )}
+
+      {rewardError && <div className="absolute inset-0 z-[40] bg-black/70 flex items-center justify-center px-5">
+        <div className="rounded-xl border border-[#e4cda1]/40 bg-[#2b1c31] p-5 text-center text-[#efd8ab]">
+          <p role="alert">{rewardError}</p>
+          <button type="button" className="mt-3 rounded-lg bg-[#775744] px-4 py-2 font-bold" onClick={finalizeExploreResult}>보상 저장 다시 시도</button>
+        </div>
+      </div>}
 
       {showExitConfirm && (
         <ExitConfirmModal
@@ -3469,6 +3509,7 @@ function ResultModal({
     { label: '골드', value: result.gold, iconSrc: a('assets/particle/money.png') },
     { label: '마나', value: result.mana, iconSrc: a('assets/particle/gem.png') },
     { label: '재료', value: result.materials, iconSrc: a('assets/particle/in_icon.png') },
+    ...(result.auctionTickets > 0 ? [{ label: '경매권', value: result.auctionTickets, iconSrc: a('assets/particle/ticket.png') }] : []),
     ...result.etcRewards.map((reward) => ({
       label: `[${SPIRIT_RARITY_TOKENS[reward.rarity].ko}]${reward.name}`,
       value: reward.count,

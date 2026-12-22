@@ -2,7 +2,9 @@
   position: relative;
   width: 100%;
   height: 100%;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
   color: #f9e7c7;
   background: #171127;
 }
@@ -13,6 +15,7 @@
   width: 100%;
   height: 100%;
   object-fit: fill;
+  clip-path: inset(0 0 22% 0);
 }
 
 .sale-layout,
@@ -119,9 +122,10 @@
   opacity: 0;
   animation: sale-speech-reveal 1ms linear forwards;
 }
-.sale-speech-preference-start {
+.sale-speech-preference {
   display: inline-block;
   white-space: nowrap;
+  font-weight: 800;
 }
 .sale-speech-icon {
   display: inline-flex;
@@ -139,7 +143,7 @@
   stroke-linejoin: round;
 }
 .sale-frame-icon { stroke-width: 2; }
-.sale-rune-icon { stroke-width: 5; }
+.sale-rune-icon { fill: none; stroke: currentColor; stroke-width: 3.5; stroke-linecap: round; }
 @keyframes sale-speech-reveal {
   to { opacity: 1; }
 }
@@ -181,9 +185,9 @@
 }
 @keyframes sale-serena-blink {
   0%, 85%, 100% { background-position: 0 0; }
-  88% { background-position: 33.333333% 0; }
-  91% { background-position: 66.666667% 0; }
-  94% { background-position: 100% 0; }
+  88% { background-position: 33.203125% 0; }
+  91% { background-position: 66.40625% 0; }
+  94% { background-position: 99.544271% 0; }
 }
 .sale-appraiser.is-edwin.is-idle .sale-appraiser-portrait {
   background-size: 400% auto;
@@ -202,78 +206,78 @@
 
 .sale-placed-stone {
   position: absolute;
-  top: 57%;
+  top: 59%;
   left: 50%;
-  width: min(25%, 110px);
+  width: min(30%, 132px);
   aspect-ratio: 1;
   transform: translate(-50%, -50%);
+  transition: transform .32s ease;
   filter: drop-shadow(0 9px 5px #0e0618aa);
 }
+.sale-placed-stone.is-inspecting { transform: translate(-50%, -50%) scale(1.5); }
 
-.sale-hotspot-frame,
-.sale-hotspot-engraving {
+.sale-magnifier {
   position: absolute;
-  z-index: 2;
+  top: 72%;
+  left: 90%;
+  z-index: 3;
+  width: 58%;
+  min-width: 44px;
+  aspect-ratio: 1;
   padding: 0;
   border: 0;
   background: transparent;
+  pointer-events: auto;
+  cursor: pointer;
 }
-.sale-hotspot-frame {
-  inset: -50%;
-  pointer-events: none;
+.sale-magnifier img {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 0 6px #ffdf9a88);
 }
-.sale-frame-touch { position: absolute; pointer-events: auto; }
-.sale-frame-touch.is-top { top: 0; left: 0; width: 100%; height: 33.333%; }
-.sale-frame-touch.is-right { top: 33.333%; right: 0; width: 33.333%; height: 33.333%; }
-.sale-frame-touch.is-bottom { bottom: 0; left: 0; width: 100%; height: 33.333%; }
-.sale-frame-touch.is-left { top: 33.333%; left: 0; width: 33.333%; height: 33.333%; }
-.sale-hotspot-engraving {
-  inset: 18%;
+.sale-magnifier:not(:disabled):not(.is-inspecting) img { animation: sale-magnifier-hint 2s ease-in-out infinite; }
+.sale-magnifier.is-inspecting {
+  cursor: grab;
+  touch-action: none;
+}
+.sale-magnifier.is-inspecting:active { cursor: grabbing; }
+.sale-magnifier:focus-visible { outline: 2px solid #ffdf9a; border-radius: 50%; }
+@keyframes sale-magnifier-hint {
+  50% { filter: drop-shadow(0 0 10px #ffe3abb3); }
+}
+.sale-inspection { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+
+.sale-feature-choice {
+  position: absolute;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 3px 6px;
+  border: 1px solid #cba471aa;
+  border-radius: 5px;
+  color: #fff0ce;
+  background: #34202bdd;
+  font-size: 10px;
+  white-space: nowrap;
+  transform: translate(-50%, -145%);
   pointer-events: auto;
 }
-.sale-feature-pulse {
+.sale-feature-choice.is-below { transform: translate(-50%, 25%); }
+.sale-feature-choice .sale-feature-icon img { width: 100%; height: 100%; object-fit: contain; }
+.sale-feature-glow {
   position: absolute;
-  width: 16px;
-  height: 16px;
-  border: 2px solid #fff3cd;
-  border-radius: 50%;
-  background: #ffe5a355;
-  box-shadow: 0 0 8px #ffdc94, inset 0 0 5px #fff3cd;
-  animation: sale-feature-hint 1.6s ease-out infinite;
-  pointer-events: none;
-}
-.sale-hotspot-frame .sale-feature-pulse { top: 29%; left: 69%; }
-.sale-hotspot-engraving .sale-feature-pulse { top: 50%; left: 50%; }
-.sale-feature-magnifier {
-  position: absolute;
-  top: 72%;
-  right: -14%;
-  z-index: 3;
-  width: 30%;
-  height: auto;
-  filter: drop-shadow(0 2px 3px #24111a99);
-  pointer-events: none;
-}
-.sale-hotspot-frame.is-matched::after,
-.sale-hotspot-engraving.is-matched::after {
-  content: '';
-  position: absolute;
-  inset: 15%;
+  inset: 4%;
+  z-index: 2;
   border: 2px solid #fff4bf;
-  border-radius: 50%;
+  border-radius: 22%;
   box-shadow: 0 0 18px #ffdf97, inset 0 0 14px #fff3bb;
-  animation: sale-feature-flash .7s ease-out both;
+  animation: sale-feature-flash .8s ease-out both;
   pointer-events: none;
 }
-.sale-hotspot-frame:focus-visible,
-.sale-hotspot-engraving:focus-visible { outline: 2px solid #fff1ba; border-radius: 50%; }
-@keyframes sale-feature-hint {
-  0%, 100% { opacity: .8; transform: translate(-50%, -50%) scale(.75); }
-  65% { opacity: .25; transform: translate(-50%, -50%) scale(1.55); }
-}
+.sale-feature-glow.is-engraving { inset: 28%; border-radius: 50%; }
+.sale-feature-choice:focus-visible { outline: 2px solid #fff1ba; }
 @keyframes sale-feature-flash {
-  from { opacity: 1; transform: scale(.45); }
-  to { opacity: 0; transform: scale(1.5); }
+  from { opacity: 1; transform: scale(.95); }
+  to { opacity: 0; transform: scale(1.15); }
 }
 .sale-stone-landing {
   width: 100%;
@@ -287,17 +291,18 @@
   75% { transform: translateY(1px) rotate(2deg); }
   100% { transform: translateY(0) rotate(0); }
 }
-.sale-drop-zone {
+.trade-stone-target {
   position: absolute;
-  top: 48.2%;
-  left: 16%;
-  width: 68%;
-  height: 19%;
+  top: 59%;
+  left: 50%;
+  width: min(30%, 132px);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
   border: 2px solid transparent;
   border-radius: 50%;
   pointer-events: none;
 }
-.sale-drop-zone.is-target {
+.trade-stone-target.is-target {
   border-color: #ffdfa8;
   background: #ffe1a520;
   box-shadow: 0 0 16px #f7c88877, inset 0 0 14px #f7c88855;
@@ -324,7 +329,7 @@
 
 .sale-offer {
   position: absolute;
-  top: 35%;
+  top: 36%;
   left: 50%;
   display: flex;
   width: min(82%, 350px);
@@ -345,6 +350,12 @@
   align-items: center;
   gap: 8px;
 }
+.stone-appraisal-card { width: 100%; min-width: 0; padding-block: 4px; font-family: "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif; }
+.sale-stone-heading { display: flex; width: 100%; min-width: 0; align-items: center; gap: 5px; }
+.sale-stone-heading strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sale-feature-icon { display: inline-flex; width: 22px; height: 22px; flex: 0 0 auto; }
+.sale-price-breakdown { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; margin-top: 3px; }
+.sale-price-bonus { display: inline-flex; align-items: center; gap: 3px; color: #e6c891; font-size: 11px; white-space: nowrap; }
 
 .sale-stone-copy {
   display: flex;
@@ -357,22 +368,11 @@
 
 .sale-stone-copy strong {
   max-width: 100%;
-  overflow: hidden;
   color: #fff1d2;
-  font-size: 14px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sale-stone-rarity {
-  font-size: 11px;
-}
-
-.sale-stone-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 8px;
+  font-size: 17px;
+  line-height: 1.3;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 .sale-base-price {
@@ -380,7 +380,7 @@
   align-items: center;
   gap: 4px;
   color: #e4cfad;
-  font-size: 12px;
+  font-size: 11px;
 }
 
 .sale-offer-price {
@@ -388,24 +388,18 @@
   flex: 0 0 auto;
   flex-direction: column;
   align-items: flex-end;
+  gap: 4px;
   color: #ffe2a0;
-  font-size: 21px;
+  font-size: 17px;
   font-weight: 700;
+  line-height: 1.1;
 }
 
-.sale-offer-price > span:first-child {
+.sale-offer-label {
   color: #d3b694;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 400;
-}
-
-.sale-offer-price .sale-offer-bonus {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  color: #e6c891;
-  font-size: 10px;
-  font-weight: 400;
+  line-height: 1.2;
 }
 
 .sale-coin {
@@ -440,123 +434,84 @@
 }
 
 .sale-offer-price > .sale-coin img { width: 20px; height: 20px; }
-.sale-proposal-warning,
-.sale-thinking {
-  margin: 0;
-  color: #f3c9b3;
-  font-size: 10px;
-  text-align: center;
-}
-.sale-thinking { padding: 8px; }
 
 .sale-actions button:disabled {
   opacity: .48;
 }
 
-.sale-trade-controls {
+.trade-auction-button,
+.auction-screen .trade-auction-button,
+.sale-actions .trade-auction-button {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  overflow: hidden;
+  padding: 5px 9px;
+  border: 1px solid #dfcfff;
+  border-radius: 7px;
+  color: #34234f;
+  background: linear-gradient(115deg, #c5f5e8, #addcf6 24%, #c4b5ff 50%, #ecc1f5 76%, #c3eee9);
+  box-shadow: inset 0 1px #ffffffcc, 0 0 14px #b6a2ee44;
+  font-family: "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  font-size: 17px !important;
+  font-weight: 800 !important;
+  line-height: 1.2;
+}
+.trade-auction-button > * { position: relative; z-index: 1; }
+.trade-auction-button > span { top: 2px; }
+.trade-auction-button img { width: 25px; height: 25px; object-fit: contain; }
+.trade-auction-button:not(:disabled)::after {
+  content: "";
   position: absolute;
-  top: 63%;
+  z-index: 0;
+  inset: -50% -70%;
+  background: linear-gradient(110deg, transparent 40%, #ffffffa6 49%, #ffffffdd 50%, transparent 60%);
+  transform: translateX(-65%);
+  animation: trade-button-shimmer 3.2s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes trade-button-shimmer {
+  0%, 40% { transform: translateX(-65%); }
+  80%, 100% { transform: translateX(65%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trade-auction-button::after { animation: none !important; }
+}
+
+.sale-bottom {
+  position: absolute;
+  top: 72%;
+  right: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: max(8px, calc(var(--sale-scene-height) * .06 - 44px));
+  pointer-events: auto;
+}
+.sale-bottom.is-empty { top: 78%; gap: 0; }
+.sale-appraisal-controls.is-completed { top: 69%; }
+.sale-appraisal-controls {
+  position: absolute;
+  top: 71%;
   left: 50%;
   width: min(82%, 350px);
   transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  text-align: center;
   pointer-events: auto;
 }
-.sale-trade-controls .sale-proposal-warning { margin-top: 4px; }
-.sale-actions .sale-sell-action {
-  border-color: #ca818a;
-  color: #fff3d3;
-  background: linear-gradient(#8d394b, #5f2334);
-}
-
-.sale-haggle-control {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  padding: 4px 6px;
-  border: 1px solid #cba47180;
-  border-radius: 8px;
-  background: linear-gradient(#74513a, #4a3028);
-}
-.sale-haggle-labels {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 3px;
-  font-size: 11px;
-}
-.sale-haggle-labels > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.sale-haggle-labels .sale-coin {
-  font-size: 12px;
-  font-weight: 700;
-}
-.sale-haggle-labels .sale-coin img { width: 13px; height: 13px; }
-.sale-haggle-range {
-  position: relative;
-  height: 36px;
-}
-.sale-haggle-base-marker {
-  position: absolute;
-  top: 0;
-  left: calc(11px + (100% - 22px) / 3);
-  z-index: 1;
-  height: 8px;
-  border-left: 1px dashed #ffe0ac;
-  pointer-events: none;
-}
-.sale-haggle-control input {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 100%;
-  height: 36px;
-  margin: 0;
-  background: transparent;
-  touch-action: pan-y;
-  cursor: pointer;
-}
-.sale-haggle-control input::-webkit-slider-runnable-track {
-  height: 12px;
-  border: 1px solid #b88d65;
-  border-radius: 999px;
-  background: linear-gradient(to right, #d6a467 0 var(--sale-progress), #4c2b2e var(--sale-progress) 100%);
-  box-shadow: inset 0 1px 3px #1a101aaa;
-}
-.sale-haggle-control input::-moz-range-track {
-  height: 10px;
-  border: 1px solid #b88d65;
-  border-radius: 999px;
-  background: linear-gradient(to right, #d6a467 0 var(--sale-progress), #4c2b2e var(--sale-progress) 100%);
-  box-shadow: inset 0 1px 3px #1a101aaa;
-}
-.sale-haggle-control input::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 22px;
-  height: 22px;
-  margin-top: -6px;
-  border: 2px solid #fff0c8;
-  border-radius: 50%;
-  background: linear-gradient(#f7dc9f, #bc8650);
-  box-shadow: 0 2px 4px #1a101aaa;
-}
-.sale-haggle-control input::-moz-range-thumb {
-  width: 18px;
-  height: 18px;
-  border: 2px solid #fff0c8;
-  border-radius: 50%;
-  background: linear-gradient(#f7dc9f, #bc8650);
-  box-shadow: 0 2px 4px #1a101aaa;
-}
-.sale-haggle-control input:disabled { opacity: .48; }
 
 .sale-actions button {
   display: inline-flex;
-  min-height: 36px;
+  min-height: 44px;
   flex: 1;
   align-items: center;
   justify-content: center;
@@ -567,10 +522,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sale-speech, .sale-speech-character, .sale-stone-landing, .sale-feature-pulse,
+  .sale-speech, .sale-speech-character, .sale-stone-landing, .sale-feature-glow, .trade-price-tag,
+  .sale-magnifier:not(:disabled):not(.is-inspecting) img,
   .sale-appraiser.is-serena.is-idle .sale-appraiser-portrait,
   .sale-appraiser.is-edwin.is-idle .sale-appraiser-portrait { animation: none; }
-  .sale-feature-pulse { transform: translate(-50%, -50%); }
+  .sale-magnifier, .sale-stone-landing, .sale-placed-stone { transition: none; }
   .sale-speech-character { opacity: 1; }
 }
 
@@ -590,14 +546,27 @@
   border-radius: 8px;
   background: #321622ed;
 }
+.sale-expiry-error { position: absolute; z-index: 6; top: 28%; right: 10%; left: 10%; padding: 8px; border-radius: 8px; background: #321622ed; pointer-events: auto; }
 
-.sale-bag {
+.sale-bag-surface {
+  --trade-bag-control-rgb: 69, 48, 61;
+  position: relative;
+  height: calc(var(--sale-scene-height) * .22);
+  overflow: hidden;
+}
+.sale-bag-background {
   position: absolute;
-  top: calc(77% + 20px);
-  right: 2%;
-  left: 2%;
+  bottom: 0;
+  width: 100%;
+  height: var(--sale-scene-height);
+  object-fit: fill;
+}
+.sale-bag {
+  position: relative;
+  width: 96%;
+  margin: 0 auto;
   display: flex;
-  height: 19%;
+  height: 100%;
   align-items: center;
   justify-content: center;
   gap: 2px;
@@ -605,20 +574,23 @@
 }
 
 .sale-bag-items {
-  display: grid;
+  display: flex;
+  min-width: 0;
   width: min(100%, 340px);
   height: 100%;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: center;
-  gap: 2px;
-  transform: translateY(-10px);
+  justify-content: center;
+  gap: 6px;
 }
-.sale-bag-items.is-single .sale-bag-item { grid-column: 2; }
+.sale-bag-viewport { width: min(100%, 340px); min-width: 0; height: 100%; overflow: hidden; touch-action: none; }
+.sale-bag-track { display: flex; width: 100%; height: 100%; }
+.sale-bag-track > .sale-bag-items { flex: 0 0 100%; width: 100%; }
 
 .sale-bag-item {
   display: flex;
   min-width: 0;
-  height: min(100%, 112px);
+  flex: 0 1 108px;
+  height: min(100%, 140px);
   flex-direction: column;
   align-items: center;
   justify-content: center;
@@ -631,6 +603,7 @@
   touch-action: none;
   user-select: none;
   cursor: grab;
+  transform: translateY(8px);
 }
 .sale-bag-item.is-dragging .sale-bag-icon { opacity: .3; }
 .sale-bag-item:disabled {
@@ -643,26 +616,17 @@
 }
 
 .sale-bag-item[aria-pressed="true"] {
-  border-color: #f4d395aa;
-  background: #80603d55;
+  background: rgba(var(--trade-bag-control-rgb), .8);
 }
 
 .sale-bag-icon {
   display: flex;
-  width: min(100%, 78px);
+  width: min(100%, 64px);
   aspect-ratio: 1;
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
   filter: drop-shadow(0 5px 4px #0e0618aa);
-}
-
-.sale-bag-name {
-  width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: center;
 }
 
 .sale-page-arrow {
@@ -672,10 +636,10 @@
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  border: 1px solid #e8c99e;
+  border: 0;
   border-radius: 9px;
   color: #ffe4b9;
-  background: #29182bf2;
+  background: rgb(var(--trade-bag-control-rgb));
   box-shadow: 0 2px 6px #100817aa;
 }
 
@@ -685,16 +649,16 @@
   height: 9px;
   border-top: 2px solid currentColor;
   border-right: 2px solid currentColor;
-  transform: rotate(45deg);
+  transform: translateX(-1.5px) rotate(45deg);
 }
-.sale-page-arrow.is-previous::before { transform: rotate(-135deg); }
+.sale-page-arrow.is-previous::before { transform: translateX(1.5px) rotate(-135deg); }
 .sale-page-arrow:disabled {
   opacity: .55;
 }
 
 .sale-page-number {
   position: absolute;
-  bottom: -3%;
+  bottom: 8px;
   left: 50%;
   color: #f3d9b4;
   font-size: 10px;
@@ -702,25 +666,67 @@
   transform: translateX(-50%);
 }
 
-.sale-toast {
+.sale-appraisal-controls p { margin: 0; line-height: 1.5; }
+.sale-appraisal-result.is-matched { color: #e3f3cc; }
+.sale-time-label { display: flex; justify-content: space-between; gap: 4px; font-size: 11px; }
+.sale-time-gauge { height: 10px; overflow: hidden; border: 1px solid #ba965f; border-radius: 999px; background: #23162c; }
+.sale-time-gauge span { display: block; height: 100%; background: linear-gradient(90deg, #9c79ab, #ffe1a1); }
+.trade-price-tag {
   position: absolute;
-  z-index: 40;
-  right: 20px;
-  bottom: 24px;
-  left: 20px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  max-width: 300px;
-  margin: auto;
-  padding: 10px 14px;
-  border: 1px solid #e3c28b99;
-  border-radius: 12px;
-  color: #fff0cb;
-  background: #1b1524ed;
-  box-shadow: 0 5px 16px #0008;
-  font-size: 13px;
+  z-index: 5;
+  top: 18%;
+  left: 85%;
+  width: max-content;
+  padding: 5px 7px 5px 12px;
+  border: 1px solid #b8874a;
+  border-radius: 3px 6px 6px 3px;
+  color: #513827;
+  background: #ffe4af;
+  box-shadow: 0 3px 6px #160b1c88;
+  font-size: 11px;
   font-weight: 700;
-  pointer-events: none;
+  white-space: nowrap;
+  text-shadow: none;
+  transform: rotate(8deg);
+  transform-origin: 0 50%;
+  animation: trade-tag-attach .35s ease-out;
 }
+.trade-price-tag::before {
+  content: '';
+  position: absolute;
+  top: calc(50% - 2px);
+  left: 4px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #9e713f;
+}
+.trade-price-tag.is-bag { position: relative; top: auto; left: auto; padding: 2px 5px 2px 10px; font-size: 10px; transform: none; animation: none; }
+.trade-tag-price { display: flex; align-items: center; gap: 3px; line-height: 1.4; white-space: nowrap; }
+.trade-tag-gold { width: 13px; height: 13px; object-fit: contain; }
+.trade-price-tag.is-bag .trade-tag-gold { width: 11px; height: 11px; }
+.trade-grade-tag {
+  position: absolute;
+  z-index: 2;
+  top: -29px;
+  left: -3px;
+  width: 52px;
+  aspect-ratio: 554 / 372;
+  /* Crop the transparent margins of each tag in the 1254x1254 sprite. */
+  background-size: 226.3538% 337.0968%;
+  background-repeat: no-repeat;
+  transform: rotate(-8deg);
+  transform-origin: 9px 9px;
+  filter: drop-shadow(0 2px 2px #160b1c66);
+}
+.trade-grade-tag[data-rarity="common"] { background-position: 7.428571% 18.820861%; color: #453c4d; }
+.trade-grade-tag[data-rarity="rare"] { background-position: 92.857143% 18.820861%; color: #edf7ff; }
+.trade-grade-tag[data-rarity="epic"] { background-position: 7.428571% 86.054422%; color: #fff2ff; }
+.trade-grade-tag[data-rarity="legendary"] { background-position: 92.857143% 86.054422%; color: #573214; }
+.trade-grade-name { position: absolute; top: 50%; left: 62%; font-size: 12px; line-height: 1; transform: translate(-50%, -50%) rotate(8deg); text-shadow: 0 1px 2px #ffffff55; }
+.trade-tag-cord { position: absolute; z-index: 3; top: -27px; left: -18px; width: 40px; height: 52px; overflow: visible; pointer-events: none; filter: drop-shadow(0 1px 1px #422718aa); }
+.trade-tag-cord path { fill: none; stroke: #e5c79b; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.trade-unappraised { font-size: 10px; color: #dac4a7; }
+.trade-bag-empty { position: absolute; font-size: 12px; text-shadow: 0 2px 5px #140817; }
+@keyframes trade-tag-attach { 0% { opacity: 0; transform: scale(.5) rotate(-18deg); } 70% { transform: scale(1.12) rotate(12deg); } }
+@media (prefers-reduced-motion: reduce) { .trade-price-tag { animation: none; } }

@@ -238,7 +238,9 @@ export default function App() {
 }
 
 function AppScreenContent({ screen, backgroundOverride }: { screen: GameScreen; backgroundOverride?: string }) {
-  const isItemCraftResult = useAppStore((state) => state.craftResult?.resultMode === 'itemCraft')
+  const resultMode = useAppStore(state => state.craftResult?.resultMode)
+  // Keep the outgoing result screen intact while AnimatePresence fades it out.
+  const [isItemCraftResult] = useState(resultMode === 'itemCraft')
   return (
     <Suspense fallback={<LoadingScreen />}>
       <div className="scene-native-screen-root" data-scene-screen-root={screen}>
