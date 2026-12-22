@@ -2,9 +2,12 @@ import { create } from 'zustand'
 import { DUNGEONS } from '../data/dungeons'
 import { ITEMS } from '../data/items'
 import { CRAFTING_MATERIALS } from '../data/items'
-import { createCraftedItem, getMagicStoneSalePrice, isValidCraftRatios, isValidLiquidSnapshot, RUNE_REROLL_UNLOCK_COST } from '../data/itemCrafting'
+import { createCraftedItem, isStoneFrame, isValidCraftRatios, isValidLiquidSnapshot, RUNE_REROLL_UNLOCK_COST } from '../data/itemCrafting'
+import { auctionGaugeMaximum, auctionMinimums, buyerFeatureMatches, createAuctionState, getAppraisal, getBuyerBaseOffer, nextAuctionBid, TRADE_SETTINGS, upgradeAuctionState } from '../data/trade'
+import type { AuctionState, BuyerFeature, BuyerId } from '../data/trade'
+import { getRuneConnectionScore } from './runeConnectionScore'
 import { getMagicStoneHintMask, getMagicStoneRarity, isMagicStoneTarget, MAGIC_STONE_TARGETS } from '../data/magicStoneBalance'
-import type { CraftedItemDef } from '../data/itemCrafting'
+import type { CraftedItemDef, StoneFrame } from '../data/itemCrafting'
 import type { CraftRatios } from '../data/itemCrafting'
 import { INITIAL_MANA, LEGACY_ENERGY_STORAGE_KEY, MANA_REGEN_MS, MANA_STORAGE_KEY, MAX_MANA, MANA_PER_EXPLORE } from '../data/constants'
 import { EXP_TO_NEXT } from '../data/levels'
@@ -12,24 +15,12 @@ import { getLevelUpRewardsForLevel } from '../data/economy'
 import { getLevelTitle } from '../data/levelTitles'
 import { REGIONS } from '../data/regions'
 import { SPIRITS } from '../data/spirits'
-import {
-  createEmptyScheduleState,
-  createEmptyScheduleMarketState,
-  getLocalDateKey,
-  getScheduleActivityCost,
-  SCHEDULE_WEEKDAYS,
-  sanitizeScheduleMarketState,
-  SCHEDULE_ACTION_SETTINGS,
-  sanitizeScheduleState,
-  validateScheduleAssignment,
-} from '../data/schedule'
-import type { ScheduleAssignment, ScheduleMarketState, ScheduleState, ScheduleValidationError, ScheduleWeekday } from '../data/schedule'
 import { clearSpiritSummonHistory } from './spiritSummonHistory'
 import { PROFILE_NICKNAME_STORAGE_KEY } from './profile'
 import { parseCraftRuneBoard } from './runeBoard'
 import type { RuneBoard } from './runeBoard'
 
-type Screen = 'loading' | 'main' | 'expedition' | 'book' | 'craft' | 'craftResult' | 'bag' | 'profile' | 'license' | 'map1' | 'map2' | 'map3' | 'map4' | 'map5' | 'spiritDetail' | 'exchange' | 'wagon' | 'schedule'
+type Screen = 'loading' | 'main' | 'expedition' | 'book' | 'craft' | 'craftResult' | 'bag' | 'profile' | 'license' | 'map1' | 'map2' | 'map3' | 'map4' | 'map5' | 'spiritDetail' | 'exchange' | 'sale' | 'auction'
 
 export const EXCHANGE_CYCLE_MS = 20 * 60 * 1000
 export const EXCHANGE_REFRESH_COSTS = [30, 60, 90] as const
@@ -92,7 +83,14 @@ type ItemCraftResult =
 
 type StoneSaleResult =
   | { ok: true; price: number }
-  | { ok: false; reason: 'notOwned' | 'storage' }
+  | { ok: false; reason: 'notOwned' | 'storage' | 'locked' | 'invalidPrice' }
+
+type SaleRejections = { dayKey: string; itemIds: string[]; buyerId?: BuyerId }
+type SaleProposalResult =
+  | { ok: true; accepted: boolean }
+  | { ok: false; reason: 'notOwned' | 'storage' | 'locked' | 'invalidPrice' }
+
+type TradeActionResult = { ok: true } | { ok: false; reason: 'storage' | 'notOwned' | 'locked' | 'noTicket' | 'invalidMinimum' | 'noAuction' | 'invalidPhase' }
 
 type RuneUnlockResult =
   | { ok: true }
@@ -105,11 +103,12 @@ type PersistedGameState = {
   inventory: Record<string, number>
   mana: number
   manaUpdatedAt: number | null
-  preparedScheduleTradeIds?: string[]
-  scheduleMarket?: ScheduleMarketState
   craftedItems?: Record<string, CraftedItemDef>
   magicStoneHints?: Record<string, { targetTenths: number; mask: number }>
   runeRerollUnlocked?: boolean
+  auction?: AuctionState
+  buyerId?: BuyerId
+  saleRejections?: SaleRejections
 }
 
 type PersistedNotificationSeenState = {
@@ -195,12 +194,29 @@ type AppState = {
   craftedItems: Record<string, CraftedItemDef>
   magicStoneHints: Record<string, { targetTenths: number; mask: number }>
   runeRerollUnlocked: boolean
-  sellMagicStone: (itemId: string) => StoneSaleResult
+  buyerId: BuyerId
+  buyerPersisted: boolean
+  saleRejections: SaleRejections
+  submitSaleProposal: (itemId: string, feature: BuyerFeature | null, increment: number) => SaleProposalResult
+  sellMagicStone: (itemId: string, price?: number) => StoneSaleResult
+  tradeItemId: string | null
+  tradeOrigin: 'main' | 'bag'
+  bagSelectedItemId: string | null
+  openTrade: (mode: 'sale' | 'auction', origin: 'main' | 'bag', itemId?: string) => void
+  setTradeItemId: (id: string | null) => void
+  returnFromTrade: () => void
+  auction: AuctionState
+  visitMarket: () => TradeActionResult
+  startAuction: (itemId: string, minimum: number) => TradeActionResult
+  advanceAuction: () => TradeActionResult
+  callAuctionBid: () => TradeActionResult
+  settleAuction: () => TradeActionResult
+  dismissAuction: () => TradeActionResult
   unlockRuneReroll: () => RuneUnlockResult
   setItemCount: (id: string, count: number) => void
   addItem: (id: string, delta?: number) => void
   consumeItem: (id: string, delta?: number) => void
-  craftItemFromMaterials: (materialIds: [string, string, string], ratios: CraftRatios, liquidSnapshot: string, modifierId: string, mixTenths: number, runeBoard: RuneBoard, targetTenths: number) => ItemCraftResult
+  craftItemFromMaterials: (materialIds: [string, string, string], ratios: CraftRatios, liquidSnapshot: string, modifierId: string, mixTenths: number, runeBoard: RuneBoard, targetTenths: number, frame?: StoneFrame) => ItemCraftResult
   coins: number
   addCoins: (delta?: number) => void
   spendCoins: (delta?: number) => number
@@ -213,15 +229,6 @@ type AppState = {
   tutorialCompleted: boolean
   completeTutorial: () => void
   resetTutorial: () => void
-  scheduleState: ScheduleState
-  scheduleMarket: ScheduleMarketState
-  preparedScheduleTradeIds: string[]
-  saveScheduleAssignment: (day: ScheduleWeekday, assignment: ScheduleAssignment | null) => ScheduleValidationError | null
-  confirmScheduleTrip: () => ScheduleValidationError | null
-  startScheduleActivity: (day: ScheduleWeekday) => ScheduleValidationError | null
-  closeScheduleMarket: () => boolean
-  finishScheduleDay: (day: ScheduleWeekday) => boolean
-  clearActiveScheduleActivity: () => void
   resetGameData: () => void
 }
 
@@ -261,7 +268,6 @@ const NOTIFICATION_SEEN_STORAGE_KEY = 'spiria.notification-seen.v1'
 const EXCHANGE_STORAGE_KEY = 'spiria.exchange.v1'
 const SPIRIT_COMM_REWARD_STORAGE_KEY = 'spiria.spirit-communication-reward.v1'
 const TUTORIAL_COMPLETED_STORAGE_KEY = 'spiria.tutorial-completed.v1'
-const SCHEDULE_STORAGE_KEY = 'spiria.schedule.v1'
 const INITIAL_LEVEL = 1
 const INITIAL_COINS = 1250
 
@@ -307,6 +313,8 @@ const sanitizeCraftedItems = (value: unknown): Record<string, CraftedItemDef> =>
       ...(isValidLiquidSnapshot(item.liquidSnapshot)
         ? { liquidSnapshot: item.liquidSnapshot }
         : {}),
+      ...(isStoneFrame(item.frame) ? { frame: item.frame } : {}),
+      ...(item.connectionScore === 0 || item.connectionScore === 1 || item.connectionScore === 2 ? { connectionScore: item.connectionScore } : {}),
       ...(parseCraftRuneBoard(item.runeBoard, craftedMaterialIds, modifierMaterialId)
         ? { runeBoard: parseCraftRuneBoard(item.runeBoard, craftedMaterialIds, modifierMaterialId) ?? undefined }
         : {}),
@@ -363,28 +371,37 @@ const loadGameState = (): PersistedGameState | null => {
       inventory: migrateRemovedItemInventory(parsed.inventory ?? {}),
       mana: Math.max(0, Math.floor(parsed.mana ?? INITIAL_MANA)),
       manaUpdatedAt: parsed.manaUpdatedAt ?? null,
-      preparedScheduleTradeIds: Array.isArray(parsed.preparedScheduleTradeIds)
-        ? parsed.preparedScheduleTradeIds.filter((value): value is string => typeof value === 'string')
-        : [],
-      scheduleMarket: sanitizeScheduleMarketState(parsed.scheduleMarket),
       craftedItems,
       magicStoneHints: loadMagicStoneHints(parsed.magicStoneHints, craftedItems),
       runeRerollUnlocked: parsed.runeRerollUnlocked === true,
+      auction: parsed.auction ? upgradeAuctionState(parsed.auction) : createAuctionState(),
+      buyerId: parsed.buyerId === 'serena' || parsed.buyerId === 'edwin' ? parsed.buyerId : undefined,
+      saleRejections: parsed.saleRejections && typeof parsed.saleRejections.dayKey === 'string'
+        && (parsed.saleRejections.buyerId === 'serena' || parsed.saleRejections.buyerId === 'edwin')
+        && parsed.saleRejections.buyerId === parsed.buyerId
+        && Array.isArray(parsed.saleRejections.itemIds)
+        ? { dayKey: parsed.saleRejections.dayKey, buyerId: parsed.saleRejections.buyerId, itemIds: parsed.saleRejections.itemIds.filter((id): id is string => typeof id === 'string') }
+        : undefined,
     }
   } catch {
     return null
   }
 }
 
+const loadPreviousGameStateForSave = () => {
+  const raw = localStorage.getItem(GAME_STATE_STORAGE_KEY)
+  const previous = raw ? JSON.parse(raw) as Partial<PersistedGameState> & Record<string, unknown> : {}
+  delete previous.preparedScheduleTradeIds
+  delete previous.scheduleMarket
+  return previous
+}
+
 const saveGameState = (state: PersistedGameState) => {
   try {
-    const raw = localStorage.getItem(GAME_STATE_STORAGE_KEY)
-    const previous = raw ? JSON.parse(raw) as Partial<PersistedGameState> : {}
+    const previous = loadPreviousGameStateForSave()
     localStorage.setItem(GAME_STATE_STORAGE_KEY, JSON.stringify({
       ...previous,
       ...state,
-      preparedScheduleTradeIds: state.preparedScheduleTradeIds ?? previous.preparedScheduleTradeIds ?? [],
-      scheduleMarket: state.scheduleMarket ?? sanitizeScheduleMarketState(previous.scheduleMarket),
       craftedItems: state.craftedItems ?? previous.craftedItems ?? {},
     }))
   } catch {
@@ -393,28 +410,21 @@ const saveGameState = (state: PersistedGameState) => {
 }
 
 const saveGameStateStrict = (state: PersistedGameState) => {
-  const raw = localStorage.getItem(GAME_STATE_STORAGE_KEY)
-  const previous = raw ? JSON.parse(raw) as Partial<PersistedGameState> : {}
+  const previous = loadPreviousGameStateForSave()
   localStorage.setItem(GAME_STATE_STORAGE_KEY, JSON.stringify({
     ...previous,
     ...state,
-    preparedScheduleTradeIds: state.preparedScheduleTradeIds ?? previous.preparedScheduleTradeIds ?? [],
-    scheduleMarket: state.scheduleMarket ?? sanitizeScheduleMarketState(previous.scheduleMarket),
     craftedItems: state.craftedItems ?? previous.craftedItems ?? {},
   }))
 }
 
-const loadScheduleState = (): ScheduleState => {
-  try {
-    const raw = localStorage.getItem(SCHEDULE_STORAGE_KEY)
-    return raw ? sanitizeScheduleState(JSON.parse(raw)) : createEmptyScheduleState()
-  } catch {
-    return createEmptyScheduleState()
-  }
-}
-
-const saveScheduleState = (state: ScheduleState) => {
-  localStorage.setItem(SCHEDULE_STORAGE_KEY, JSON.stringify(state))
+const saveTradeState = (state: AppState, auction: AuctionState, coins = state.coins, inventory = state.inventory) => {
+  saveGameStateStrict({
+    level: state.level, expInLevel: state.expInLevel, coins, inventory,
+    mana: state.mana, manaUpdatedAt: state.manaUpdatedAt,
+    craftedItems: state.craftedItems, magicStoneHints: state.magicStoneHints,
+    runeRerollUnlocked: state.runeRerollUnlocked, auction, buyerId: state.buyerId,
+  })
 }
 
 const loadDiscoveredSpiritIds = (): string[] => {
@@ -463,9 +473,8 @@ const createFreshGameState = (): PersistedGameState => ({
   inventory: Object.fromEntries(ITEMS.map((it) => [it.id, 0])) as Record<string, number>,
   mana: INITIAL_MANA,
   manaUpdatedAt: null,
-  preparedScheduleTradeIds: [],
-  scheduleMarket: createEmptyScheduleMarketState(),
   runeRerollUnlocked: false,
+  auction: createAuctionState(),
 })
 
 const createEmptyExplorationProgress = (): ExplorationProgress => ({
@@ -551,7 +560,7 @@ const saveNotificationSeenState = (state: PersistedNotificationSeenState) => {
   }
 }
 
-const getTodayLocalKey = (now = new Date()) => {
+export const getTodayLocalKey = (now = new Date()) => {
   const year = now.getFullYear()
   const month = `${now.getMonth() + 1}`.padStart(2, '0')
   const day = `${now.getDate()}`.padStart(2, '0')
@@ -759,13 +768,25 @@ const persistedInventory = persistedGameState?.inventory ?? {}
 const persistedCraftedItems = persistedGameState?.craftedItems ?? {}
 const initialInventory = createInitialInventory()
 const initialInventoryWithPersisted = { ...initialInventory, ...persistedInventory }
+const initialBuyerId: BuyerId = persistedGameState?.buyerId ?? (Math.random() < 0.5 ? 'serena' : 'edwin')
+let initialBuyerPersisted = Boolean(persistedGameState?.buyerId)
+if (!initialBuyerPersisted && typeof localStorage !== 'undefined') {
+  try {
+    const savedMana = loadMana()
+    saveGameStateStrict({
+      ...(persistedGameState ?? { ...createFreshGameState(), inventory: initialInventoryWithPersisted,
+        mana: savedMana?.mana ?? INITIAL_MANA, manaUpdatedAt: savedMana?.manaUpdatedAt ?? null }),
+      buyerId: initialBuyerId,
+    })
+    initialBuyerPersisted = true
+  } catch (error) {
+    console.error('감정사 방문 정보를 저장하지 못했습니다.', error)
+  }
+}
 const loadedExchangeState = loadExchangeState()
 const initialExchangeState = ensureExchangeStateFresh(loadedExchangeState ?? createExchangeState())
 const initialSpiritCommunicationRewards = loadSpiritCommunicationRewardState()
 const initialTutorialCompleted = loadTutorialCompleted()
-const initialScheduleState = loadScheduleState()
-const initialScheduleMarket = persistedGameState?.scheduleMarket ?? createEmptyScheduleMarketState()
-const initialPreparedScheduleTradeIds = persistedGameState?.preparedScheduleTradeIds ?? []
 const initialNotificationSeenState = loadNotificationSeenState({
   seenDiscoveredSpiritCount: persistedDiscoveredSpiritIds.length,
   seenOwnedItemTypeCount: countOwnedItemType(initialInventoryWithPersisted, persistedCraftedItems),
@@ -780,6 +801,7 @@ const useAppStore = create<AppState>((set, get) => ({
   screen: 'loading',
   setScreen: (s) => set((state) => ({
     screen: s,
+    bagSelectedItemId: s === 'bag' && state.screen !== 'bag' ? null : state.bagSelectedItemId,
     activeHiddenStage: s === 'expedition' ? null : state.activeHiddenStage,
     showLevelUpPopup: state.pendingLevelUp !== null && s !== state.screen && !state.showLevelUpPopup ? true : state.showLevelUpPopup,
   })),
@@ -1296,204 +1318,10 @@ const useAppStore = create<AppState>((set, get) => ({
     saveTutorialCompleted(false)
     set({ tutorialCompleted: false })
   },
-  scheduleState: initialScheduleState,
-  scheduleMarket: initialScheduleMarket,
-  preparedScheduleTradeIds: initialPreparedScheduleTradeIds,
-  saveScheduleAssignment: (day, assignment) => {
-    const current = get().scheduleState
-    if (current.trip.status === 'inProgress' || current.trip.status === 'completed') return 'tripInProgress'
-    if (assignment) {
-      const error = validateScheduleAssignment(assignment, get().level)
-      if (error) return error
-    }
-    const trip = {
-      ...current.trip,
-      status: current.trip.status === 'confirmed' ? 'draft' as const : current.trip.status,
-      assignments: { ...current.trip.assignments, [day]: assignment },
-      confirmedAt: current.trip.status === 'confirmed' ? null : current.trip.confirmedAt,
-    }
-    const next = { ...current, trip }
-    try {
-      saveScheduleState(next)
-    } catch {
-      return 'storage'
-    }
-    set({ scheduleState: next })
-    return null
-  },
-  confirmScheduleTrip: () => {
-    const current = get().scheduleState
-    if (current.trip.status === 'inProgress' || current.trip.status === 'completed') return 'tripInProgress'
-    for (const assignment of Object.values(current.trip.assignments)) {
-      if (!assignment) return 'missingDays'
-      const error = validateScheduleAssignment(assignment, get().level)
-      if (error) return error
-    }
-    const next = {
-      ...current,
-      trip: { ...current.trip, status: 'confirmed' as const, confirmedAt: Date.now() },
-    }
-    try {
-      saveScheduleState(next)
-    } catch {
-      return 'storage'
-    }
-    set({ scheduleState: next })
-    return null
-  },
-  startScheduleActivity: (day) => {
-    const current = get().scheduleState
-    if (current.trip.status !== 'confirmed' && current.trip.status !== 'inProgress') return 'notConfirmed'
-    if (current.trip.activeDay === day) return null
-    if (current.trip.startedDays.includes(day)) return 'alreadyStarted'
-    const currentDay = current.trip.currentDay ?? (current.trip.status === 'confirmed' ? SCHEDULE_WEEKDAYS[0].id : null)
-    if (currentDay !== day) return 'notConfirmed'
-    for (const assignment of Object.values(current.trip.assignments)) {
-      if (!assignment) return 'missingDays'
-      const error = validateScheduleAssignment(assignment, get().level)
-      if (error) return error
-    }
-    const assignment = current.trip.assignments[day]
-    if (!assignment) return 'missingDays'
-    const validationError = validateScheduleAssignment(assignment, get().level)
-    if (validationError) return validationError
-
-    const actionDateKey = `${getLocalDateKey()}:${day}`
-    const usage = current.actionUsage.dateKey === actionDateKey
-      ? current.actionUsage
-      : { dateKey: actionDateKey, used: 0 }
-    const cost = getScheduleActivityCost(assignment.activity)
-    if (usage.used + cost > SCHEDULE_ACTION_SETTINGS.dailyLimit) return 'dailyLimit'
-
-    let nextMarket = get().scheduleMarket
-    if (assignment.activity === 'trade') {
-      if (nextMarket.tripId !== current.trip.id || nextMarket.day !== day) {
-        nextMarket = {
-          tripId: current.trip.id,
-          day,
-          phase: 'stocking',
-          displayedProductId: null,
-          salesCount: 0,
-          revenue: 0,
-          returnedCount: 0,
-        }
-      }
-      const state = get()
-      try {
-        saveGameStateStrict({
-          level: state.level,
-          expInLevel: state.expInLevel,
-          coins: state.coins,
-          inventory: state.inventory,
-          mana: state.mana,
-          manaUpdatedAt: state.manaUpdatedAt,
-          preparedScheduleTradeIds: state.preparedScheduleTradeIds,
-          scheduleMarket: nextMarket,
-        })
-      } catch {
-        return 'storage'
-      }
-      set({ scheduleMarket: nextMarket })
-    }
-
-    const next: ScheduleState = {
-      actionUsage: { ...usage, used: usage.used + cost },
-      trip: {
-        ...current.trip,
-        status: 'inProgress',
-        startedDays: [...current.trip.startedDays, day],
-        currentDay,
-        activeDay: day,
-      },
-    }
-    try {
-      saveScheduleState(next)
-    } catch {
-      return 'storage'
-    }
-    set({
-      scheduleState: next,
-      ...(assignment.activity === 'trade'
-        ? { scheduleMarket: nextMarket }
-        : {}),
-    })
-    return null
-  },
-  closeScheduleMarket: () => {
-    const state = get()
-    const market = state.scheduleMarket
-    const trip = state.scheduleState.trip
-    const activeDay = trip.activeDay
-    if (!activeDay || market.tripId !== trip.id || market.day !== activeDay) return false
-    if (market.phase === 'settlement') return true
-    if (market.phase !== 'stocking' && market.phase !== 'selling') return false
-    const nextMarket: ScheduleMarketState = {
-      ...market,
-      phase: 'settlement',
-      displayedProductId: null,
-    }
-    try {
-      saveGameStateStrict({
-        level: state.level,
-        expInLevel: state.expInLevel,
-        coins: state.coins,
-        inventory: state.inventory,
-        mana: state.mana,
-        manaUpdatedAt: state.manaUpdatedAt,
-        preparedScheduleTradeIds: state.preparedScheduleTradeIds,
-        scheduleMarket: nextMarket,
-      })
-    } catch {
-      return false
-    }
-    set({ scheduleMarket: nextMarket })
-    return true
-  },
-  finishScheduleDay: (day) => {
-    const current = get().scheduleState
-    if (current.trip.status !== 'inProgress' || current.trip.currentDay !== day || current.trip.activeDay !== day) return false
-    const assignment = current.trip.assignments[day]
-    if (!assignment) return false
-    if (assignment.activity === 'trade') {
-      const market = get().scheduleMarket
-      if (market.tripId !== current.trip.id || market.day !== day || market.phase !== 'settlement') return false
-    }
-    const currentIndex = SCHEDULE_WEEKDAYS.findIndex(item => item.id === day)
-    const nextDay = SCHEDULE_WEEKDAYS[currentIndex + 1]?.id ?? null
-    const next: ScheduleState = {
-      ...current,
-      actionUsage: nextDay
-        ? { dateKey: `${getLocalDateKey()}:${nextDay}`, used: 0 }
-        : current.actionUsage,
-      trip: {
-        ...current.trip,
-        status: nextDay ? 'inProgress' : 'completed',
-        completedDays: [...current.trip.completedDays, day],
-        currentDay: nextDay,
-        activeDay: null,
-      },
-    }
-    try {
-      saveScheduleState(next)
-    } catch {
-      return false
-    }
-    set({ scheduleState: next })
-    return true
-  },
-  clearActiveScheduleActivity: () => {
-    const current = get().scheduleState
-    if (current.trip.activeDay === null) return
-    const next = { ...current, trip: { ...current.trip, activeDay: null } }
-    try {
-      saveScheduleState(next)
-    } catch {
-      return
-    }
-    set({ scheduleState: next })
-  },
   resetGameData: () => {
     const fresh = createFreshGameState()
+    fresh.buyerId = Math.random() < 0.5 ? 'serena' : 'edwin'
+    fresh.saleRejections = { dayKey: getTodayLocalKey(), itemIds: [] }
     try {
       localStorage.removeItem(GAME_STATE_STORAGE_KEY)
       localStorage.removeItem(MANA_STORAGE_KEY)
@@ -1507,7 +1335,6 @@ const useAppStore = create<AppState>((set, get) => ({
       localStorage.removeItem(SPIRIT_COMM_REWARD_STORAGE_KEY)
       localStorage.removeItem(TUTORIAL_COMPLETED_STORAGE_KEY)
       localStorage.removeItem(PROFILE_NICKNAME_STORAGE_KEY)
-      localStorage.removeItem(SCHEDULE_STORAGE_KEY)
     } catch {
       // ignore storage errors
     }
@@ -1519,11 +1346,15 @@ const useAppStore = create<AppState>((set, get) => ({
       usedTalkLineIndexesBySpiritId: {},
     }
     saveMana(fresh.mana, fresh.manaUpdatedAt)
-    saveGameState(fresh)
+    let buyerPersisted = false
+    try {
+      saveGameStateStrict(fresh)
+      buyerPersisted = true
+    } catch (error) {
+      console.error('감정사 방문 정보를 저장하지 못했습니다.', error)
+    }
     saveExchangeState(refreshedExchange)
     saveSpiritCommunicationRewardState(refreshedCommunicationRewards)
-    const freshScheduleState = createEmptyScheduleState()
-    saveScheduleState(freshScheduleState)
     const freshNotificationSeenState = {
       seenDiscoveredSpiritCount: 0,
       seenOwnedItemTypeCount: countOwnedItemType(fresh.inventory),
@@ -1535,9 +1366,10 @@ const useAppStore = create<AppState>((set, get) => ({
     set({
       progress: 0,
       screen: 'loading',
-      scheduleState: freshScheduleState,
-      scheduleMarket: fresh.scheduleMarket ?? createEmptyScheduleMarketState(),
-      preparedScheduleTradeIds: fresh.preparedScheduleTradeIds ?? [],
+      tradeItemId: null,
+      tradeOrigin: 'main',
+      bagSelectedItemId: null,
+      auction: fresh.auction ?? createAuctionState(),
       craftResult: null,
       pendingLevelUp: null,
       showLevelUpPopup: false,
@@ -1551,6 +1383,9 @@ const useAppStore = create<AppState>((set, get) => ({
       craftedItems: {},
       magicStoneHints: {},
       runeRerollUnlocked: false,
+      buyerId: fresh.buyerId,
+      buyerPersisted,
+      saleRejections: { dayKey: getTodayLocalKey(), itemIds: [] },
       mana: fresh.mana,
       manaUpdatedAt: fresh.manaUpdatedAt,
       discoveredSpiritIds: [],
@@ -1568,20 +1403,196 @@ const useAppStore = create<AppState>((set, get) => ({
   craftedItems: persistedCraftedItems,
   magicStoneHints: persistedGameState?.magicStoneHints ?? {},
   runeRerollUnlocked: persistedGameState?.runeRerollUnlocked ?? false,
-  sellMagicStone: (itemId) => {
+  buyerId: initialBuyerId,
+  buyerPersisted: initialBuyerPersisted,
+  saleRejections: persistedGameState?.saleRejections ?? { dayKey: getTodayLocalKey(), itemIds: [] },
+  tradeItemId: null,
+  tradeOrigin: 'main',
+  bagSelectedItemId: null,
+  openTrade: (mode, origin, itemId) => set({ screen: mode, tradeOrigin: origin, tradeItemId: itemId ?? null, bagSelectedItemId: origin === 'bag' ? itemId ?? null : null }),
+  setTradeItemId: (id) => set({ tradeItemId: id }),
+  returnFromTrade: () => set(state => ({ screen: state.tradeOrigin === 'bag' ? 'bag' : 'main', bagSelectedItemId: state.tradeOrigin === 'bag' ? state.bagSelectedItemId : null })),
+  auction: persistedGameState?.auction ?? createAuctionState(),
+  visitMarket: () => {
+    const state = get()
+    const previous = state.auction
+    const firstExperience = !previous.experienceGranted
+    const firstVisit = !previous.visitedMarketIds.includes(TRADE_SETTINGS.defaultMarket.id)
+    if (!firstExperience && !firstVisit && state.buyerPersisted) return { ok: true }
+    const auction: AuctionState = {
+      ...previous,
+      tickets: previous.tickets + (firstExperience ? TRADE_SETTINGS.experienceTickets : 0) + (firstVisit ? TRADE_SETTINGS.marketTickets : 0),
+      experienceGranted: true,
+      visitedMarketIds: firstVisit ? [...previous.visitedMarketIds, TRADE_SETTINGS.defaultMarket.id] : previous.visitedMarketIds,
+    }
+    try { saveTradeState(state, auction) } catch (error) {
+      console.error('장터 보상을 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set({ auction, buyerPersisted: true })
+    return { ok: true }
+  },
+  startAuction: (itemId, minimum) => {
+    const state = get()
+    const item = state.craftedItems[itemId]
+    if (state.auction.active) return { ok: false, reason: 'locked' }
+    if (!item?.liquidSnapshot || (state.inventory[itemId] ?? 0) < 1) return { ok: false, reason: 'notOwned' }
+    if (state.auction.tickets < 1) return { ok: false, reason: 'noTicket' }
+    const appraisal = getAppraisal(item)
+    if (!auctionMinimums(appraisal).some(option => option.amount === minimum)) return { ok: false, reason: 'invalidMinimum' }
+    const participants = TRADE_SETTINGS.participants.map(participant => ({ ...participant }))
+    const auction: AuctionState = {
+      ...state.auction,
+      tickets: state.auction.tickets - 1,
+      active: {
+        version: 2, itemId, minimum, appraisal, participants,
+        opening: Math.round(appraisal * TRADE_SETTINGS.openingMultiplier),
+        gaugeMaximum: auctionGaugeMaximum(appraisal, minimum, participants),
+        bids: [], phase: 'live', extraBidOutcome: null,
+        result: { winnerId: null, price: 0 }, status: 'pending', ticketUsed: true,
+      },
+    }
+    try { saveTradeState(state, auction) } catch (error) {
+      console.error('경매 시작을 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set({ auction })
+    return { ok: true }
+  },
+  advanceAuction: () => {
+    const state = get()
+    const active = state.auction.active
+    if (!active || active.status !== 'pending') return { ok: false, reason: 'noAuction' }
+    if (active.phase !== 'live') return { ok: false, reason: 'invalidPhase' }
+    const item = state.craftedItems[active.itemId]
+    if (!item?.liquidSnapshot || (state.inventory[active.itemId] ?? 0) < 1) return { ok: false, reason: 'notOwned' }
+    const lastBid = active.bids[active.bids.length - 1]
+    const amount = lastBid ? lastBid.amount + TRADE_SETTINGS.bidIncrement : active.opening
+    const bid = active.bids.length < TRADE_SETTINGS.maxAutomaticBids ? nextAuctionBid(item, active, amount) : null
+    const auction: AuctionState = {
+      ...state.auction,
+      active: bid ? { ...active, bids: [...active.bids, bid] } : { ...active, phase: 'waiting' },
+    }
+    try { saveTradeState(state, auction) } catch (error) {
+      console.error('경매 입찰을 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set({ auction })
+    return { ok: true }
+  },
+  callAuctionBid: () => {
+    const state = get()
+    const active = state.auction.active
+    if (!active || active.status !== 'pending') return { ok: false, reason: 'noAuction' }
+    if (active.phase !== 'waiting' || active.extraBidOutcome !== null) return { ok: false, reason: 'invalidPhase' }
+    const item = state.craftedItems[active.itemId]
+    if (!item?.liquidSnapshot || (state.inventory[active.itemId] ?? 0) < 1) return { ok: false, reason: 'notOwned' }
+    const lastBid = active.bids[active.bids.length - 1]
+    const current = lastBid?.amount ?? 0
+    const amount = current < active.minimum
+      ? Math.max(lastBid ? current + TRADE_SETTINGS.bidIncrement : active.opening, active.minimum)
+      : current + TRADE_SETTINGS.bidIncrement
+    const bid = nextAuctionBid(item, active, amount, current < active.minimum)
+    const auction: AuctionState = {
+      ...state.auction,
+      active: { ...active, bids: bid ? [...active.bids, bid] : active.bids, extraBidOutcome: bid ? 'accepted' : 'none' },
+    }
+    try { saveTradeState(state, auction) } catch (error) {
+      console.error('추가 호가를 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set({ auction })
+    return { ok: true }
+  },
+  settleAuction: () => {
+    const state = get()
+    const active = state.auction.active
+    if (!active) return { ok: false, reason: 'noAuction' }
+    if (active.status === 'settled') return { ok: true }
+    if (!state.craftedItems[active.itemId]?.liquidSnapshot || (state.inventory[active.itemId] ?? 0) < 1) return { ok: false, reason: 'notOwned' }
+    const lastBid = active.bids[active.bids.length - 1]
+    if (!lastBid && active.phase === 'live' && !active.legacyResult) return { ok: false, reason: 'invalidPhase' }
+    const result = active.legacyResult ?? {
+      winnerId: lastBid && lastBid.amount >= active.minimum ? lastBid.participantId : null,
+      price: lastBid?.amount ?? 0,
+    }
+    const sold = result.winnerId !== null
+    const inventory = sold ? { ...state.inventory, [active.itemId]: state.inventory[active.itemId] - 1 } : state.inventory
+    const coins = state.coins + (sold ? result.price : 0)
+    const auction: AuctionState = { ...state.auction, active: { ...active, result, status: 'settled' } }
+    try { saveTradeState(state, auction, coins, inventory) } catch (error) {
+      console.error('경매 결과를 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set({ auction, coins, inventory })
+    return { ok: true }
+  },
+  dismissAuction: () => {
+    const state = get()
+    if (!state.auction.active || state.auction.active.status !== 'settled') return { ok: false, reason: 'noAuction' }
+    const auction: AuctionState = { ...state.auction, active: null }
+    try { saveTradeState(state, auction) } catch (error) {
+      console.error('경매 결과를 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set({ auction })
+    return { ok: true }
+  },
+  submitSaleProposal: (itemId, feature, increment) => {
     const state = get()
     const item = state.craftedItems[itemId]
     if (!item?.liquidSnapshot || (state.inventory[itemId] ?? 0) < 1) return { ok: false, reason: 'notOwned' }
-    const price = getMagicStoneSalePrice(item).total
+    const today = getTodayLocalKey()
+    if ((state.auction.active?.status === 'pending' && state.auction.active.itemId === itemId)
+      || (state.saleRejections.dayKey === today && state.saleRejections.itemIds.includes(itemId))) return { ok: false, reason: 'locked' }
+    if (!Number.isInteger(increment) || increment < TRADE_SETTINGS.haggleMinIncrement
+      || increment > TRADE_SETTINGS.haggleMaxIncrement || increment % TRADE_SETTINGS.haggleIncrement !== 0
+      || (feature !== null && feature !== 'frame' && feature !== 'engraving')
+      || (feature === 'engraving' && !item.runeBoard?.effects.length)) return { ok: false, reason: 'invalidPrice' }
+    if (Math.random() < TRADE_SETTINGS.haggleAcceptanceChance) return { ok: true, accepted: true }
+    const saleRejections = {
+      dayKey: today,
+      buyerId: state.buyerId,
+      itemIds: [...(state.saleRejections.dayKey === today ? state.saleRejections.itemIds : []), itemId],
+    }
+    try {
+      saveGameStateStrict({
+        level: state.level, expInLevel: state.expInLevel, coins: state.coins, inventory: state.inventory,
+        mana: state.mana, manaUpdatedAt: state.manaUpdatedAt, craftedItems: state.craftedItems,
+        magicStoneHints: state.magicStoneHints, runeRerollUnlocked: state.runeRerollUnlocked,
+        auction: state.auction, buyerId: state.buyerId, saleRejections,
+      })
+    } catch (error) {
+      console.error('판매 거절 정보를 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set({ saleRejections })
+    return { ok: true, accepted: false }
+  },
+  sellMagicStone: (itemId, requestedPrice) => {
+    const state = get()
+    const item = state.craftedItems[itemId]
+    if (!item?.liquidSnapshot || (state.inventory[itemId] ?? 0) < 1) return { ok: false, reason: 'notOwned' }
+    if ((state.auction.active?.status === 'pending' && state.auction.active.itemId === itemId)
+      || (state.saleRejections.dayKey === getTodayLocalKey() && state.saleRejections.itemIds.includes(itemId))) return { ok: false, reason: 'locked' }
+    const baseOffer = getBuyerBaseOffer(item, state.buyerId)
+    const hasFeature = buyerFeatureMatches(item, 'frame', state.buyerId) || buyerFeatureMatches(item, 'engraving', state.buyerId)
+    const price = requestedPrice ?? baseOffer
+    const validBase = [baseOffer, ...(hasFeature ? [baseOffer + TRADE_SETTINGS.featureBonus] : [])]
+    if (!Number.isSafeInteger(price)
+      || !validBase.some(base => price >= base + TRADE_SETTINGS.haggleMinIncrement
+        && price <= base + TRADE_SETTINGS.haggleMaxIncrement
+        && (price - base) % TRADE_SETTINGS.haggleIncrement === 0)) {
+      return { ok: false, reason: 'invalidPrice' }
+    }
     const inventory = { ...state.inventory, [itemId]: state.inventory[itemId] - 1 }
     const coins = state.coins + price
     try {
       saveGameStateStrict({
         level: state.level, expInLevel: state.expInLevel, coins, inventory,
         mana: state.mana, manaUpdatedAt: state.manaUpdatedAt,
-        preparedScheduleTradeIds: state.preparedScheduleTradeIds, scheduleMarket: state.scheduleMarket,
         craftedItems: state.craftedItems, magicStoneHints: state.magicStoneHints,
-        runeRerollUnlocked: state.runeRerollUnlocked,
+        runeRerollUnlocked: state.runeRerollUnlocked, auction: state.auction, buyerId: state.buyerId,
       })
     } catch (error) {
       console.error('마법석 판매를 저장하지 못했습니다.', error)
@@ -1599,7 +1610,6 @@ const useAppStore = create<AppState>((set, get) => ({
       saveGameStateStrict({
         level: state.level, expInLevel: state.expInLevel, coins, inventory: state.inventory,
         mana: state.mana, manaUpdatedAt: state.manaUpdatedAt,
-        preparedScheduleTradeIds: state.preparedScheduleTradeIds, scheduleMarket: state.scheduleMarket,
         craftedItems: state.craftedItems, magicStoneHints: state.magicStoneHints,
         runeRerollUnlocked: true,
       })
@@ -1643,11 +1653,11 @@ const useAppStore = create<AppState>((set, get) => ({
       manaUpdatedAt: get().manaUpdatedAt,
     })
   },
-  craftItemFromMaterials: (materialIds, ratios, liquidSnapshot, modifierId, mixTenths, runeBoard, targetTenths) => {
+  craftItemFromMaterials: (materialIds, ratios, liquidSnapshot, modifierId, mixTenths, runeBoard, targetTenths, frame = 'classic') => {
     const distinctMaterials = new Set(materialIds)
     const parsedBoard = runeBoard ? parseCraftRuneBoard(runeBoard, materialIds, modifierId) : null
     if (materialIds.length !== 3 || distinctMaterials.size !== 3 || !isValidCraftRatios(ratios) || materialIds.some((id) => !CRAFTING_MATERIALS.some((material) => material.id === id))
-      || !isValidLiquidSnapshot(liquidSnapshot) || !Number.isInteger(mixTenths) || mixTenths < 0 || mixTenths > 1000 || !isMagicStoneTarget(targetTenths)
+      || !isValidLiquidSnapshot(liquidSnapshot) || !isStoneFrame(frame) || !Number.isInteger(mixTenths) || mixTenths < 0 || mixTenths > 1000 || !isMagicStoneTarget(targetTenths)
       || (parsedBoard?.version !== 3 && parsedBoard?.version !== 4 && parsedBoard?.version !== 5)
       || !Object.prototype.hasOwnProperty.call(MAGIC_STONE_TARGETS, modifierId)) {
       return { ok: false, reason: 'invalidSelection' }
@@ -1664,7 +1674,7 @@ const useAppStore = create<AppState>((set, get) => ({
     while (state.craftedItems[`${recipeItem.id}_${sequence}`] || state.inventory[`${recipeItem.id}_${sequence}`]) sequence += 1
     const targetMixTenths = targetTenths
     const rarity = getMagicStoneRarity(mixTenths, targetMixTenths, state.level)
-    const craftedItem = { ...recipeItem, id: `${recipeItem.id}_${sequence}`, liquidSnapshot, mixTenths, targetMixTenths, rarity, ...(parsedBoard ? { runeBoard: parsedBoard } : {}) }
+    const craftedItem = { ...recipeItem, id: `${recipeItem.id}_${sequence}`, liquidSnapshot, frame, mixTenths, targetMixTenths, rarity, connectionScore: getRuneConnectionScore(parsedBoard), ...(parsedBoard ? { runeBoard: parsedBoard } : {}) }
     const nextCraftedItems = { ...state.craftedItems, [craftedItem.id]: craftedItem }
     const previousHint = state.magicStoneHints[modifierId]
     const nextHints = targetMixTenths === MAGIC_STONE_TARGETS[modifierId] ? {
@@ -1677,6 +1687,8 @@ const useAppStore = create<AppState>((set, get) => ({
     const nextInventory = { ...state.inventory }
     for (const id of materialIds) nextInventory[id] -= 1
     nextInventory[craftedItem.id] = (nextInventory[craftedItem.id] ?? 0) + 1
+    const nextBuyerId: BuyerId = state.buyerId === 'serena' ? 'edwin' : 'serena'
+    const saleRejections = { dayKey: getTodayLocalKey(), itemIds: [], buyerId: nextBuyerId }
 
     try {
       saveGameStateStrict({
@@ -1686,17 +1698,17 @@ const useAppStore = create<AppState>((set, get) => ({
         inventory: nextInventory,
         mana: state.mana,
         manaUpdatedAt: state.manaUpdatedAt,
-        preparedScheduleTradeIds: state.preparedScheduleTradeIds,
-        scheduleMarket: state.scheduleMarket,
         craftedItems: nextCraftedItems,
         magicStoneHints: nextHints,
+        buyerId: nextBuyerId,
+        saleRejections,
       })
     } catch (error) {
       console.error('마법석을 저장하지 못했습니다.', error)
       return { ok: false, reason: 'storage' }
     }
 
-    set({ inventory: nextInventory, craftedItems: nextCraftedItems, magicStoneHints: nextHints })
+    set({ inventory: nextInventory, craftedItems: nextCraftedItems, magicStoneHints: nextHints, buyerId: nextBuyerId, buyerPersisted: true, saleRejections })
     return { ok: true, itemId: craftedItem.id }
   },
 }))

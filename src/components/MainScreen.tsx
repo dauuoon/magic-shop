@@ -8,10 +8,13 @@ import SideActions from './SideActions'
 import ParticlesCanvas from './ParticlesCanvas'
 import UserProfile from './UserProfile'
 import useRandomWiggle from '../lib/useRandomWiggle'
+import { BUYERS } from '../data/trade'
 
 export default function MainScreen() {
   const a = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`
   const setScreen = useAppStore(s => s.setScreen)
+  const openTrade = useAppStore(s => s.openTrade)
+  const buyerId = useAppStore(s => s.buyerId)
   const setProgress = useAppStore(s => s.setProgress)
   const coins = useAppStore(s => s.coins)
   const mana = useAppStore(s => s.mana)
@@ -328,15 +331,21 @@ export default function MainScreen() {
             <img src={resolveSceneAsset(getLayerImage(layer))} alt={layer.name} draggable={false} className="h-full w-full" style={{ objectFit: layer.imageFit ?? 'contain' }} />
           </motion.button>
         ))}
-        <motion.button
-          type="button"
-          aria-label="출장 일정"
-          whileTap={{ scale: 0.96 }}
-          onClick={() => setScreen('schedule')}
-          className="absolute left-1/2 top-[385px] z-[10] flex h-[58px] w-[156px] -translate-x-1/2 items-center justify-center rounded-md border border-[#d6b88f]/55 bg-[rgba(17,21,28,0.82)] text-[16px] font-semibold text-[#f2dfbd] shadow-[0_8px_24px_rgba(0,0,0,0.35)] backdrop-blur-sm"
-        >
-          출장 일정
-        </motion.button>
+        <div className="absolute left-1/2 top-[385px] z-[10] flex -translate-x-1/2 gap-2">
+          {(['sale', 'auction'] as const).map(mode => (
+            <motion.button key={mode} type="button" whileTap={{ scale: 0.96 }} onClick={() => openTrade(mode, 'main')}
+              className="h-[58px] w-[105px] rounded-md border border-[#d6b88f]/55 bg-[rgba(17,21,28,0.82)] text-[15px] font-semibold text-[#f2dfbd] shadow-[0_8px_24px_rgba(0,0,0,0.35)] backdrop-blur-sm">
+              {mode === 'sale' ? <span className="flex flex-col items-center justify-center gap-0.5">
+                <span>판매하기</span>
+                <span className="flex items-center gap-1 text-[10px] leading-none">
+                  <span aria-hidden className="h-[18px] w-[18px] rounded-full border border-[#d6b88f]/70"
+                    style={{ backgroundImage: `url("${a(BUYERS[buyerId].portrait)}")`, backgroundSize: '300% 200%', backgroundPosition: '0 0' }} />
+                  {BUYERS[buyerId].name}
+                </span>
+              </span> : '경매하기'}
+            </motion.button>
+          ))}
+        </div>
       </div>
 
     </div>

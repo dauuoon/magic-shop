@@ -26,8 +26,7 @@ const Map4Screen = lazy(() => import('./components/Map4Screen'))
 const Map5Screen = lazy(() => import('./components/Map5Screen'))
 const SpiritDetailScreen = lazy(() => import('./components/SpiritDetailScreen'))
 const ExchangeScreen = lazy(() => import('./components/ExchangeScreen'))
-const WagonScreen = lazy(() => import('./components/WagonScreen'))
-const ScheduleScreen = lazy(() => import('./components/ScheduleScreen'))
+const TradeScreen = lazy(() => import('./components/TradeScreen'))
 
 const LEVEL_UP_PARTICLES = [
   { x: -84, y: -46, size: 10, delay: 0 },
@@ -47,7 +46,6 @@ const LEVEL_UP_PARTICLES = [
 export default function App() {
   const setProgress = useAppStore(s => s.setProgress)
   const screen = useAppStore(s => s.screen)
-  const scheduleState = useAppStore(s => s.scheduleState)
   const sceneProject = useSyncExternalStore(subscribeToEditorProject, getEditorProject, getEditorProject)
   const setScreen = useAppStore(s => s.setScreen)
   const pendingLevelUp = useAppStore(s => s.pendingLevelUp)
@@ -57,7 +55,6 @@ export default function App() {
   const completeTutorial = useAppStore(s => s.completeTutorial)
   const [showTutorial, setShowTutorial] = useState(!tutorialCompleted)
   const [bgmEnabled, setBgmEnabled] = useState(true)
-  const [isScheduleEditorOpen, setIsScheduleEditorOpen] = useState(false)
   const [gameSceneScale, setGameSceneScale] = useState(1)
   const [deviceViewportWidth, setDeviceViewportWidth] = useState(() => window.innerWidth)
   const [deviceViewportHeight, setDeviceViewportHeight] = useState(() => window.visualViewport?.height ?? window.innerHeight)
@@ -65,10 +62,6 @@ export default function App() {
   const viewportRef = useRef<HTMLDivElement | null>(null)
   const warmedUpScreenChunksRef = useRef(false)
   const activeScenePage = sceneProject.pages.find(page => page.gameScreen === screen)
-  const activeScheduleAssignment = scheduleState.trip.activeDay
-    ? scheduleState.trip.assignments[scheduleState.trip.activeDay]
-    : null
-  const isScheduledTradeScreen = screen === 'wagon' && activeScheduleAssignment?.activity === 'trade'
   const defaultScreenBackground = DEFAULT_SCENE_PROJECT.pages.find(page => page.gameScreen === screen)?.background
   const activeBackgroundOverride = activeScenePage?.background === defaultScreenBackground ? undefined : activeScenePage?.background
   const viewportPreset = SCENE_VIEWPORT_PRESETS.find(preset => preset.id === viewportPresetId) ?? SCENE_VIEWPORT_PRESETS[0]
@@ -207,7 +200,7 @@ export default function App() {
                 <SceneDesignWidthContext.Provider value={sceneDesignWidth}>
                   <SceneViewportWidthContext.Provider value={sceneViewportWidth}>
                     <SceneViewportHeightContext.Provider value={sceneViewportHeight}>
-                      <AppScreenContent screen={screen} backgroundOverride={activeBackgroundOverride} onScheduleEditorOpenChange={setIsScheduleEditorOpen} />
+                      <AppScreenContent screen={screen} backgroundOverride={activeBackgroundOverride} />
                       <AppScreenLayers screen={screen} />
                     </SceneViewportHeightContext.Provider>
                   </SceneViewportWidthContext.Provider>
@@ -227,10 +220,10 @@ export default function App() {
           )}
         </div>
 
-        {import.meta.env.DEV && !isScheduleEditorOpen && !isScheduledTradeScreen && <DevRemote screen={screen} onSelect={setScreen} bgmEnabled={bgmEnabled} onToggleBgm={() => setBgmEnabled(enabled => !enabled)} viewportPresetId={viewportPresetId} onViewportPresetChange={setViewportPresetId} />}
+        {import.meta.env.DEV && <DevRemote screen={screen} onSelect={setScreen} bgmEnabled={bgmEnabled} onToggleBgm={() => setBgmEnabled(enabled => !enabled)} viewportPresetId={viewportPresetId} onViewportPresetChange={setViewportPresetId} />}
 
         {/* Background music player */}
-        {!isScheduledTradeScreen && <BgmPlayer enabled={bgmEnabled} />}
+        <BgmPlayer enabled={bgmEnabled} />
 
         {/* Global tap SFX (plays on pointerdown / Enter / Space) */}
         <TapSfx />
@@ -244,19 +237,19 @@ export default function App() {
   )
 }
 
-function AppScreenContent({ screen, backgroundOverride, onScheduleEditorOpenChange }: { screen: GameScreen; backgroundOverride?: string; onScheduleEditorOpenChange?: (isOpen: boolean) => void }) {
+function AppScreenContent({ screen, backgroundOverride }: { screen: GameScreen; backgroundOverride?: string }) {
   const isItemCraftResult = useAppStore((state) => state.craftResult?.resultMode === 'itemCraft')
   return (
     <Suspense fallback={<LoadingScreen />}>
       <div className="scene-native-screen-root" data-scene-screen-root={screen}>
         {backgroundOverride !== undefined && <div className="scene-native-screen-background" style={{ backgroundImage: backgroundOverride ? `url("${resolveSceneAsset(backgroundOverride).replace(/"/g, '%22')}")` : 'none' }} />}
-        <div className={`scene-native-screen-content${backgroundOverride !== undefined && screen !== 'main' ? ' scene-background-overridden' : ''}`} data-screen-rendered>{renderGameScreen(screen, onScheduleEditorOpenChange, isItemCraftResult)}</div>
+        <div className={`scene-native-screen-content${backgroundOverride !== undefined && screen !== 'main' ? ' scene-background-overridden' : ''}`} data-screen-rendered>{renderGameScreen(screen, isItemCraftResult)}</div>
       </div>
     </Suspense>
   )
 }
 
-function renderGameScreen(screen: GameScreen, onScheduleEditorOpenChange?: (isOpen: boolean) => void, isItemCraftResult = false) {
+function renderGameScreen(screen: GameScreen, isItemCraftResult = false) {
   return screen === 'loading' ? <LoadingScreen />
         : screen === 'expedition' ? <ExpeditionScreen />
           : screen === 'book' ? <BookScreen />
@@ -272,9 +265,9 @@ function renderGameScreen(screen: GameScreen, onScheduleEditorOpenChange?: (isOp
                               : screen === 'map5' ? <Map5Screen />
                                 : screen === 'spiritDetail' ? <SpiritDetailScreen />
                                   : screen === 'exchange' ? <ExchangeScreen />
-                                    : screen === 'wagon' ? <WagonScreen />
-                                                              : screen === 'schedule' ? <ScheduleScreen onEditorOpenChange={onScheduleEditorOpenChange} />
-                                                                : <MainScreen />
+                                    : screen === 'sale' ? <TradeScreen mode="sale" />
+                                      : screen === 'auction' ? <TradeScreen mode="auction" />
+                                        : <MainScreen />
 }
 
 function AppScreenLayers({ screen }: { screen: GameScreen }) {

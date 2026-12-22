@@ -1,0 +1,8 @@
+.rune-symbol {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 5px var(--rune-symbol-glow, #d894ef));
+}

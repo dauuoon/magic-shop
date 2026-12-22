@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent } from 'react'
-import { createCraftedItem, getCraftNamePreview } from '../data/itemCrafting'
-import type { CraftRatios } from '../data/itemCrafting'
+import { createCraftedItem, getCraftNamePreview, STONE_FRAMES } from '../data/itemCrafting'
+import type { CraftRatios, StoneFrame } from '../data/itemCrafting'
 import { MATERIAL_COLOR_STOPS } from '../data/materialColors'
 import { CRAFT_LIQUID_SIZE, CraftLiquid, getMixTenths } from '../lib/craftLiquid'
 import type { RuneBoard } from '../lib/runeBoard'
@@ -15,6 +15,7 @@ import { getStirrerQuadrant, STIRRER_IMAGES } from '../lib/craftStirrer'
 import type { StirrerQuadrant } from '../lib/craftStirrer'
 import TopBar from './TopBar'
 import CraftActionButton from './CraftActionButton'
+import CraftedItemIcon from './CraftedItemIcon'
 import './CraftStirScreen.css'
 
 type Props = {
@@ -23,7 +24,7 @@ type Props = {
   targetTenths: number
   runeBoard?: RuneBoard
   onBack: () => void
-  onFinish: (liquidSnapshot: string, mixTenths: number) => { ok: boolean; reason?: string }
+  onFinish: (liquidSnapshot: string, mixTenths: number, frame: StoneFrame) => { ok: boolean; reason?: string }
 }
 
 type StirMotion = {
@@ -33,6 +34,8 @@ type StirMotion = {
   pointerY: number
   quadrant: StirrerQuadrant
 }
+
+const SELECTABLE_FRAMES = ['classic', 'rounded'] as const
 
 const BUBBLES = [
   { x: -0.46, y: -0.22, size: 0.05, duration: 4800, offset: 0 },
@@ -85,6 +88,8 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, run
   const finishLockRef = useRef(false)
   const [isStirring, setIsStirring] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const [frame, setFrame] = useState<(typeof SELECTABLE_FRAMES)[number]>('classic')
+  const [framePreview, setFramePreview] = useState<{ liquidSnapshot: string; mixTenths: number } | null>(null)
   const [canFinish, setCanFinish] = useState(false)
   const [mixTenths, setMixTenths] = useState(0)
   const [goalSignal, setGoalSignal] = useState(0)
@@ -632,7 +637,6 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, run
       return
     }
     const currentMix = liquid.getMixPercentage()
-    finishLockRef.current = true
     let liquidSnapshot: string
     try {
       const snapshot = document.createElement('canvas')
@@ -651,10 +655,15 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, run
     } catch (error) {
       console.error('마법석 이미지를 만들지 못했습니다.', error)
       setNotice('마법석 이미지를 만들지 못했습니다. 다시 시도해 주세요.')
-      finishLockRef.current = false
       return
     }
-    const result = onFinish(liquidSnapshot, getMixTenths(currentMix))
+    setFramePreview({ liquidSnapshot, mixTenths: getMixTenths(currentMix) })
+  }
+
+  const confirmFrame = () => {
+    if (finishLockRef.current || !framePreview) return
+    finishLockRef.current = true
+    const result = onFinish(framePreview.liquidSnapshot, framePreview.mixTenths, frame)
     if (!result.ok) {
       const errorText = result.reason === 'insufficientMaterials'
         ? '재료가 부족합니다. 필요한 재료를 확인해 주세요.'
@@ -724,6 +733,33 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, run
       <div className="absolute inset-x-0 bottom-[34px] flex flex-col items-center">
         <CraftActionButton onClick={handleFinish} disabled={!canFinish || isStirring}>틀에 붓기</CraftActionButton>
       </div>
+
+      {framePreview && (
+        <div className="frame-picker-overlay" role="dialog" aria-modal="true" aria-labelledby="craft-frame-title"
+          onKeyDown={(event) => { if (event.key === 'Escape') setFramePreview(null) }}>
+          <div className="frame-picker-panel">
+            <div className="frame-picker-content">
+              <h2 id="craft-frame-title" className="frame-picker-title">틀 선택</h2>
+              <button type="button" className="frame-picker-close" aria-label="틀 선택 닫기" onClick={() => setFramePreview(null)}>×</button>
+              <div className="frame-picker-preview">
+                <CraftedItemIcon materialIds={materialIds} modifierMaterialId={runeBoard?.leaderId ?? materialIds[0]}
+                  liquidSnapshot={framePreview.liquidSnapshot} runeBoard={runeBoard} frame={frame} className="h-full w-full" />
+              </div>
+              <div className="frame-picker-options" aria-label="틀 모양">
+              {SELECTABLE_FRAMES.map((option) => (
+                <button key={option} type="button" aria-label={`${STONE_FRAMES[option].name} 틀`} aria-pressed={frame === option} autoFocus={frame === option}
+                  onClick={() => setFrame(option)} className="frame-picker-option">
+                  <CraftedItemIcon materialIds={materialIds} modifierMaterialId={runeBoard?.leaderId ?? materialIds[0]}
+                    liquidSnapshot={framePreview.liquidSnapshot} runeBoard={runeBoard} frame={option} className="frame-picker-option-preview" />
+                  <span>{STONE_FRAMES[option].name}</span>
+                </button>
+              ))}
+              </div>
+              <button type="button" onClick={confirmFrame} className="frame-picker-confirm" style={{ backgroundImage: `url("${a('assets/particle/btn_bg_purple.png')}")` }}>이 틀에 붓기</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {notice && (
         <div className="absolute inset-0 z-[80] flex items-center justify-center bg-black/60 px-6" role="alertdialog" aria-modal="true">

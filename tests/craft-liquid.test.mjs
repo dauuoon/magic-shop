@@ -239,11 +239,36 @@ test('nearby drops snap to a valid cell without placing distant or blocked piece
       { point: [1, 0], left: 106, right: 206, top: 0, bottom: 100 },
     ]
     assert.deepEqual(findRuneDropTarget(-40, 50, cells, () => true), [0, 0])
-    assert.equal(findRuneDropTarget(-51, 50, cells, () => true), null)
+    assert.deepEqual(findRuneDropTarget(-80, 50, cells, () => true), [0, 0])
+    assert.equal(findRuneDropTarget(-86, 50, cells, () => true), null)
     assert.deepEqual(findRuneDropTarget(103, 50, cells, () => true), [0, 0])
     assert.deepEqual(findRuneDropTarget(90, 50, cells, point => point[0] === 1), [1, 0])
     assert.deepEqual(findRuneDropTarget(50, 50, cells, () => false), [0, 0])
     assert.equal(findRuneDropTarget(50, 200, cells, () => true), null)
+  } finally {
+    await vite.close()
+  }
+})
+
+test('a multi-cell block can snap using its visible footprint when the pointer is outside the board', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { findRuneDropPlacement } = await vite.ssrLoadModule('/src/components/RuneBoardScreen.tsx')
+    const cells = Array.from({ length: 9 }, (_, index) => {
+      const x = index % 3, y = Math.floor(index / 3)
+      return { point: [x, y], left: x * 106, right: x * 106 + 100, top: y * 106, bottom: y * 106 + 100 }
+    })
+    const horizontal = [[0, 0], [1, 0], [2, 0]]
+    const validRow = ([x, y]) => x === 0 && y === 1
+    assert.deepEqual(findRuneDropPlacement(-51, 156, cells, horizontal, [0, 0], 76.32, 76.32, validRow), [0, 1])
+    assert.equal(findRuneDropPlacement(-400, 156, cells, horizontal, [0, 0], 76.32, 76.32, validRow), null)
+    assert.equal(findRuneDropPlacement(-51, 156, cells, horizontal, [0, 0], 76.32, 76.32, () => false), null)
+    const vertical = [[0, 0], [0, 1], [0, 2]]
+    assert.deepEqual(findRuneDropPlacement(156, -51, cells, vertical, [0, 0], 76.32, 76.32,
+      ([x, y]) => x === 1 && y === 0), [1, 0])
+    assert.deepEqual(findRuneDropPlacement(-80, 156, cells, [[0, 0]], [0, 0], 76.32, 76.32, validRow), [0, 1])
+    assert.equal(findRuneDropPlacement(-86, 156, cells, [[0, 0]], [0, 0], 76.32, 76.32, validRow), null)
+    assert.equal(findRuneDropPlacement(50, 156, cells, [[0, 0]], [0, 0], 76.32, 76.32, () => false), null)
   } finally {
     await vite.close()
   }
@@ -305,10 +330,12 @@ test('random six-cell puzzles have distinct complete solutions and reachable mar
       assert.equal(parseCraftRuneBoard({ ...board, openCells: [...puzzle.openCells.slice(0, 5), puzzle.openCells[0]] }, ids, ids[0]), null)
       const markup = renderToStaticMarkup(React.createElement(RuneBoardScreen, {
         materialIds: ids, ratios: [40, 30, 30], modifierId: ids[0], leaderShape: shape,
-        ...puzzle, initialBoard: null, rerollUsed: false, onReroll: () => {}, onBack: () => {}, onContinue: () => {},
+        ...puzzle, initialBoard: null, onBack: () => {}, onContinue: () => {},
       }))
       assert.equal((markup.match(/class="rune-socket is-blocked/g) ?? []).length, 3)
       assert.equal((markup.match(/막힌 칸/g) ?? []).length, 3)
+      assert.doesNotMatch(markup, /각인 다시 뽑기|각인 재추첨|세공법.*해금/)
+      assert.match(markup, /솥으로 옮기기/)
     }
   } finally {
     await vite.close()
@@ -332,11 +359,19 @@ test('all three blocks and the covered mark are required to continue', async () 
     const uncovered = render(pieces)
     assert.match(uncovered, /각인 칸을 블록으로 덮어 주세요/)
     assert.match(continueButton(uncovered), /<button[^>]*\sdisabled=""/)
-    assert.doesNotMatch(uncovered, /class="stone-engraving"/)
     const covered = render([...pieces.slice(0, 2), { ...pieces[2], anchor: [2, 2] }])
     assert.match(covered, /안정 각인이 적용됩니다/)
     assert.doesNotMatch(continueButton(covered), /disabled=""/)
-    assert.match(covered, /class="rune-mark is-covered[^"]*"[^>]*><span class="stone-engraving"/)
+    const symbol = markup => markup.match(/<svg class="rune-symbol" data-effect="stable"[^>]*>[\s\S]*?<\/svg>/)?.[0]
+      ?.replace(/rune-(shade|mask)-[a-zA-Z0-9]+/g, 'rune-$1')
+    assert.ok(symbol(uncovered))
+    assert.equal(symbol(uncovered), symbol(covered))
+    const { default: CraftedItemIcon } = await vite.ssrLoadModule('/src/components/CraftedItemIcon.tsx')
+    const icon = renderToStaticMarkup(React.createElement(CraftedItemIcon, {
+      materialIds: props.materialIds, modifierMaterialId: props.modifierId,
+      runeBoard: { effects: ['stable'], paths: [], placements: [], size: 3 },
+    }))
+    assert.equal(symbol(icon), symbol(covered))
     const incomplete = render([{ ...pieces[0], anchor: [1, 1] }])
     assert.match(continueButton(incomplete), /<button[^>]*\sdisabled=""/)
   } finally {
@@ -394,11 +429,14 @@ test('multiple marks preserve one chosen engraving', async () => {
     assert.match(unselected, /aria-label="광채 각인 선택"/)
     assert.match(unselected, /aria-label="보호 각인 선택"/)
     assert.match(unselected, /<button[^>]*disabled=""[^>]*class="craft-action-button/)
+    assert.match(unselected, /class="rune-mark is-covered[^"]*is-dimmed"[^>]*data-rune-mark="glow"/)
+    assert.match(unselected, /class="rune-mark is-covered[^"]*is-dimmed"[^>]*data-rune-mark="ward"/)
     const selected = evaluateMarkedBoard(pieces, 'wind', marks[1])
     const markup = renderToStaticMarkup(React.createElement(RuneBoardScreen, { ...props, initialBoard: selected }))
     assert.match(markup, /보호 각인이 적용됩니다/)
     assert.match(markup, /aria-label="보호 각인 선택" aria-pressed="true"/)
-    assert.match(markup, /rune-mark is-covered[^"]*is-dimmed/)
+    assert.match(markup, /class="rune-mark is-covered[^"]*is-dimmed"[^>]*data-rune-mark="glow"/)
+    assert.match(markup, /class="rune-mark is-covered\s*"[^>]*data-rune-mark="ward"/)
     assert.deepEqual(parseCraftRuneBoard(selected, props.materialIds, 'wind').effects, ['ward'])
   } finally {
     await vite.close()
@@ -470,7 +508,7 @@ test('leader shapes rotate, fit the board and preserve legacy soil placements', 
     ]) {
       const screen = renderToStaticMarkup(React.createElement(RuneBoardScreen, {
         materialIds: ids, ratios, modifierId: leader, leaderShape: shape, openCells: allRuneCells, marks: [{ effect: 'ward', position: [0, 0] }],
-        initialBoard: null, rerollUsed: false, onReroll: () => {}, onBack: () => {}, onContinue: () => {},
+        initialBoard: null, onBack: () => {}, onContinue: () => {},
       }))
       assert.match(screen, new RegExp(`data-rune-block="large" data-material="${leader}" data-shape="${shape}"`))
       const singles = ids.filter(id => id !== leader)
@@ -675,6 +713,67 @@ test('rune layout controls effects and liquid positions while ratios determine p
   }
 })
 
+test('stirring retains more leading color with smoother boundaries and the same mixing score', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { CraftLiquid, CRAFT_LIQUID_SIZE: size } = await vite.ssrLoadModule('/src/lib/craftLiquid.ts')
+    const ids = ['wind', 'magic', 'ether']
+    for (const [ratios, leader] of [[[40, 30, 30], 'wind'], [[40, 40, 20], 'magic'], [[20, 20, 60], 'ether']]) {
+      const positions = [[2, 0], [2, 1]]
+      const placements = ids.map(materialId => ({
+        materialId, anchor: materialId === leader ? [0, 0] : positions.shift(), turns: 0,
+      }))
+      const board = { version: 3, size: 3, leaderId: leader, placements, paths: [], effects: [] }
+      const liquid = new CraftLiquid(ratios, board, ids)
+      const previous = new CraftLiquid(ratios, board, ids)
+      previous.dyeMotionScale = 1
+      previous.dyeCorrection = 0.65
+      previous.leaderChannel = -1
+      const render = sample => {
+        const pixels = new Uint8ClampedArray(size * size * 4)
+        sample.render(pixels, [[255, 0, 0], [0, 255, 0], [0, 0, 255]])
+        return pixels
+      }
+      assert.deepEqual(render(liquid), render(previous), 'initial colors remain unchanged')
+      for (let frame = 0; frame < 240; frame += 1) {
+        const angle = frame * 0.12
+        const radius = 0.1 + 0.3 * ((Math.sin(frame * 0.009) + 1) / 2)
+        const points = [
+          0.5 + radius * Math.cos(angle), 0.5 + radius * Math.sin(angle),
+          0.5 + radius * Math.cos(angle + 0.12), 0.5 + radius * Math.sin(angle + 0.12),
+        ]
+        for (const sample of [liquid, previous]) {
+          sample.stir(...points, 1 / 30, 0.7)
+          sample.step(1 / 30, 1.65)
+        }
+      }
+      assert.equal(liquid.getMixPercentage(), previous.getMixPercentage())
+      const leaderChannel = ids.indexOf(leader)
+      const stats = sample => {
+        const pixels = render(sample)
+        let sum = 0, distinct = 0, variation = 0, count = 0
+        for (let y = 1; y < size - 1; y += 1) for (let x = 1; x < size - 1; x += 1) {
+          if (Math.hypot(x - (size - 1) / 2, y - (size - 1) / 2) > (size - 1) / 2 - 3) continue
+          const value = pixels[(y * size + x) * 4 + leaderChannel] / 255
+          sum += value
+          if (value > 0.6) distinct += 1
+          variation += Math.abs(value - pixels[(y * size + x + 1) * 4 + leaderChannel] / 255)
+          variation += Math.abs(value - pixels[((y + 1) * size + x) * 4 + leaderChannel] / 255)
+          count += 1
+        }
+        return { mean: sum / count, distinct: distinct / count, variation: variation / count }
+      }
+      const current = stats(liquid)
+      const old = stats(previous)
+      assert.ok(current.mean > old.mean + 0.02, `${leader} retains a stronger visible presence`)
+      assert.ok(current.distinct > old.distinct * 1.05, `${leader} covers a larger distinct area`)
+      assert.ok(current.variation < old.variation * 0.75, 'color boundaries have less fine noise')
+    }
+  } finally {
+    await vite.close()
+  }
+})
+
 test('socket-board liquid follows the original flow and continues briefly after stirring', async () => {
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
   try {
@@ -698,10 +797,7 @@ test('socket-board liquid follows the original flow and continues briefly after 
     assert.notDeepEqual(liquid.dye, afterDrag, 'the liquid gradually settles after release')
     const pixels = new Uint8ClampedArray(size * size * 4)
     liquid.render(pixels, [[255, 0, 0], [0, 255, 0], [0, 0, 255]])
-    const cell = Math.floor(size / 2) * size + Math.floor(size / 2)
-    for (let channel = 0; channel < 3; channel += 1) {
-      assert.ok(Math.abs(pixels[cell * 4 + channel] - liquid.dye[cell * 3 + channel] * 255) <= 0.5)
-    }
+    assert.ok(pixels.some((value, index) => index % 4 !== 3 && value > 0 && value < 255))
   } finally {
     await vite.close()
   }

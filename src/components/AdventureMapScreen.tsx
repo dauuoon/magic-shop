@@ -11,7 +11,6 @@ import { ITEMS, MATERIAL_ITEM_IDS, TRACE_ITEM_BY_STAGE } from '../data/items'
 import { EXPEDITION_REWARD_DRAFT } from '../data/drops'
 import { HIDDEN_STAGE_BALANCE } from '../data/hiddenStage'
 import { getRarityByItemId, RESULT_RARITY_UI, SPIRIT_RARITY_TOKENS } from '../data/rarity'
-import { SCHEDULE_WEEKDAYS } from '../data/schedule'
 import type { SpiritRarity } from '../types/game'
 
 type AdventureMapScreenProps = {
@@ -415,9 +414,6 @@ export default function AdventureMapScreen({
 }: AdventureMapScreenProps) {
   const viewportWidth = useSceneViewportWidth()
   const setScreen = useAppStore((s) => s.setScreen)
-  const clearActiveScheduleActivity = useAppStore((s) => s.clearActiveScheduleActivity)
-  const scheduleState = useAppStore((s) => s.scheduleState)
-  const finishScheduleDay = useAppStore((s) => s.finishScheduleDay)
   const activeHiddenStage = useAppStore((s) => s.activeHiddenStage)
   const addItem = useAppStore((s) => s.addItem)
   const consumeItem = useAppStore((s) => s.consumeItem)
@@ -430,13 +426,6 @@ export default function AdventureMapScreen({
   const explorationProgress = useAppStore((s) => s.explorationProgressByStage[stage])
   const explorationProgressByStage = useAppStore((s) => s.explorationProgressByStage)
   const a = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`
-  const activeScheduleDay = scheduleState.trip.activeDay
-  const activeScheduleAssignment = activeScheduleDay ? scheduleState.trip.assignments[activeScheduleDay] : null
-  const isScheduledExploration = activeScheduleAssignment?.activity === 'explore'
-    && activeScheduleAssignment.regionId === DUNGEONS[stage - 1]?.id
-  const nextScheduleDayLabel = activeScheduleDay
-    ? SCHEDULE_WEEKDAYS[SCHEDULE_WEEKDAYS.findIndex(day => day.id === activeScheduleDay) + 1]?.label ?? '출장 완료'
-    : '다음 날'
 
   const [used, setUsed] = useState(0)
   const [showExitConfirm, setShowExitConfirm] = useState(false)
@@ -2424,7 +2413,6 @@ export default function AdventureMapScreen({
           onCancel={() => setShowExitConfirm(false)}
           onExit={() => {
             setShowExitConfirm(false)
-            if (!isScheduledExploration) clearActiveScheduleActivity()
             setScreen('expedition')
           }}
         />
@@ -2435,27 +2423,12 @@ export default function AdventureMapScreen({
           a={a}
           result={result}
           showLevelUpBadge={showLevelUpBadge}
-          scheduleNextDayLabel={isScheduledExploration ? nextScheduleDayLabel : undefined}
           onGoMain={() => {
-            if (isScheduledExploration && activeScheduleDay) {
-              if (!finishScheduleDay(activeScheduleDay)) return
-              setShowResult(false)
-              setScreen('schedule')
-              return
-            }
             setShowResult(false)
-            clearActiveScheduleActivity()
             setScreen('main')
           }}
           onGoExpeditionMap={() => {
-            if (isScheduledExploration && activeScheduleDay) {
-              if (!finishScheduleDay(activeScheduleDay)) return
-              setShowResult(false)
-              setScreen('schedule')
-              return
-            }
             setShowResult(false)
-            clearActiveScheduleActivity()
             setScreen('expedition')
           }}
         />
@@ -3476,14 +3449,12 @@ function ResultModal({
   a,
   result,
   showLevelUpBadge,
-  scheduleNextDayLabel,
   onGoMain,
   onGoExpeditionMap,
 }: {
   a: (path: string) => string
   result: ExploreResult
   showLevelUpBadge: boolean
-  scheduleNextDayLabel?: string
   onGoMain: () => void
   onGoExpeditionMap: () => void
 }) {
@@ -3579,26 +3550,6 @@ function ResultModal({
           </div>
 
           <div className="relative z-[1] mt-3 w-full max-w-[360px] flex items-center justify-center gap-2">
-            {scheduleNextDayLabel ? (
-              <button
-                type="button"
-                onClick={() => {
-                  playSfx(TAP_SFX_PATH, 0.85)
-                  onGoMain()
-                }}
-                data-suppress-tap-sfx="true"
-                className="relative h-11 w-[176px] max-w-full rounded-xl overflow-hidden border border-[#e4cda1]/40 bg-[rgba(132,99,56,0.45)] text-white transition-transform duration-100 active:scale-95"
-              >
-                <img
-                  src={a('assets/particle/btn_bg_brown.png')}
-                  alt=""
-                  className="absolute inset-0 w-full h-full object-cover opacity-62"
-                  draggable={false}
-                />
-                <span className="relative z-[1] inline-block -translate-y-[3px] text-[15px] font-bold tracking-wide">{scheduleNextDayLabel} 확인</span>
-              </button>
-            ) : (
-            <>
             <button
               type="button"
               onClick={() => {
@@ -3634,8 +3585,6 @@ function ResultModal({
               />
               <span className="relative z-[1] inline-block -translate-y-[3px] text-[15px] font-bold tracking-wide">탐험 맵으로</span>
             </button>
-            </>
-            )}
           </div>
         </div>
       </motion.div>

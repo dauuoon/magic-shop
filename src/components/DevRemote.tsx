@@ -4,9 +4,9 @@ import { EXP_TO_NEXT } from '../data/levels'
 import { CRAFTING_MATERIALS, ETC_ITEMS } from '../data/items'
 import { SPIRITS } from '../data/spirits'
 import { SCENE_VIEWPORT_PRESETS } from '../lib/screenEditor'
-import type { SceneViewportPresetId } from '../lib/screenEditor'
+import type { GameScreen, SceneViewportPresetId } from '../lib/screenEditor'
 
-type Screen = 'loading' | 'main' | 'expedition' | 'book' | 'craft' | 'craftResult' | 'bag' | 'profile' | 'license' | 'map1' | 'map2' | 'map3' | 'map4' | 'map5' | 'spiritDetail' | 'exchange' | 'wagon' | 'schedule'
+type Screen = GameScreen
 
 type Props = {
   screen: Screen
@@ -274,25 +274,25 @@ export default function DevRemote({ screen, onSelect, bgmEnabled, onToggleBgm, v
         </button>
         <button
           type="button"
-          onClick={() => onSelect('wagon')}
+          onClick={() => onSelect('sale')}
           className={`px-3 py-1 rounded text-[11px] border transition ${
-            screen === 'wagon'
+            screen === 'sale'
               ? 'bg-white/20 text-white border-white/30'
               : 'bg-white/10 text-white/80 hover:bg-white/15 border-white/20'
           }`}
         >
-          Wagon
+          Sale
         </button>
         <button
           type="button"
-          onClick={() => onSelect('schedule')}
+          onClick={() => onSelect('auction')}
           className={`px-3 py-1 rounded text-[11px] border transition ${
-            screen === 'schedule'
+            screen === 'auction'
               ? 'bg-white/20 text-white border-white/30'
               : 'bg-white/10 text-white/80 hover:bg-white/15 border-white/20'
           }`}
         >
-          Schedule
+          Auction
         </button>
     </div>}
     <button type="button" aria-label={isOpen ? '리모콘 닫기' : '리모콘 열기'} aria-expanded={isOpen} onClick={() => setIsOpen(open => !open)} className={`dev-remote-toggle fixed left-3 z-[61] grid h-11 min-w-11 place-items-center rounded-full border border-white/20 bg-black/75 px-3 text-[10px] font-bold tracking-widest text-white shadow-lg backdrop-blur-md ${screen === 'craft' ? 'top-[68px]' : 'bottom-4'}`}>

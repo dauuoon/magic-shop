@@ -26,6 +26,120 @@
   animation: craft-goal-spark 1s ease-out forwards;
 }
 
+.frame-picker-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(10, 5, 16, 0.45);
+}
+
+.frame-picker-panel {
+  display: flex;
+  width: 100%;
+  max-width: 480px;
+  max-height: 96%;
+  overflow: hidden;
+  border-radius: 10px 10px 0 0;
+  filter: drop-shadow(0 -8px 14px #100719aa);
+}
+
+.frame-picker-content {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 14px 18px max(18px, env(safe-area-inset-bottom));
+  background: radial-gradient(ellipse at 50% 10%, #351b3b, #1d1028 72%);
+  color: #f0d7bf;
+  text-align: center;
+}
+
+.frame-picker-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.frame-picker-close {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  background: transparent;
+  color: #f0d7bf;
+  font-size: 28px;
+  line-height: 1;
+}
+
+.frame-picker-preview {
+  width: min(43vw, 23.5vh, 190px);
+  aspect-ratio: 1;
+  margin: 8px auto 14px;
+}
+
+.frame-picker-options {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.frame-picker-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: min(23%, 96px);
+  min-height: 92px;
+  padding: 5px;
+  border: 2px solid #58345f;
+  border-radius: 12px;
+  background: rgba(19, 10, 26, 0.45);
+  color: #e9ceb4;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.frame-picker-option[aria-pressed="true"] {
+  border-color: #f2d5b3;
+  box-shadow: 0 0 8px #f4cba733;
+}
+
+.frame-picker-option-preview {
+  width: 100%;
+  max-width: 68px;
+  aspect-ratio: 1;
+}
+
+.frame-picker-option[aria-pressed="false"] {
+  color: #b7a29d;
+}
+
+.frame-picker-confirm {
+  width: 100%;
+  height: 50px;
+  margin-top: 20px;
+  border: 2px solid #916198;
+  border-radius: 9px;
+  background-position: center;
+  background-size: 100% 100%;
+  color: #f0d7bf;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.frame-picker-close:focus-visible,
+.frame-picker-option:focus-visible,
+.frame-picker-confirm:focus-visible {
+  outline: 3px solid #ffe4ad;
+  outline-offset: 3px;
+}
+
 @keyframes craft-goal-spark {
   0% { opacity: 0; transform: translate(-50%, -50%) scale(0.4); }
   18% { opacity: 1; transform: translate(-50%, -50%) scale(1.3); }

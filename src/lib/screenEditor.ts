@@ -5,7 +5,8 @@ export type LayerAnchor = 'scene' | 'bottom'
 export type SceneHorizontalAnchor = 'left' | 'center' | 'right'
 export type LayerVisualState = 'default' | 'pressed' | 'active' | 'disabled'
 export type TapEffect = 'none' | 'press' | 'glow'
-export type GameScreen = 'loading' | 'main' | 'expedition' | 'book' | 'craft' | 'craftResult' | 'bag' | 'profile' | 'license' | 'map1' | 'map2' | 'map3' | 'map4' | 'map5' | 'spiritDetail' | 'exchange' | 'wagon' | 'schedule'
+export type GameScreen = 'loading' | 'main' | 'expedition' | 'book' | 'craft' | 'craftResult' | 'bag' | 'profile' | 'license' | 'map1' | 'map2' | 'map3' | 'map4' | 'map5' | 'spiritDetail' | 'exchange' | 'sale' | 'auction'
+export const MAIN_BGM_SCREENS: ReadonlySet<GameScreen> = new Set(['craft', 'craftResult', 'bag', 'book', 'spiritDetail', 'exchange'])
 export type SceneLayerKind = 'image' | 'text'
 
 export type SceneImageStyle = Pick<CSSProperties, 'objectFit' | 'objectPosition' | 'opacity' | 'filter' | 'borderRadius' | 'clipPath' | 'transform' | 'transformOrigin'> & { rotation?: number }
@@ -244,7 +245,7 @@ export function useSceneDesignWidth() {
 
 export const DEFAULT_SCENE_PROJECT: SceneProject = {
   version: 1,
-  schemaRevision: 7,
+  schemaRevision: 8,
   updatedAt: 0,
   startPageId: 'main',
   pages: [
@@ -264,10 +265,10 @@ export const DEFAULT_SCENE_PROJECT: SceneProject = {
     },
     { id: 'screen-loading', name: '로딩 (LoadingScreen.tsx)', background: 'assets/background/loading.png', backgroundFileName: 'loading.png', bgm: 'assets/sound/bgm1.mp3', bgmFileName: 'bgm1.mp3', gameScreen: 'loading', layers: [] },
     { id: 'screen-expedition', name: '탐험 (ExpeditionScreen.tsx)', background: 'assets/background/map_back.png', backgroundFileName: 'map_back.png', bgm: 'assets/sound/expedition_bgm.mp3', bgmFileName: 'expedition_bgm.mp3', gameScreen: 'expedition', layers: [] },
-    { id: 'screen-book', name: '도감 (BookScreen.tsx)', background: 'assets/background/book.png', backgroundFileName: 'book.png', bgm: 'assets/sound/magic_bgm.mp3', bgmFileName: 'magic_bgm.mp3', gameScreen: 'book', layers: [] },
-    { id: 'screen-craft', name: '제조 (CraftScreen.tsx)', background: 'assets/background/make_back.png', backgroundFileName: 'make_back.png', bgm: 'assets/sound/magic_bgm.mp3', bgmFileName: 'magic_bgm.mp3', gameScreen: 'craft', layers: [] },
-    { id: 'screen-craft-result', name: '제조 결과 (CraftResultScreen.tsx)', background: 'assets/background/make_back.png', backgroundFileName: 'make_back.png', bgm: 'assets/sound/magic_bgm.mp3', bgmFileName: 'magic_bgm.mp3', gameScreen: 'craftResult', layers: [] },
-    { id: 'screen-bag', name: '가방 (InventoryScreen.tsx)', background: 'assets/background/bag_bg.png', backgroundFileName: 'bag_bg.png', bgm: 'assets/sound/magic_bgm.mp3', bgmFileName: 'magic_bgm.mp3', gameScreen: 'bag', layers: [] },
+    { id: 'screen-book', name: '도감 (BookScreen.tsx)', background: 'assets/background/book.png', backgroundFileName: 'book.png', bgm: 'assets/sound/bgm1.mp3', bgmFileName: 'bgm1.mp3', gameScreen: 'book', layers: [] },
+    { id: 'screen-craft', name: '제조 (CraftScreen.tsx)', background: 'assets/background/make_back.png', backgroundFileName: 'make_back.png', bgm: 'assets/sound/bgm1.mp3', bgmFileName: 'bgm1.mp3', gameScreen: 'craft', layers: [] },
+    { id: 'screen-craft-result', name: '제조 결과 (CraftResultScreen.tsx)', background: 'assets/background/make_back.png', backgroundFileName: 'make_back.png', bgm: 'assets/sound/bgm1.mp3', bgmFileName: 'bgm1.mp3', gameScreen: 'craftResult', layers: [] },
+    { id: 'screen-bag', name: '가방 (InventoryScreen.tsx)', background: 'assets/background/bag_bg.png', backgroundFileName: 'bag_bg.png', bgm: 'assets/sound/bgm1.mp3', bgmFileName: 'bgm1.mp3', gameScreen: 'bag', layers: [] },
     { id: 'screen-profile', name: '프로필 (ProfileScreen.tsx)', background: 'assets/background/profile_back.png', backgroundFileName: 'profile_back.png', bgm: 'assets/sound/magic_bgm.mp3', bgmFileName: 'magic_bgm.mp3', gameScreen: 'profile', layers: [] },
     { id: 'screen-license', name: '라이선스 (LicenseScreen.tsx)', background: 'assets/background/book.png', backgroundFileName: 'book.png', bgm: 'assets/sound/magic_bgm.mp3', bgmFileName: 'magic_bgm.mp3', gameScreen: 'license', layers: [] },
     { id: 'screen-map1', name: '별빛 숲 (Map1Screen.tsx)', background: 'assets/background/map1_back.png', backgroundFileName: 'map1_back.png', bgm: 'assets/sound/expedition_bgm.mp3', bgmFileName: 'expedition_bgm.mp3', gameScreen: 'map1', layers: [] },
@@ -275,10 +276,10 @@ export const DEFAULT_SCENE_PROJECT: SceneProject = {
     { id: 'screen-map3', name: '얼음 들판 (Map3Screen.tsx)', background: 'assets/background/map3_back.png', backgroundFileName: 'map3_back.png', bgm: 'assets/sound/expedition_bgm.mp3', bgmFileName: 'expedition_bgm.mp3', gameScreen: 'map3', layers: [] },
     { id: 'screen-map4', name: '화산 (Map4Screen.tsx)', background: 'assets/background/map4_back.png', backgroundFileName: 'map4_back.png', bgm: 'assets/sound/expedition_bgm.mp3', bgmFileName: 'expedition_bgm.mp3', gameScreen: 'map4', layers: [] },
     { id: 'screen-map5', name: '어둠 늪 (Map5Screen.tsx)', background: 'assets/background/map5_back.png', backgroundFileName: 'map5_back.png', bgm: 'assets/sound/expedition_bgm.mp3', bgmFileName: 'expedition_bgm.mp3', gameScreen: 'map5', layers: [] },
-    { id: 'screen-spirit-detail', name: '정령 상세 (SpiritDetailScreen.tsx)', background: 'assets/background/book.png', backgroundFileName: 'book.png', bgm: 'assets/sound/magic_bgm.mp3', bgmFileName: 'magic_bgm.mp3', gameScreen: 'spiritDetail', layers: [] },
-    { id: 'screen-exchange', name: '교환소 (ExchangeScreen.tsx)', background: 'assets/background/book.png', backgroundFileName: 'book.png', bgm: 'assets/sound/magic_bgm.mp3', bgmFileName: 'magic_bgm.mp3', gameScreen: 'exchange', layers: [] },
-    { id: 'screen-wagon', name: '마차 (WagonScreen.tsx)', background: 'assets/background/main_back_em.png', backgroundFileName: 'main_back_em.png', bgm: 'assets/sound/magic_bgm.mp3', bgmFileName: 'magic_bgm.mp3', gameScreen: 'wagon', layers: [] },
-    { id: 'screen-schedule', name: '출장 일정 (ScheduleScreen.tsx)', background: '', bgm: 'assets/sound/magic_bgm.mp3', gameScreen: 'schedule', layers: [] },
+    { id: 'screen-spirit-detail', name: '정령 상세 (SpiritDetailScreen.tsx)', background: 'assets/background/book.png', backgroundFileName: 'book.png', bgm: 'assets/sound/bgm1.mp3', bgmFileName: 'bgm1.mp3', gameScreen: 'spiritDetail', layers: [] },
+    { id: 'screen-exchange', name: '교환소 (ExchangeScreen.tsx)', background: 'assets/background/book.png', backgroundFileName: 'book.png', bgm: 'assets/sound/bgm1.mp3', bgmFileName: 'bgm1.mp3', gameScreen: 'exchange', layers: [] },
+    { id: 'screen-sale', name: '판매 (TradeScreen.tsx)', background: '', bgm: 'assets/sound/magic_bgm.mp3', gameScreen: 'sale', layers: [] },
+    { id: 'screen-auction', name: '경매 (TradeScreen.tsx)', background: '', bgm: 'assets/sound/magic_bgm.mp3', gameScreen: 'auction', layers: [] },
   ],
 }
 
@@ -355,7 +356,35 @@ function migrateMissingMainLayers(project: SceneProject): SceneProject {
 }
 
 export function upgradeSceneProject(project: SceneProject): SceneProject {
-  if (project.schemaRevision === 7) return project
+  const upgraded = upgradeSceneProjectSchema(project)
+  let changed = upgraded.schemaRevision !== 8
+  const pages = upgraded.pages.map(page => {
+    if (['wagon', 'schedule'].includes(page.gameScreen ?? '')) {
+      changed = true
+      return { ...page, gameScreen: undefined }
+    }
+    if (upgraded.schemaRevision !== 8 && page.gameScreen && MAIN_BGM_SCREENS.has(page.gameScreen)
+      && page.bgm === 'assets/sound/magic_bgm.mp3') {
+      return { ...page, bgm: 'assets/sound/bgm1.mp3', bgmFileName: 'bgm1.mp3' }
+    }
+    return page
+  })
+
+  for (const screen of ['sale', 'auction'] as const) {
+    if (pages.some(page => page.gameScreen === screen)) continue
+    const template = DEFAULT_SCENE_PROJECT.pages.find(page => page.gameScreen === screen)!
+    let id = template.id
+    let suffix = 2
+    while (pages.some(page => page.id === id)) id = `${template.id}-${suffix++}`
+    pages.push({ ...template, id, layers: [] })
+    changed = true
+  }
+
+  return changed ? { ...upgraded, schemaRevision: 8, pages } : upgraded
+}
+
+function upgradeSceneProjectSchema(project: SceneProject): SceneProject {
+  if (project.schemaRevision === 7 || project.schemaRevision === 8) return project
   if (project.schemaRevision === 6) return migrateMissingMainLayers(project)
   if (project.schemaRevision === 5) return migrateMissingMainLayers(migrateTextLayerBounds(project))
   if (project.schemaRevision === 4) return migrateMissingMainLayers(migrateTextLayerBounds(migrateResponsiveText(project)))

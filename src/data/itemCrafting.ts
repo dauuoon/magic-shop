@@ -5,6 +5,16 @@ import type { RuneBoard } from '../lib/runeBoard'
 export type CraftRatios = [number, number, number]
 export const INITIAL_CRAFT_RATIOS: CraftRatios = [40, 30, 30]
 
+export const STONE_FRAMES = {
+  classic: { name: '육각형', image: 'assets/particle/stone_frame_pearl_white.png?v=5' },
+  rounded: { name: '사각형', image: 'assets/particle/stone_frame2_pearl_white.png?v=4' },
+  // Keep the original ID so previously crafted stones retain their selected frame.
+  circle: { name: '다이아몬드', image: 'assets/particle/stone_frame3_pearl_white.png?v=6' },
+} as const
+export type StoneFrame = keyof typeof STONE_FRAMES
+export const isStoneFrame = (value: unknown): value is StoneFrame =>
+  typeof value === 'string' && Object.prototype.hasOwnProperty.call(STONE_FRAMES, value)
+
 export function isValidLiquidSnapshot(value: unknown): value is string {
   return typeof value === 'string' && value.length <= 100_000 && /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(value)
 }
@@ -33,20 +43,15 @@ export type CraftedItemDef = ItemDef & {
   craftedMaterialIds: [string, string, string]
   modifierMaterialId: string
   liquidSnapshot?: string
+  frame?: StoneFrame
   rarity?: SpiritRarity
   mixTenths?: number
   targetMixTenths?: number
   runeBoard?: RuneBoard
+  connectionScore?: 0 | 1 | 2
 }
 
 export const RUNE_REROLL_UNLOCK_COST = 1500
-const MAGIC_STONE_BASE_PRICES: Record<SpiritRarity, number> = { common: 12, rare: 18, epic: 24, legendary: 30 }
-
-export function getMagicStoneSalePrice(item: CraftedItemDef): { base: number; engraving: number; total: number } {
-  const base = MAGIC_STONE_BASE_PRICES[item.rarity ?? 'common']
-  const engraving = item.runeBoard?.effects.length ? 6 : 0
-  return { base, engraving, total: base + engraving }
-}
 
 export function isCraftedItem(item: ItemDef | CraftedItemDef): item is CraftedItemDef {
   return 'craftedMaterialIds' in item

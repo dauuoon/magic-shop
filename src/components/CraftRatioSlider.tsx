@@ -4,6 +4,7 @@ import { CRAFTING_MATERIALS } from '../data/items'
 import { MATERIAL_COLORS } from '../data/materialColors'
 import { moveCraftBoundary } from '../data/itemCrafting'
 import type { CraftRatios } from '../data/itemCrafting'
+import { playGoldSound } from '../lib/goldSound'
 
 type Props = {
   materialIds: string[]
@@ -14,7 +15,7 @@ type Props = {
 export default function CraftRatioSlider({ materialIds, ratios, onChange }: Props) {
   const barRef = useRef<HTMLDivElement>(null)
   const handleRefs = useRef<Array<HTMLButtonElement | null>>([])
-  const dragRef = useRef<{ pointerId: number; boundary: 0 | 1; startX: number; startPosition: number; ratios: CraftRatios } | null>(null)
+  const dragRef = useRef<{ pointerId: number; boundary: 0 | 1; startX: number; startPosition: number; ratios: CraftRatios; lastRatios: CraftRatios } | null>(null)
   const [hitSize, setHitSize] = useState(44)
   const displayRatios = materialIds.length === 1 ? [100] : materialIds.length === 2 ? [50, 50] : ratios
   const positions = [ratios[0], ratios[0] + ratios[1]]
@@ -42,7 +43,7 @@ export default function CraftRatioSlider({ materialIds, ratios, onChange }: Prop
     if (!rect || rect.width <= 0) return
     const position = (event.clientX - rect.left) / rect.width * 100
     const boundary = Math.abs(position - positions[0]) <= Math.abs(position - positions[1]) ? 0 : 1
-    dragRef.current = { pointerId: event.pointerId, boundary, startX: event.clientX, startPosition: positions[boundary], ratios }
+    dragRef.current = { pointerId: event.pointerId, boundary, startX: event.clientX, startPosition: positions[boundary], ratios, lastRatios: ratios }
     event.currentTarget.setPointerCapture(event.pointerId)
     handleRefs.current[boundary]?.focus({ preventScroll: true })
     event.preventDefault()
@@ -52,7 +53,11 @@ export default function CraftRatioSlider({ materialIds, ratios, onChange }: Prop
     const current = dragRef.current
     const rect = barRef.current?.getBoundingClientRect()
     if (!current || current.pointerId !== event.pointerId || !rect || rect.width <= 0) return
-    onChange(moveCraftBoundary(current.ratios, current.boundary, current.startPosition + (event.clientX - current.startX) / rect.width * 100))
+    const nextRatios = moveCraftBoundary(current.ratios, current.boundary, current.startPosition + (event.clientX - current.startX) / rect.width * 100)
+    if (nextRatios.every((ratio, index) => ratio === current.lastRatios[index])) return
+    current.lastRatios = nextRatios
+    playGoldSound('gold-slide.mp3')
+    onChange(nextRatios)
   }
 
   const endDrag = (event: PointerEvent<HTMLDivElement>) => {
@@ -62,7 +67,10 @@ export default function CraftRatioSlider({ materialIds, ratios, onChange }: Prop
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, boundary: 0 | 1) => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
     event.preventDefault()
-    onChange(moveCraftBoundary(ratios, boundary, positions[boundary] + (event.key === 'ArrowRight' ? 5 : -5)))
+    const nextRatios = moveCraftBoundary(ratios, boundary, positions[boundary] + (event.key === 'ArrowRight' ? 5 : -5))
+    if (nextRatios.every((ratio, index) => ratio === ratios[index])) return
+    playGoldSound('gold-slide.mp3')
+    onChange(nextRatios)
   }
 
   return (

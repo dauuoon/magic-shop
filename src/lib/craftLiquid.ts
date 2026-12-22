@@ -43,6 +43,9 @@ export class CraftLiquid {
   private frozenMixPercentage: number | null = null
   private mixOffset = 0
   private coastRemaining = 0
+  private dyeCorrection = 0.3
+  private dyeMotionScale = 1
+  private leaderChannel = -1
 
   constructor(ratios: CraftRatios, board?: RuneBoard, materialIds?: readonly string[], measure = true) {
     for (let y = 0; y < SIZE; y += 1) {
@@ -86,9 +89,15 @@ export class CraftLiquid {
     }
     this.initialMist.set(this.mist)
     if (board && materialIds) {
+      this.dyeMotionScale = 0.55
+      this.leaderChannel = board.leaderId
+        ? materialIds.indexOf(board.leaderId)
+        : ratios.indexOf(Math.max(...ratios))
       this.initializeBoard(ratios, board, materialIds)
       if (measure) {
         this.measurement = new CraftLiquid([100 / 3, 100 / 3, 100 / 3], board, materialIds, false)
+        // The score retains the original flow; only the visible pigments move more slowly.
+        this.measurement.dyeMotionScale = 1
         this.initialMixPercentage = this.measurement.getMixPercentage()
       }
       return
@@ -295,7 +304,8 @@ export class CraftLiquid {
         const sourceX = x - vx * dt
         const sourceY = y - vy * dt
         for (let channel = 0; channel < 3; channel += 1) {
-          this.advectedDye[cell * 3 + channel] = this.sample(this.dye, 3, sourceX, sourceY, channel)
+          this.advectedDye[cell * 3 + channel] = this.sample(this.dye, 3,
+            x - vx * dt * this.dyeMotionScale, y - vy * dt * this.dyeMotionScale, channel)
         }
         this.nextSheen[cell] = this.sample(this.sheen, 1, sourceX, sourceY, 0)
         this.advectedMist[cell] = this.sample(this.mist, 1, sourceX, sourceY, 0)
@@ -328,8 +338,9 @@ export class CraftLiquid {
         let total = 0
         for (let channel = 0; channel < 3; channel += 1) {
           const index = cell * 3 + channel
-          const reverse = this.sample(this.advectedDye, 3, x + vx * dt, y + vy * dt, channel)
-          const corrected = this.advectedDye[index] + 0.3 * (this.dye[index] - reverse)
+          const reverse = this.sample(this.advectedDye, 3,
+            x + vx * dt * this.dyeMotionScale, y + vy * dt * this.dyeMotionScale, channel)
+          const corrected = this.advectedDye[index] + this.dyeCorrection * (this.dye[index] - reverse)
           this.nextDye[index] = Math.max(0, Math.min(1, corrected))
           total += this.nextDye[index]
         }
@@ -412,13 +423,25 @@ export class CraftLiquid {
   }
 
   render(pixels: Uint8ClampedArray, colors: readonly (readonly number[])[]) {
+    const leaderBoost = 1 + 1.5 * Math.min(1, this.mixingProgress / 10)
     for (let cell = 0; cell < CELLS; cell += 1) {
       const x = cell % SIZE
       const y = Math.floor(cell / SIZE)
       const nearEdge = Math.hypot(x - CENTER, y - CENTER) > RADIUS - 2
-      const first = nearEdge ? this.sample(this.dye, 3, x, y, 0) : this.dye[cell * 3]
-      const second = nearEdge ? this.sample(this.dye, 3, x, y, 1) : this.dye[cell * 3 + 1]
-      const third = nearEdge ? this.sample(this.dye, 3, x, y, 2) : this.dye[cell * 3 + 2]
+      let first = nearEdge ? this.sample(this.dye, 3, x, y, 0) : this.dye[cell * 3]
+      let second = nearEdge ? this.sample(this.dye, 3, x, y, 1) : this.dye[cell * 3 + 1]
+      let third = nearEdge ? this.sample(this.dye, 3, x, y, 2) : this.dye[cell * 3 + 2]
+      if (this.leaderChannel >= 0 && this.leaderChannel < 3 && leaderBoost > 1) {
+        if (this.leaderChannel === 0) first *= leaderBoost
+        else if (this.leaderChannel === 1) second *= leaderBoost
+        else third *= leaderBoost
+        const total = first + second + third
+        if (total > 0) {
+          first /= total
+          second /= total
+          third /= total
+        }
+      }
       for (let channel = 0; channel < 3; channel += 1) {
         const base = first * colors[0][channel]
           + second * colors[1][channel]

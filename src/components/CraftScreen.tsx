@@ -3,14 +3,14 @@ import { motion } from 'framer-motion'
 import useAppStore from '../lib/store'
 import { CRAFTING_MATERIALS } from '../data/items'
 import { createCraftedItem, getCraftNamePreview, INITIAL_CRAFT_RATIOS } from '../data/itemCrafting'
-import type { CraftRatios } from '../data/itemCrafting'
+import type { CraftRatios, StoneFrame } from '../data/itemCrafting'
 import CraftRatioSlider from './CraftRatioSlider'
 import SoftGlow from './SoftGlow'
 import ParticlesCanvas from './ParticlesCanvas'
 import TopBar from './TopBar'
 import CraftStirScreen from './CraftStirScreen'
 import RuneBoardScreen from './RuneBoardScreen'
-import { createRunePuzzle, rerollRuneMarks } from '../lib/runeBoard'
+import { createRunePuzzle } from '../lib/runeBoard'
 import { rollMagicStoneTarget } from '../data/magicStoneBalance'
 import type { RuneBoard, RuneLeaderShape, RunePuzzle } from '../lib/runeBoard'
 
@@ -27,7 +27,6 @@ export default function CraftScreen() {
   const [stage, setStage] = useState<'materials' | 'board' | 'stir'>('materials')
   const [runeBoard, setRuneBoard] = useState<RuneBoard | null>(null)
   const [runePuzzle, setRunePuzzle] = useState<RunePuzzle | null>(null)
-  const [rerollUsed, setRerollUsed] = useState(false)
   const [modifierId, setModifierId] = useState<string | null>(null)
   const [leaderShape, setLeaderShape] = useState<RuneLeaderShape | null>(null)
   const [targetTenths, setTargetTenths] = useState<number | null>(null)
@@ -74,14 +73,14 @@ export default function CraftScreen() {
     }
   }
 
-  const finishCraft = (liquidSnapshot: string, mixTenths: number) => {
+  const finishCraft = (liquidSnapshot: string, mixTenths: number, frame: StoneFrame) => {
     if (craftLockRef.current || !canCraft) return { ok: false, reason: 'invalidSelection' }
     const [first, second, third] = selectedSlots
     if (!first || !second || !third || !modifierId || !runeBoard || targetTenths === null) return { ok: false, reason: 'invalidSelection' }
     craftLockRef.current = true
     setIsCraftPending(true)
     const materialIds: [string, string, string] = [first, second, third]
-    const result = craftItemFromMaterials(materialIds, ratios, liquidSnapshot, modifierId, mixTenths, runeBoard, targetTenths)
+    const result = craftItemFromMaterials(materialIds, ratios, liquidSnapshot, modifierId, mixTenths, runeBoard, targetTenths, frame)
     if (!result.ok) {
       craftLockRef.current = false
       setIsCraftPending(false)
@@ -105,7 +104,7 @@ export default function CraftScreen() {
 
   if (stage === 'board') {
     const [first, second, third] = selectedSlots
-    if (first && second && third && modifierId && leaderShape && runePuzzle) return <RuneBoardScreen materialIds={[first, second, third]} ratios={ratios} modifierId={modifierId} leaderShape={leaderShape} openCells={runePuzzle.openCells} marks={runePuzzle.marks} initialBoard={runeBoard} rerollUsed={rerollUsed} onReroll={() => { setRunePuzzle({ ...runePuzzle, marks: rerollRuneMarks(runePuzzle.marks) }); setRerollUsed(true) }} onBack={() => { setRuneBoard(null); setStage('materials') }} onContinue={(board) => { setRuneBoard(board); setStage('stir') }} />
+    if (first && second && third && modifierId && leaderShape && runePuzzle) return <RuneBoardScreen materialIds={[first, second, third]} ratios={ratios} modifierId={modifierId} leaderShape={leaderShape} openCells={runePuzzle.openCells} marks={runePuzzle.marks} initialBoard={runeBoard} onBack={() => { setRuneBoard(null); setStage('materials') }} onContinue={(board) => { setRuneBoard(board); setStage('stir') }} />
   }
 
   if (stage === 'stir') {
@@ -275,7 +274,6 @@ export default function CraftScreen() {
               setRuneBoard(null)
               if (!runePuzzle) {
                 setRunePuzzle(createRunePuzzle(shape))
-                setRerollUsed(false)
               }
               setStage('board')
             }}

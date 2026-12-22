@@ -2,6 +2,8 @@ import { useId, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { CRAFTING_MATERIALS } from '../data/items'
 import { MATERIAL_COLOR_STOPS } from '../data/materialColors'
+import { STONE_FRAMES } from '../data/itemCrafting'
+import type { StoneFrame } from '../data/itemCrafting'
 import { formatRuneEffects } from '../lib/runeBoard'
 import type { RuneBoard } from '../lib/runeBoard'
 import StoneEngraving from './StoneEngraving'
@@ -11,12 +13,13 @@ type Props = {
   materialIds: [string, string, string]
   modifierMaterialId: string
   liquidSnapshot?: string
+  frame?: StoneFrame
   runeBoard?: RuneBoard
   className?: string
   animateReveal?: boolean
 }
 
-export default function CraftedItemIcon({ materialIds, modifierMaterialId, liquidSnapshot, runeBoard, className = '', animateReveal = false }: Props) {
+export default function CraftedItemIcon({ materialIds, modifierMaterialId, liquidSnapshot, frame = 'classic', runeBoard, className = '', animateReveal = false }: Props) {
   const gradientPrefix = useId().replace(/:/g, '')
   const [loadedFrame, setLoadedFrame] = useState<string | null>(null)
   const modifierMaterial = CRAFTING_MATERIALS.find((material) => material.id === modifierMaterialId)
@@ -27,13 +30,13 @@ export default function CraftedItemIcon({ materialIds, modifierMaterialId, liqui
         .localeCompare(CRAFTING_MATERIALS.find((material) => material.id === right)?.name ?? '', 'ko')
     ))
   const placedMaterials = [modifierMaterialId, ...otherMaterials]
-  const frameSrc = `${import.meta.env.BASE_URL}assets/particle/stone_frame_pearl_white.png`
+  const frameSrc = `${import.meta.env.BASE_URL}${STONE_FRAMES[frame].image}`
   const fallbackColors = placedMaterials.map(id => MATERIAL_COLOR_STOPS[id]?.[0] ?? '#a995c7')
   const stoneStyle: CSSProperties & { '--stone-accent': string } = { '--stone-accent': MATERIAL_COLOR_STOPS[modifierMaterialId]?.[0] ?? '#a995c7' }
   const description = liquidSnapshot ? '저은 무늬가 담긴 마법석' : `재료 원 세 개가 겹친 아이콘, 위쪽: ${modifierMaterial?.name ?? '재료'}`
 
   return (
-    <div role="img" aria-label={runeBoard?.effects.length ? `${description}, 세공 효과: ${formatRuneEffects(runeBoard)}` : description} className={`relative ${liquidSnapshot ? 'scale-90' : ''} ${className}`} style={stoneStyle}>
+    <div role="img" aria-label={runeBoard?.effects.length ? `${description}, 세공 효과: ${formatRuneEffects(runeBoard)}` : description} className={`relative crafted-item-icon stone-frame-${frame} ${liquidSnapshot ? 'scale-90' : ''} ${className}`} style={stoneStyle}>
       {liquidSnapshot ? (
         <>
           <span aria-hidden className="stone-color stone-base" />
@@ -69,14 +72,14 @@ export default function CraftedItemIcon({ materialIds, modifierMaterialId, liqui
           <circle cx="65" cy="62" r="28" fill={`url(#${gradientPrefix}-${otherMaterials[1]})`} fillOpacity="0.78" stroke="#fff1d2" strokeOpacity="0.72" strokeWidth="2" />
         </svg>
       )}
-      {runeBoard && <StoneEngraving effects={runeBoard.effects} />}
-      <span aria-hidden className="stone-surface-gloss" />
+      {frame !== 'classic' && <span aria-hidden className="stone-inner-shadow" />}
+      <span aria-hidden className={`stone-surface-gloss ${liquidSnapshot ? 'stone-surface-gloss-animated' : ''}`} />
       <img
         src={frameSrc}
         alt=""
         aria-hidden
         draggable={false}
-        className="absolute inset-0 h-full w-full"
+        className="stone-frame-image absolute inset-0 h-full w-full"
         onLoad={() => setLoadedFrame(frameSrc)}
         onError={() => console.error('마법석 프레임 이미지를 불러오지 못했습니다.', frameSrc)}
       />
@@ -95,6 +98,7 @@ export default function CraftedItemIcon({ materialIds, modifierMaterialId, liqui
           </div>
         </>
       )}
+      {runeBoard && <StoneEngraving effects={runeBoard.effects} />}
     </div>
   )
 }

@@ -128,15 +128,29 @@ test('a straight soil leader survives crafting and reload', async () => {
       { materialId: 'wind', anchor: [1, 0], turns: 0 },
       { materialId: 'star', anchor: [2, 0], turns: 0 },
     ], 'soil', { effect: 'ward', position: [0, 2] }, 'line')
+    const firstBuyer = store.getState().buyerId
+    assert.equal(JSON.parse(saved.get('spiria.game-state.v1')).buyerId, firstBuyer)
+    store.getState().openTrade('sale', 'main')
+    store.getState().returnFromTrade()
+    assert.equal(store.getState().buyerId, firstBuyer)
     store.setState({ inventory: { wind: 1, soil: 1, star: 1 } })
+    assert.equal(store.getState().craftItemFromMaterials(ids, [34, 33, 33], 'data:image/png;base64,aGVsbG8=', 'soil', 300, board, 344).ok, false)
+    assert.equal(store.getState().buyerId, firstBuyer)
     const result = store.getState().craftItemFromMaterials(ids, [30, 40, 30], 'data:image/png;base64,aGVsbG8=', 'soil', 300, board, 344)
     assert.equal(result.ok, true)
+    const secondBuyer = firstBuyer === 'serena' ? 'edwin' : 'serena'
+    assert.equal(store.getState().buyerId, secondBuyer)
+    assert.equal(JSON.parse(saved.get('spiria.game-state.v1')).buyerId, secondBuyer)
     assert.deepEqual(ids.map(id => store.getState().inventory[id]), [0, 0, 0])
     assert.deepEqual(JSON.parse(saved.get('spiria.game-state.v1')).craftedItems[result.itemId].runeBoard, board)
     const reloadVite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
     try {
       const { default: reloaded } = await reloadVite.ssrLoadModule('/src/lib/store.ts')
       assert.deepEqual(reloaded.getState().craftedItems[result.itemId].runeBoard, board)
+      assert.equal(reloaded.getState().buyerId, secondBuyer)
+      reloaded.setState({ inventory: { wind: 1, soil: 1, star: 1 } })
+      assert.equal(reloaded.getState().craftItemFromMaterials(ids, [30, 40, 30], 'data:image/png;base64,aGVsbG8=', 'soil', 300, board, 344).ok, true)
+      assert.equal(reloaded.getState().buyerId, firstBuyer)
     } finally {
       await reloadVite.close()
     }
@@ -198,15 +212,15 @@ test('stone sales and rune technique unlock are atomic and persist', async () =>
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
   let itemId
   try {
-    const { getMagicStoneSalePrice } = await vite.ssrLoadModule('/src/data/itemCrafting.ts')
+    const { getAppraisal } = await vite.ssrLoadModule('/src/data/trade.ts')
     const { rerollRuneMark } = await vite.ssrLoadModule('/src/lib/runeBoard.ts')
     const { default: store } = await vite.ssrLoadModule('/src/lib/store.ts')
     const ids = ['soil', 'star', 'wind']
     const board = markedBoard(ids, 'soil')
-    for (const [rarity, base] of [['common', 12], ['rare', 18], ['epic', 24], ['legendary', 30]]) {
-      assert.deepEqual(getMagicStoneSalePrice({ rarity, runeBoard: { ...board, effects: ['glow'] } }), { base, engraving: 6, total: base + 6 })
+    for (const [rarity, base] of [['common', 80], ['rare', 120], ['epic', 170], ['legendary', 240]]) {
+      assert.equal(getAppraisal({ rarity, connectionScore: 2 }), base + 10)
     }
-    assert.deepEqual(getMagicStoneSalePrice({}), { base: 12, engraving: 0, total: 12 })
+    assert.equal(getAppraisal({}), 80)
     for (const effect of ['ward', 'glow', 'stable']) {
       for (const random of [() => 0, () => 0.999]) {
         const next = rerollRuneMark({ effect, position: [1, 2] }, random)
@@ -214,27 +228,28 @@ test('stone sales and rune technique unlock are atomic and persist', async () =>
         assert.deepEqual(next.position, [1, 2])
       }
     }
-    store.setState({ level: 10, coins: 1480, inventory: { soil: 1, star: 1, wind: 1 } })
+    store.setState({ level: 10, coins: 1480, buyerId: 'edwin', inventory: { soil: 1, star: 1, wind: 1 } })
     assert.equal(store.getState().unlockRuneReroll().reason, 'insufficientCoins')
     const result = store.getState().craftItemFromMaterials(ids, [40, 30, 30], 'data:image/png;base64,aGVsbG8=', 'soil', 300, board, 300)
     assert.equal(result.ok, true)
+    assert.equal(store.getState().buyerId, 'serena')
     itemId = result.itemId
     failWrites = true
     assert.equal(store.getState().sellMagicStone(itemId).reason, 'storage')
     assert.equal(store.getState().coins, 1480)
     assert.equal(store.getState().inventory[itemId], 1)
     failWrites = false
-    assert.deepEqual(store.getState().sellMagicStone(itemId), { ok: true, price: 36 })
-    assert.equal(store.getState().coins, 1516)
+    assert.deepEqual(store.getState().sellMagicStone(itemId), { ok: true, price: 250 })
+    assert.equal(store.getState().coins, 1730)
     assert.equal(store.getState().inventory[itemId], 0)
     assert.equal(store.getState().sellMagicStone(itemId).reason, 'notOwned')
     failWrites = true
     assert.equal(store.getState().unlockRuneReroll().reason, 'storage')
-    assert.equal(store.getState().coins, 1516)
+    assert.equal(store.getState().coins, 1730)
     assert.equal(store.getState().runeRerollUnlocked, false)
     failWrites = false
     assert.equal(store.getState().unlockRuneReroll().ok, true)
-    assert.equal(store.getState().coins, 16)
+    assert.equal(store.getState().coins, 230)
     assert.equal(store.getState().unlockRuneReroll().reason, 'alreadyUnlocked')
     store.getState().addCoins(1)
   } finally {
@@ -243,7 +258,7 @@ test('stone sales and rune technique unlock are atomic and persist', async () =>
   const reload = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
   try {
     const { default: store } = await reload.ssrLoadModule('/src/lib/store.ts')
-    assert.equal(store.getState().coins, 17)
+    assert.equal(store.getState().coins, 231)
     assert.equal(store.getState().inventory[itemId], 0)
     assert.equal(store.getState().runeRerollUnlocked, true)
     store.getState().resetGameData()
@@ -325,12 +340,18 @@ test('new and legacy stones retain their rune effects after reload', async () =>
       ...markedBoard(ids, 'flower', 'ward'), version: 5, leaderShape: 'corner',
       openCells: [[0, 0], [0, 1], [1, 1], [2, 0], [2, 1], [0, 2]],
     }
-    const result = store.getState().craftItemFromMaterials(ids, [40, 30, 30], snapshot, 'flower', 0, board, 343)
+    assert.equal(store.getState().craftItemFromMaterials(ids, [40, 30, 30], snapshot, 'flower', 0, board, 343, 'invalid').reason, 'invalidSelection')
+    assert.deepEqual(['flower', 'wind', 'star'].map(id => store.getState().inventory[id]), [1, 1, 1])
+    const result = store.getState().craftItemFromMaterials(ids, [40, 30, 30], snapshot, 'flower', 0, board, 343, 'rounded')
     assert.equal(result.ok, true)
     assert.deepEqual(['flower', 'wind', 'star'].map(id => store.getState().inventory[id]), [0, 0, 0])
     assert.equal(store.getState().inventory[result.itemId], 1)
+    store.setState({ inventory: { ...store.getState().inventory, flower: 1, wind: 1, star: 1 } })
+    const circleResult = store.getState().craftItemFromMaterials(ids, [40, 30, 30], snapshot, 'flower', 0, board, 343, 'circle')
+    assert.equal(circleResult.ok, true)
     const data = JSON.parse(saved.get('spiria.game-state.v1'))
     data.craftedItems.crafted_legacy = { ...data.craftedItems[result.itemId], id: 'crafted_legacy', runeBoard: legacy }
+    delete data.craftedItems.crafted_legacy.frame
     data.inventory.crafted_legacy = 1
     saved.set('spiria.game-state.v1', JSON.stringify(data))
   } finally {
@@ -345,7 +366,35 @@ test('new and legacy stones retain their rune effects after reload', async () =>
     assert.deepEqual(item.runeBoard.openCells, [[0, 0], [0, 1], [1, 1], [2, 0], [2, 1], [0, 2]])
     assert.equal(item.runeBoard.paths.length, 0)
     assert.equal(item.liquidSnapshot, 'data:image/png;base64,aGVsbG8=')
+    assert.equal(item.frame, 'rounded')
+    const { default: CraftedItemIcon } = await reload.ssrLoadModule('/src/components/CraftedItemIcon.tsx')
+    const icon = renderToStaticMarkup(React.createElement(CraftedItemIcon, {
+      materialIds: item.craftedMaterialIds, modifierMaterialId: item.modifierMaterialId,
+      liquidSnapshot: item.liquidSnapshot, frame: item.frame, runeBoard: item.runeBoard,
+    }))
+    assert.match(icon, /stone-frame-rounded/)
+    assert.match(icon, /stone_frame2_pearl_white\.png/)
+    assert.ok(icon.indexOf('stone-color stone-liquid') < icon.indexOf('stone-inner-shadow'))
+    assert.ok(icon.indexOf('stone-inner-shadow') < icon.indexOf('stone-engraving'))
+    assert.ok(icon.indexOf('stone-inner-shadow') < icon.indexOf('stone_frame2_pearl_white.png'))
+    const circle = Object.values(store.getState().craftedItems).find(entry => entry.frame === 'circle')
+    assert.ok(circle)
+    const { STONE_FRAMES } = await reload.ssrLoadModule('/src/data/itemCrafting.ts')
+    assert.equal(STONE_FRAMES.circle.name, '다이아몬드')
+    const circleIcon = renderToStaticMarkup(React.createElement(CraftedItemIcon, {
+      materialIds: circle.craftedMaterialIds, modifierMaterialId: circle.modifierMaterialId,
+      liquidSnapshot: circle.liquidSnapshot, frame: circle.frame, runeBoard: circle.runeBoard,
+    }))
+    assert.match(circleIcon, /stone-frame-circle/)
+    assert.match(circleIcon, /stone_frame3_pearl_white\.png/)
+    assert.ok(circleIcon.indexOf('stone-inner-shadow') < circleIcon.indexOf('stone_frame3_pearl_white.png'))
     const legacy = store.getState().craftedItems.crafted_legacy
+    assert.equal(legacy.frame, undefined)
+    const legacyIcon = renderToStaticMarkup(React.createElement(CraftedItemIcon, {
+      materialIds: legacy.craftedMaterialIds, modifierMaterialId: legacy.modifierMaterialId, frame: legacy.frame,
+    }))
+    assert.match(legacyIcon, /stone_frame_pearl_white\.png/)
+    assert.doesNotMatch(legacyIcon, /stone-inner-shadow/)
     assert.deepEqual(legacy.runeBoard.effects, ['glow', 'ward', 'stable'])
     assert.equal(legacy.runeBoard.paths.length, 2)
   } finally {
@@ -532,6 +581,7 @@ test('all material combinations resolve names and preserve crafted names in inve
     assert.equal(store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [34, 33, 33], firstSnapshot, 'star', 200, validBoard, 314).reason, 'invalidSelection')
     store.setState({ inventory: { ...inventory, star: 1, soil: 1, wind: 1 } })
     const before = { ...store.getState().inventory }
+    const buyerBeforeFailure = store.getState().buyerId
     failWrites = true
     assert.equal(store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [40, 30, 20], firstSnapshot, 'star', 200, validBoard, 314).reason, 'invalidSelection')
     assert.equal(store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [40, 30, 30], 'invalid', 'star', 200, validBoard, 314).reason, 'invalidSelection')
@@ -545,6 +595,7 @@ test('all material combinations resolve names and preserve crafted names in inve
     assert.deepEqual(store.getState().inventory, before)
     assert.deepEqual(store.getState().craftedItems, craftedItemsBeforeFailure)
     assert.deepEqual(store.getState().magicStoneHints, hintsBeforeFailure)
+    assert.equal(store.getState().buyerId, buyerBeforeFailure)
     failWrites = false
     store.setState({ inventory: { ...store.getState().inventory, star: 2, soil: 2, wind: 2 } })
     const runeBoard = markedBoard(['star', 'soil', 'wind'], 'star')
@@ -598,6 +649,8 @@ test('all material combinations resolve names and preserve crafted names in inve
     assert.match(resultMarkup, /마법석을 완성하고 있어요/)
     assert.match(resultMarkup, /class="stone-color stone-base"/)
     assert.match(resultMarkup, /class="stone-liquid h-full w-full object-fill"/)
+    assert.match(resultMarkup, /class="stone-pour-stream"/)
+    assert.match(resultMarkup, /class="stone-pour-surface"/)
     assert.ok(resultMarkup.indexOf('stone-color stone-base') < resultMarkup.indexOf('stone-liquid h-full'))
     assert.ok(resultMarkup.indexOf('stone-liquid h-full') < resultMarkup.indexOf('stone_frame_pearl_white.png'))
     assert.doesNotMatch(resultMarkup, /묵직한 바람별흙|혼합률|가방에서 확인/)
@@ -630,7 +683,8 @@ test('all material combinations resolve names and preserve crafted names in inve
     }))
     assert.match(stone, /stone_frame_pearl_white\.png/)
     assert.ok(stone.includes(firstSnapshot))
-    assert.match(stone, /stone-surface-gloss/)
+    assert.match(stone, /stone-surface-gloss-animated/)
+    assert.doesNotMatch(icon, /stone-surface-gloss-animated/)
     assert.match(icon, /stone_frame_pearl_white\.png/)
     assert.match(icon, /conic-gradient/)
     assert.doesNotMatch(icon, /stone-base/)
@@ -648,15 +702,16 @@ test('all material combinations resolve names and preserve crafted names in inve
       assert.ok(markup.indexOf('stone-color stone-base') < markup.indexOf(firstSnapshot))
       assert.doesNotMatch(markup, /stone-frame-reflection/)
     }
-    assert.match(icon, /#d5ad5c/)
-    assert.match(icon, /#ab805d/)
+    const { MATERIAL_COLOR_STOPS } = await reloadVite.ssrLoadModule('/src/data/materialColors.ts')
+    assert.ok(icon.includes(MATERIAL_COLOR_STOPS.star[0]))
+    assert.ok(icon.includes(MATERIAL_COLOR_STOPS.soil[0]))
   } finally {
     await reloadVite.close()
     delete globalThis.localStorage
   }
 })
 
-test('stone engravings follow effects and remain between color and reflection layers', async () => {
+test('stone engravings follow effects and stay above frame-specific surface effects', async () => {
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
   try {
     const { default: CraftedItemIcon } = await vite.ssrLoadModule('/src/components/CraftedItemIcon.tsx')
@@ -664,8 +719,8 @@ test('stone engravings follow effects and remain between color and reflection la
       materialIds: ['flower', 'wind', 'star'], modifierMaterialId: 'flower',
       liquidSnapshot: 'data:image/png;base64,aGVsbG8=',
     }
-    const render = effects => renderToStaticMarkup(React.createElement(CraftedItemIcon, {
-      ...props, runeBoard: { size: 3, placements: [], effects, paths: [] },
+    const render = (effects, frame = 'classic') => renderToStaticMarkup(React.createElement(CraftedItemIcon, {
+      ...props, frame, runeBoard: { size: 3, placements: [], effects, paths: [] },
     }))
     assert.doesNotMatch(render([]), /stone-engraving/)
     assert.doesNotMatch(renderToStaticMarkup(React.createElement(CraftedItemIcon, props)), /stone-engraving/)
@@ -673,13 +728,20 @@ test('stone engravings follow effects and remain between color and reflection la
       const markup = render([effect])
       assert.deepEqual([...markup.matchAll(/data-effect="([^"]+)"/g)].map(match => match[1]), [effect])
       assert.ok(markup.indexOf(props.liquidSnapshot) < markup.indexOf('stone-engraving'))
-      assert.ok(markup.indexOf('stone-engraving') < markup.indexOf('stone-surface-gloss'))
       assert.ok(markup.indexOf('stone-surface-gloss') < markup.indexOf('stone_frame_pearl_white.png'))
-      assert.match(markup, /maskUnits="userSpaceOnUse"/)
+      assert.ok(markup.indexOf('stone_frame_pearl_white.png') < markup.indexOf('stone-engraving'))
+      assert.match(markup, new RegExp(`<svg class="rune-symbol" data-effect="${effect}"`))
+      assert.match(markup, /<g mask="url\(#rune-mask-[^)]+\)">/)
+    }
+    for (const [frame, image] of [['rounded', 'stone_frame2_pearl_white.png'], ['circle', 'stone_frame3_pearl_white.png']]) {
+      const markup = render(['glow'], frame)
+      assert.match(markup, /stone-surface-gloss-animated/)
+      assert.ok(markup.indexOf('stone-surface-gloss') < markup.indexOf('stone-engraving'))
+      assert.ok(markup.indexOf(image) < markup.indexOf('stone-engraving'))
     }
     const multiple = render(['ward', 'glow', 'stable'])
     assert.deepEqual([...multiple.matchAll(/data-effect="([^"]+)"/g)].map(match => match[1]), ['ward', 'glow', 'stable'])
-    const scale = effect => Number(render([effect]).match(new RegExp(`data-effect="${effect}" transform="translate\\(50 50\\) scale\\(([^)]+)\\)"`))[1])
+    const scale = effect => Number(render([effect]).match(/<path[^>]*transform="scale\(([^)]+)\)"/)[1])
     assert.ok(Math.abs(scale('ward') / scale('glow') - 0.9) < 1e-10)
     assert.equal(scale('stable'), scale('glow'))
   } finally {
@@ -706,7 +768,8 @@ test('stone light and engraving use the selected leading material color', async 
         runeBoard: { size: 3, placements: [], effects: ['ward'], paths: [] },
       }))
       assert.ok(markup.includes(`--stone-accent:${MATERIAL_COLOR_STOPS[item.modifierMaterialId][0]}`))
-      assert.match(markup, /stroke="var\(--stone-accent\)"/)
+      assert.match(markup, /<svg class="rune-symbol" data-effect="ward"/)
+      assert.match(markup, /stroke="#fff" stroke-opacity="0\.95"/)
     }
   } finally {
     await vite.close()

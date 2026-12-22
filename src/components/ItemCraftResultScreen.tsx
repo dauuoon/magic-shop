@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import useAppStore from '../lib/store'
 import { CRAFTING_MATERIALS, ITEMS } from '../data/items'
-import { isCraftedItem } from '../data/itemCrafting'
+import { isCraftedItem, STONE_FRAMES } from '../data/itemCrafting'
 import { SPIRIT_RARITY_TOKENS } from '../data/rarity'
 import CraftedItemIcon from './CraftedItemIcon'
 import TopBar from './TopBar'
 import { formatRuneEffects } from '../lib/runeBoard'
+import './ItemCraftResultScreen.css'
 
 export default function ItemCraftResultScreen() {
   const craftResult = useAppStore((state) => state.craftResult)
@@ -15,10 +16,26 @@ export default function ItemCraftResultScreen() {
   const setScreen = useAppStore((state) => state.setScreen)
   const [isRevealed, setIsRevealed] = useState(false)
   const item = [...ITEMS, ...Object.values(craftedItems)].find((entry) => entry.id === craftResult?.craftedItemId)
+  const hasPour = Boolean(item && isCraftedItem(item) && item.liquidSnapshot)
   const materialNames = craftResult?.materialIds
     .map((id) => CRAFTING_MATERIALS.find((material) => material.id === id)?.name)
     .filter((name): name is string => Boolean(name))
   const a = (path: string) => `${import.meta.env.BASE_URL}${path.replace(/^\//, '')}`
+
+  useEffect(() => {
+    if (!hasPour) return
+    const audio = new Audio(`${import.meta.env.BASE_URL}assets/sound/pouring.mp3`)
+    audio.preload = 'auto'
+    const timer = window.setTimeout(() => {
+      void audio.play().catch((error: unknown) => console.warn('마법석 붓기 효과음을 재생하지 못했습니다.', error))
+    }, 0)
+    return () => {
+      window.clearTimeout(timer)
+      audio.pause()
+      audio.removeAttribute('src')
+      audio.load()
+    }
+  }, [hasPour])
 
   useEffect(() => {
     const audio = new Audio(`${import.meta.env.BASE_URL}assets/sound/shine_0.mp3`)
@@ -56,33 +73,20 @@ export default function ItemCraftResultScreen() {
         {!isRevealed && (
           <div role="status" className="flex flex-col items-center gap-4 text-[#f5dfb6]">
             {item && isCraftedItem(item) && item.liquidSnapshot ? (
-              <div aria-hidden className="relative h-[230px] w-[190px] overflow-hidden">
-                <motion.div
-                  initial={{ scaleY: 0, opacity: 0 }}
-                  animate={{ scaleY: [0, 1, 1, 0], opacity: [0, 1, 1, 0] }}
-                  transition={{ duration: 1.65, times: [0, 0.2, 0.7, 1] }}
-                  className="absolute left-1/2 top-0 ml-[-16px] h-[125px] w-8 origin-top rounded-full"
-                  style={{ backgroundImage: `url("${item.liquidSnapshot}")`, backgroundSize: '190px 190px', backgroundPosition: 'center', boxShadow: '0 0 16px rgba(255,235,196,0.5)' }}
-                />
-                <motion.div
-                  initial={{ opacity: 0.35, scale: 0.9 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  transition={{ duration: 1.4 }}
-                  className="absolute bottom-0 left-1/2 ml-[-80px] h-[160px] w-[160px]"
-                >
+              <div aria-hidden className="stone-pour">
+                <span className="stone-pour-stream" style={{ backgroundImage: `url("${item.liquidSnapshot}")` }} />
+                <div className={`stone-pour-mold stone-frame-${item.frame ?? 'classic'}`}>
                   <div className="stone-color stone-base" />
                   <div className="stone-color">
-                    <motion.img
-                      src={item.liquidSnapshot}
-                      alt=""
-                      initial={{ clipPath: 'polygon(0 100%, 100% 100%, 100% 100%, 0 100%)' }}
-                      animate={{ clipPath: 'polygon(0 0%, 100% 0%, 100% 100%, 0 100%)' }}
-                      transition={{ duration: 1.3, delay: 0.2, ease: 'easeOut' }}
-                      className="stone-liquid h-full w-full object-fill"
-                    />
+                    <div className="stone-pour-fill">
+                      <img src={item.liquidSnapshot} alt="" className="stone-liquid h-full w-full object-fill" />
+                      <span className="stone-pour-depth" />
+                    </div>
+                    <span className="stone-pour-surface"><span className="stone-pour-ripple" /></span>
                   </div>
-                  <img src={a('assets/particle/stone_frame_pearl_white.png')} alt="" className="absolute inset-0 h-full w-full" draggable={false} />
-                </motion.div>
+                  {item.frame && item.frame !== 'classic' && <span className="stone-inner-shadow" />}
+                  <img src={a(STONE_FRAMES[item.frame ?? 'classic'].image)} alt="" className="stone-frame-image absolute inset-0 h-full w-full" draggable={false} />
+                </div>
               </div>
             ) : (
               <div aria-hidden className="h-10 w-10 animate-spin rounded-full border-2 border-[#f2d18a]/25 border-t-[#f2d18a]" />
@@ -103,6 +107,7 @@ export default function ItemCraftResultScreen() {
                   materialIds={item.craftedMaterialIds}
                   modifierMaterialId={item.modifierMaterialId}
                   liquidSnapshot={item.liquidSnapshot}
+                  frame={item.frame}
                   runeBoard={item.runeBoard}
                   animateReveal
                   className="h-[144px] w-[144px]"
