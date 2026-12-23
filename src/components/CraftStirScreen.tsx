@@ -16,6 +16,8 @@ import type { StirrerQuadrant } from '../lib/craftStirrer'
 import TopBar from './TopBar'
 import CraftActionButton from './CraftActionButton'
 import CraftedItemIcon from './CraftedItemIcon'
+import OrnamentPositionPicker from './OrnamentPositionPicker'
+import type { OrnamentPosition } from '../data/stoneOrnaments'
 import './CraftStirScreen.css'
 
 type Props = {
@@ -24,7 +26,7 @@ type Props = {
   targetTenths: number
   runeBoard?: RuneBoard
   onBack: () => void
-  onFinish: (liquidSnapshot: string, mixTenths: number, frame: StoneFrame) => { ok: boolean; reason?: string }
+  onFinish: (liquidSnapshot: string, mixTenths: number, frame: StoneFrame, ornamentPosition?: OrnamentPosition) => { ok: boolean; reason?: string }
 }
 
 type StirMotion = {
@@ -90,6 +92,9 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, run
   const [notice, setNotice] = useState<string | null>(null)
   const [frame, setFrame] = useState<(typeof SELECTABLE_FRAMES)[number]>('classic')
   const [framePreview, setFramePreview] = useState<{ liquidSnapshot: string; mixTenths: number } | null>(null)
+  const [placingOrnament, setPlacingOrnament] = useState(false)
+  const [ornamentPosition, setOrnamentPosition] = useState<OrnamentPosition>()
+  const [isOrnamentDragging, setIsOrnamentDragging] = useState(false)
   const [canFinish, setCanFinish] = useState(false)
   const [mixTenths, setMixTenths] = useState(0)
   const [goalSignal, setGoalSignal] = useState(0)
@@ -658,12 +663,14 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, run
       return
     }
     setFramePreview({ liquidSnapshot, mixTenths: getMixTenths(currentMix) })
+    setPlacingOrnament(false)
   }
 
   const confirmFrame = () => {
-    if (finishLockRef.current || !framePreview) return
+    if (finishLockRef.current || !framePreview || isOrnamentDragging) return
+    if (runeBoard?.ornament && !placingOrnament) { setPlacingOrnament(true); return }
     finishLockRef.current = true
-    const result = onFinish(framePreview.liquidSnapshot, framePreview.mixTenths, frame)
+    const result = onFinish(framePreview.liquidSnapshot, framePreview.mixTenths, frame, ornamentPosition)
     if (!result.ok) {
       const errorText = result.reason === 'insufficientMaterials'
         ? '재료가 부족합니다. 필요한 재료를 확인해 주세요.'
@@ -739,23 +746,29 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, run
           onKeyDown={(event) => { if (event.key === 'Escape') setFramePreview(null) }}>
           <div className="frame-picker-panel">
             <div className="frame-picker-content">
-              <h2 id="craft-frame-title" className="frame-picker-title">틀 선택</h2>
-              <button type="button" className="frame-picker-close" aria-label="틀 선택 닫기" onClick={() => setFramePreview(null)}>×</button>
-              <div className="frame-picker-preview">
+              <h2 id="craft-frame-title" className="frame-picker-title">{placingOrnament ? '장식 위치 선택' : '틀 선택'}</h2>
+              <button type="button" className="frame-picker-close" aria-label={placingOrnament ? '장식 위치 선택 닫기' : '틀 선택 닫기'} onClick={() => setFramePreview(null)}>×</button>
+              {placingOrnament && runeBoard?.ornament ? <OrnamentPositionPicker materialIds={materialIds}
+                modifierMaterialId={runeBoard.leaderId ?? materialIds[0]} liquidSnapshot={framePreview.liquidSnapshot}
+                runeBoard={runeBoard} frame={frame} position={ornamentPosition} onChange={setOrnamentPosition}
+                onDraggingChange={setIsOrnamentDragging} /> : <div className="frame-picker-preview">
                 <CraftedItemIcon materialIds={materialIds} modifierMaterialId={runeBoard?.leaderId ?? materialIds[0]}
-                  liquidSnapshot={framePreview.liquidSnapshot} runeBoard={runeBoard} frame={frame} className="h-full w-full" />
-              </div>
+                  liquidSnapshot={framePreview.liquidSnapshot} runeBoard={runeBoard} frame={frame} ornamentPosition={ornamentPosition} className="h-full w-full" />
+              </div>}
+              {!placingOrnament && <>
               <div className="frame-picker-options" aria-label="틀 모양">
               {SELECTABLE_FRAMES.map((option) => (
                 <button key={option} type="button" aria-label={`${STONE_FRAMES[option].name} 틀`} aria-pressed={frame === option} autoFocus={frame === option}
                   onClick={() => setFrame(option)} className="frame-picker-option">
                   <CraftedItemIcon materialIds={materialIds} modifierMaterialId={runeBoard?.leaderId ?? materialIds[0]}
-                    liquidSnapshot={framePreview.liquidSnapshot} runeBoard={runeBoard} frame={option} className="frame-picker-option-preview" />
+                    liquidSnapshot={framePreview.liquidSnapshot} runeBoard={runeBoard} frame={option} ornamentPosition={ornamentPosition} className="frame-picker-option-preview" />
                   <span>{STONE_FRAMES[option].name}</span>
                 </button>
               ))}
               </div>
-              <button type="button" onClick={confirmFrame} className="frame-picker-confirm" style={{ backgroundImage: `url("${a('assets/particle/btn_bg_purple.png')}")` }}>이 틀에 붓기</button>
+              </>}
+              {placingOrnament && <button type="button" className="frame-picker-back" onClick={() => setPlacingOrnament(false)}>틀 다시 고르기</button>}
+              <button type="button" onClick={confirmFrame} disabled={isOrnamentDragging} className="frame-picker-confirm" style={{ backgroundImage: `url("${a('assets/particle/btn_bg_purple.png')}")` }}>{placingOrnament ? '완성하기' : runeBoard?.ornament ? '장식 위치 정하기' : '이 틀에 붓기'}</button>
             </div>
           </div>
         </div>

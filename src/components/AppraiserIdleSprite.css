@@ -1,0 +1,34 @@
+.appraiser-idle-sprite {
+  background-repeat: no-repeat;
+  background-size: 400% auto;
+}
+
+.appraiser-idle-sprite.is-serena {
+  background-position: 0 0;
+  animation: appraiser-serena-blink 4s linear infinite;
+}
+
+@keyframes appraiser-serena-blink {
+  0%, 85% { background-position: 0 0; animation-timing-function: step-end; }
+  88% { background-position: 33.203125% 0; animation-timing-function: step-end; }
+  91% { background-position: 66.40625% 0; animation-timing-function: step-end; }
+  94% { background-position: 99.544271% 0; animation-timing-function: step-end; }
+  97%, 100% { background-position: 0 0; }
+}
+
+.appraiser-idle-sprite.is-edwin {
+  background-position: 0.9765625% 0;
+  animation: appraiser-edwin-blink 4s linear infinite;
+}
+
+@keyframes appraiser-edwin-blink {
+  0%, 85% { background-position: 0.9765625% 0; animation-timing-function: step-end; }
+  88% { background-position: 33.59375% 0; animation-timing-function: step-end; }
+  91% { background-position: 66.2109375% 0; animation-timing-function: step-end; }
+  94% { background-position: 98.828125% 0; animation-timing-function: step-end; }
+  97%, 100% { background-position: 0.9765625% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .appraiser-idle-sprite { animation: none; }
+}

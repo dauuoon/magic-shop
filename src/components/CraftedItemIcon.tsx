@@ -7,7 +7,8 @@ import type { StoneFrame } from '../data/itemCrafting'
 import { formatRuneEffects } from '../lib/runeBoard'
 import type { RuneBoard } from '../lib/runeBoard'
 import StoneEngraving from './StoneEngraving'
-import { STONE_ORNAMENTS } from '../data/stoneOrnaments'
+import { getOrnamentPlacement, ORNAMENT_SIZE, STONE_ORNAMENTS } from '../data/stoneOrnaments'
+import type { OrnamentPosition } from '../data/stoneOrnaments'
 import './CraftedItemIcon.css'
 
 type Props = {
@@ -16,11 +17,12 @@ type Props = {
   liquidSnapshot?: string
   frame?: StoneFrame
   runeBoard?: RuneBoard
+  ornamentPosition?: OrnamentPosition
   className?: string
   animateReveal?: boolean
 }
 
-export default function CraftedItemIcon({ materialIds, modifierMaterialId, liquidSnapshot, frame = 'classic', runeBoard, className = '', animateReveal = false }: Props) {
+export default function CraftedItemIcon({ materialIds, modifierMaterialId, liquidSnapshot, frame = 'classic', runeBoard, ornamentPosition, className = '', animateReveal = false }: Props) {
   const gradientPrefix = useId().replace(/:/g, '')
   const [loadedFrame, setLoadedFrame] = useState<string | null>(null)
   const modifierMaterial = CRAFTING_MATERIALS.find((material) => material.id === modifierMaterialId)
@@ -36,6 +38,7 @@ export default function CraftedItemIcon({ materialIds, modifierMaterialId, liqui
   const stoneStyle: CSSProperties & { '--stone-accent': string } = { '--stone-accent': MATERIAL_COLOR_STOPS[modifierMaterialId]?.[0] ?? '#a995c7' }
   const description = liquidSnapshot ? '저은 무늬가 담긴 마법석' : `재료 원 세 개가 겹친 아이콘, 위쪽: ${modifierMaterial?.name ?? '재료'}`
   const ornament = runeBoard?.ornament
+  const placement = ornament ? getOrnamentPlacement(ornament, frame, ornamentPosition) : undefined
   const effectDescription = runeBoard?.effects.length ? `${description}, 세공 효과: ${formatRuneEffects(runeBoard)}` : description
 
   return (
@@ -102,7 +105,8 @@ export default function CraftedItemIcon({ materialIds, modifierMaterialId, liqui
         </>
       )}
       {runeBoard && <StoneEngraving effects={runeBoard.effects} />}
-      {ornament && <img className={`stone-ornament stone-ornament-${ornament}`}
+      {ornament && placement && <img className={`stone-ornament stone-ornament-${ornament}`}
+        style={{ left: `${placement.x * 100}%`, top: `${placement.y * 100}%`, width: `${ORNAMENT_SIZE * 100}%`, height: `${ORNAMENT_SIZE * 100}%`, '--ornament-angle': `${placement.angle}deg`, '--ornament-flip-x': placement.flipX ? -1 : 1 } as CSSProperties}
         src={`${import.meta.env.BASE_URL}${STONE_ORNAMENTS[ornament].image}`} alt="" aria-hidden draggable={false}
         onError={() => console.error('마법석 장식을 불러오지 못했습니다.', ornament)} />}
     </div>

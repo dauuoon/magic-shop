@@ -1,0 +1,16 @@
+.ornament-position-picker { padding-top: 6px; }
+.ornament-position-help { margin: 0; font-size: 12px; line-height: 1.6; text-align: center; }
+.ornament-position-status { margin: 2px 0 0; font-size: 12px; line-height: 1.6; color: #ffe4ad; text-align: center; }
+.ornament-position-error { margin: 4px 0 0; font-size: 12px; color: #ffb5a8; text-align: center; }
+.ornament-position-stone { position: relative; top: 12px; width: min(64vw, 280px); aspect-ratio: 1; margin: 24px auto; }
+.ornament-position-art { width: 100%; height: 100%; pointer-events: none; }
+.ornament-position-art .crafted-item-icon { scale: 1; transform: none; }
+.ornament-position-anchor { position: absolute; z-index: 1; width: 60px; height: 60px; transform: translate(-50%, -50%); border: 1px dashed #e8c79a99; border-radius: 50%; background: #fff0be0a; }
+.ornament-position-anchor.is-preview, .ornament-position-anchor[aria-pressed="true"] { border: 2px solid #fff0c4; background: #ffe4ad30; box-shadow: 0 0 10px #ffe4ad66; }
+.ornament-position-anchor.is-occupied { border-color: transparent; background: transparent; box-shadow: none; }
+.ornament-position-attached { position: absolute; z-index: 2; width: 60px; height: 60px; transform: translate(-50%, -50%); border: 0; border-radius: 50%; background: transparent; }
+.ornament-position-tray { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 64px; padding: 4px 12px; border: 1px solid #cda7d177; border-radius: 12px; background: #4c2c5766; color: inherit; font-size: 12px; }
+.ornament-position-tray img { width: 76px; height: 76px; object-fit: contain; pointer-events: none; }
+.ornament-position-tray, .ornament-position-attached { touch-action: none; user-select: none; cursor: grab; }
+.ornament-position-ghost { position: absolute; z-index: 3; object-fit: contain; transform: translate(-50%, -50%); pointer-events: none; opacity: .75; }
+.ornament-position-anchor:focus-visible, .ornament-position-attached:focus-visible, .ornament-position-tray:focus-visible { outline: 3px solid #ffe4ad; outline-offset: 3px; }

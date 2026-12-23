@@ -6,6 +6,7 @@ import { formatLevelNumber, getLevelTitle } from '../data/levelTitles'
 import { EXP_TO_NEXT, LEVEL_COLORS } from '../data/levels'
 import { clampNicknameInput, DEFAULT_NICKNAME, loadStoredNickname, saveStoredNickname } from '../lib/profile'
 import { useSceneViewportWidth } from '../lib/screenEditor'
+import { APPRAISER_IDS } from '../data/appraiserRelationships'
 
 type ProfileBurstParticle = {
   id: number
@@ -53,8 +54,6 @@ export default function ProfileScreen() {
   const levelTitle = getLevelTitle(level)
   const illustrationSrc = a(getProfileIllustrationSrc(level))
   const levelColor = LEVEL_COLORS[level] || '#A894FF'
-  const discoveredSpiritCount = 6
-  const totalSpiritCount = 80
   const totalItemCount = useMemo(() => Object.values(inventory).reduce((sum, count) => sum + Math.max(0, count), 0), [inventory])
 
   const openNicknameModal = () => {
@@ -236,23 +235,23 @@ export default function ProfileScreen() {
               whileTap={{ scale: 0.96 }}
               onClick={() => setScreen('book')}
               className="relative h-[191px]"
-              aria-label="정령 도감"
+              aria-label="인물 도감"
             >
               <img
                 src={a('assets/background/profile_card_bg.png')}
-                alt="정령 도감 박스 배경"
+                alt="인물 도감 박스 배경"
                 className="absolute left-1/2 top-1/2 w-[98%] h-[118%] -translate-x-1/2 -translate-y-1/2 object-contain rotate-0 pointer-events-none"
                 draggable={false}
               />
               <img
                 src={a('assets/particle/profile_book.png')}
-                alt="정령 도감 아이콘"
+                alt="인물 도감 아이콘"
                 className="absolute left-1/2 top-[31px] w-[70px] h-[70px] -translate-x-1/2 object-contain pointer-events-none"
                 draggable={false}
               />
               <div className="relative z-[1] h-full flex flex-col items-center justify-center text-center px-2 pointer-events-none translate-y-[35px]">
-                <div className="text-[17px] font-bold text-[#efd8ab]">정령 도감</div>
-                <div className="mt-0.5 text-[14px] font-semibold text-[#e8dcbc]/90">({discoveredSpiritCount} / {totalSpiritCount})</div>
+                <div className="text-[17px] font-bold text-[#efd8ab]">인물 도감</div>
+                <div className="mt-0.5 text-[14px] font-semibold text-[#e8dcbc]/90">감정사 {APPRAISER_IDS.length}명</div>
               </div>
             </motion.button>
 

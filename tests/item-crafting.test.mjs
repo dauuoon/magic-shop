@@ -330,7 +330,7 @@ test('discovered target digits accumulate and survive item removal and reload', 
   }
 })
 
-test('craft drafts restore partial placements and atomically persist optional ornaments', async () => {
+test('craft drafts restore partial placements and atomically persist optional ornament positions', async () => {
   const saved = new Map()
   let fail = false
   globalThis.localStorage = {
@@ -353,7 +353,7 @@ test('craft drafts restore partial placements and atomically persist optional or
   try {
     vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
     let { default: store } = await vite.ssrLoadModule('/src/lib/store.ts')
-    store.setState({ inventory: { flower: 2, wind: 2, star: 2 } })
+    store.setState({ inventory: { flower: 4, wind: 4, star: 4 } })
     assert.equal(store.getState().saveCraftDraft(draft).ok, true)
     const partial = { ...draft, placements: placements.slice(0, 1) }
     assert.equal(store.getState().saveCraftDraft(partial).ok, true)
@@ -377,27 +377,39 @@ test('craft drafts restore partial placements and atomically persist optional or
     assert.deepEqual(store.getState().craftDraft, partial)
     assert.equal(store.getState().saveCraftDraft({ ...draft, placements }).ok, true)
     const board = evaluateCraftBoard(placements, ids[0], 'corner', puzzle)
-    const craft = value => store.getState().craftItemFromMaterials(ids, [40, 30, 30], 'data:image/png;base64,aGVsbG8=', ids[0], 343, value, 343)
+    const craft = (value, frame = 'classic', position) => store.getState().craftItemFromMaterials(ids, [40, 30, 30], 'data:image/png;base64,aGVsbG8=', ids[0], 343, value, 343, frame, position)
     assert.equal(craft({ ...board, mark: { ...board.mark, effect: 'glow' } }).reason, 'invalidSelection')
+    assert.equal(craft(board, 'classic', 'center').reason, 'invalidSelection')
     const beforeCraft = saved.get('spiria.game-state.v1')
     fail = true
-    assert.equal(craft(board).reason, 'storage')
+    assert.equal(craft(board, 'classic', 'top').reason, 'storage')
     assert.deepEqual(store.getState().craftDraft.placements, placements)
-    assert.deepEqual(ids.map(id => store.getState().inventory[id]), [2, 2, 2])
+    assert.deepEqual(ids.map(id => store.getState().inventory[id]), [4, 4, 4])
     assert.equal(saved.get('spiria.game-state.v1'), beforeCraft)
     fail = false
-    const result = craft(board)
+    const result = craft(board, 'classic', 'top')
     assert.equal(result.ok, true)
     assert.equal(store.getState().craftDraft, null)
-    assert.deepEqual(ids.map(id => store.getState().inventory[id]), [1, 1, 1])
+    assert.deepEqual(ids.map(id => store.getState().inventory[id]), [3, 3, 3])
     assert.equal(store.getState().craftedItems[result.itemId].runeBoard.ornament, 'butterfly')
+    assert.equal(store.getState().craftedItems[result.itemId].ornamentPosition, 'top')
+    assert.equal(store.getState().saveCraftDraft({ ...draft, placements }).ok, true)
+    const rounded = craft(board, 'rounded', 'left')
+    assert.equal(rounded.ok, true)
+    assert.equal(store.getState().saveCraftDraft({ ...draft, placements }).ok, true)
+    const defaultPosition = craft(board)
+    assert.equal(defaultPosition.ok, true)
+    assert.equal(store.getState().craftedItems[defaultPosition.itemId].ornamentPosition, undefined)
+    assert.deepEqual(ids.map(id => store.getState().inventory[id]), [1, 1, 1])
     const engravingOnly = [
       { materialId: 'flower', anchor: [2, 1], turns: 2 },
       { materialId: 'wind', anchor: [0, 1], turns: 0 },
       { materialId: 'star', anchor: [0, 0], turns: 0 },
     ]
     assert.equal(store.getState().saveCraftDraft({ ...draft, placements: engravingOnly }).ok, true)
-    const plain = craft(evaluateCraftBoard(engravingOnly, ids[0], 'corner', puzzle))
+    const plainBoard = evaluateCraftBoard(engravingOnly, ids[0], 'corner', puzzle)
+    assert.equal(craft(plainBoard, 'classic', 'right').reason, 'invalidSelection')
+    const plain = craft(plainBoard)
     assert.equal(plain.ok, true)
     assert.equal(store.getState().craftedItems[plain.itemId].runeBoard.ornament, undefined)
     assert.deepEqual(ids.map(id => store.getState().inventory[id]), [0, 0, 0])
@@ -406,8 +418,27 @@ test('craft drafts restore partial placements and atomically persist optional or
     ;({ default: store } = await vite.ssrLoadModule('/src/lib/store.ts'))
     assert.equal(store.getState().craftDraft, null)
     assert.equal(store.getState().craftedItems[result.itemId].runeBoard.ornament, 'butterfly')
+    assert.equal(store.getState().craftedItems[result.itemId].ornamentPosition, 'top')
+    assert.equal(store.getState().craftedItems[rounded.itemId].frame, 'rounded')
+    assert.equal(store.getState().craftedItems[rounded.itemId].ornamentPosition, 'left')
+    assert.equal(store.getState().craftedItems[defaultPosition.itemId].ornamentPosition, undefined)
     assert.equal(store.getState().craftedItems[plain.itemId].runeBoard.ornament, undefined)
     const { default: CraftedItemIcon } = await vite.ssrLoadModule('/src/components/CraftedItemIcon.tsx')
+    const { TradeStoneIcon } = await vite.ssrLoadModule('/src/components/TradeStoneBag.tsx')
+    const { getOrnamentPlacement } = await vite.ssrLoadModule('/src/data/stoneOrnaments.ts')
+    const { getAppraisal, createCompletedAppraisal, getAuctionParticipants, participantMatches } = await vite.ssrLoadModule('/src/data/trade.ts')
+    const original = store.getState().craftedItems[result.itemId]
+    for (const position of ['top', 'right', 'bottom', 'left', undefined]) {
+      const item = { ...original, ornamentPosition: position }
+      assert.equal(getAppraisal(item), getAppraisal(original))
+      assert.deepEqual(createCompletedAppraisal(item, 'serena', 'engraving'), createCompletedAppraisal(original, 'serena', 'engraving'))
+      assert.deepEqual(getAuctionParticipants().map(person => participantMatches(item, person)),
+        getAuctionParticipants().map(person => participantMatches(original, person)))
+      const markup = renderToStaticMarkup(React.createElement(TradeStoneIcon, { item, className: '' }))
+      const placement = getOrnamentPlacement('butterfly', 'classic', position)
+      assert.ok(markup.includes(`left:${placement.x * 100}%`))
+      assert.ok(markup.includes(`top:${placement.y * 100}%`))
+    }
     for (const frame of ['classic', 'rounded', 'circle']) {
       for (const kind of ['butterfly', 'feather', 'shell', 'vine']) {
         const markup = renderToStaticMarkup(React.createElement(CraftedItemIcon, {
@@ -424,6 +455,62 @@ test('craft drafts restore partial placements and atomically persist optional or
   } finally {
     if (vite) await vite.close()
     delete globalThis.localStorage
+  }
+})
+
+test('ornament snapping follows frame edges, rejects the center and keeps artwork clear of the engraving', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { ORNAMENT_POSITIONS, STONE_ORNAMENTS, getOrnamentAnchor, getOrnamentFocus, getOrnamentPlacement, findOrnamentPosition } = await vite.ssrLoadModule('/src/data/stoneOrnaments.ts')
+    for (const frame of ['classic', 'rounded', 'circle']) {
+      assert.equal(findOrnamentPosition(.5, .5, frame), null)
+      assert.equal(findOrnamentPosition(-1, .5, frame), null)
+      for (const kind of Object.keys(STONE_ORNAMENTS)) {
+        const left = getOrnamentPlacement(kind, frame, 'left')
+        const right = getOrnamentPlacement(kind, frame, 'right')
+        assert.equal(left.flipX, true)
+        assert.equal(right.flipX, undefined)
+        assert.equal(left.angle, -right.angle)
+        assert.ok(Math.abs(left.x + right.x - 1) < 1e-10)
+        assert.ok(Math.abs(left.y - right.y) < 1e-10)
+      }
+      for (const position of ORNAMENT_POSITIONS) {
+        const anchor = getOrnamentAnchor(frame, position)
+        assert.equal(findOrnamentPosition(anchor.x, anchor.y, frame), position)
+        assert.equal(findOrnamentPosition(anchor.x + .03, anchor.y + .03, frame), position)
+        for (const kind of Object.keys(STONE_ORNAMENTS)) {
+          const focus = getOrnamentFocus(kind, frame, position)
+          assert.ok(Math.hypot(focus.x - anchor.x, focus.y - anchor.y) < 1e-10)
+          assert.ok(Math.hypot(focus.x - .5, focus.y - .5) > .4)
+        }
+      }
+    }
+    assert.deepEqual(getOrnamentPlacement('butterfly', 'classic'), { x: .5, y: .08, angle: 0 })
+    assert.deepEqual(getOrnamentPlacement('shell', 'rounded'), { x: .8, y: .76, angle: -5 })
+  } finally {
+    await vite.close()
+  }
+})
+
+test('ornament picker places the name above the stone and removes the tray after attachment', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { default: OrnamentPositionPicker } = await vite.ssrLoadModule('/src/components/OrnamentPositionPicker.tsx')
+    const props = {
+      materialIds: ['flower', 'wind', 'star'], modifierMaterialId: 'flower',
+      liquidSnapshot: '', runeBoard: { effects: [], ornament: 'vine' }, frame: 'rounded',
+      onChange: () => {}, onDraggingChange: () => {},
+    }
+    const unplaced = renderToStaticMarkup(React.createElement(OrnamentPositionPicker, props))
+    assert.ok(unplaced.indexOf('은빛 덩굴(기본 위치)') < unplaced.indexOf('ornament-position-stone'))
+    assert.match(unplaced, /은빛 덩굴 드래그하여 부착/)
+    const attached = renderToStaticMarkup(React.createElement(OrnamentPositionPicker, { ...props, position: 'left' }))
+    assert.ok(attached.indexOf('은빛 덩굴(왼쪽 부착)') < attached.indexOf('ornament-position-stone'))
+    assert.doesNotMatch(attached, /ornament-position-tray/)
+    assert.match(attached, /--ornament-flip-x:-1/)
+    assert.match(attached, /은빛 덩굴 위치 옮기기/)
+  } finally {
+    await vite.close()
   }
 })
 
@@ -758,6 +845,9 @@ test('all material combinations resolve names and preserve crafted names in inve
     const resultMarkup = renderToStaticMarkup(React.createElement(ItemCraftResultScreen)).replace(/<!--.*?-->/g, '')
     initialState.craftResult = null
     assert.match(resultMarkup, /마법석을 완성하고 있어요/)
+    const backButton = resultMarkup.match(/<button\b[^>]*aria-label="뒤로"[^>]*>/)?.[0]
+    assert.ok(backButton)
+    assert.match(backButton, /disabled=""/)
     assert.match(resultMarkup, /class="stone-color stone-base"/)
     assert.match(resultMarkup, /class="stone-liquid h-full w-full object-fill"/)
     assert.match(resultMarkup, /class="stone-pour-stream"/)

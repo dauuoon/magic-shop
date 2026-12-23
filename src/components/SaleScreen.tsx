@@ -4,14 +4,20 @@ import { motion, useReducedMotion } from 'framer-motion'
 import { STONE_FRAMES } from '../data/itemCrafting'
 import type { CraftedItemDef } from '../data/itemCrafting'
 import { BUYERS, TRADE_SETTINGS } from '../data/trade'
-import type { BuyerFeature, BuyerId, StoneAppraisal } from '../data/trade'
+import type { AppraisalChoice, BuyerFeature, BuyerId, StoneAppraisal } from '../data/trade'
+import { CRAFTING_MATERIALS } from '../data/items'
+import { getAppraiserClue } from '../data/appraiserRelationships'
+import type { PreferenceDiscovery } from '../data/appraiserRelationships'
 import { RUNE_EFFECT_NAMES } from '../lib/runeBoard'
-import { STONE_ORNAMENTS } from '../data/stoneOrnaments'
+import { getOrnamentFocus, STONE_ORNAMENTS } from '../data/stoneOrnaments'
 import { SCENE_DESIGN_HEIGHT } from '../lib/screenEditor'
 import useAppStore from '../lib/store'
 import StoneAppraisalCard, { EngravingIcon, FramePreferenceIcon } from './StoneAppraisalCard'
 import TradeStoneBag, { StonePriceTag, TradeStoneIcon } from './TradeStoneBag'
 import TopBar from './TopBar'
+import AppraiserAffinityHearts from './AppraiserAffinityHearts'
+import PreferenceDiscoveryToast from './PreferenceDiscoveryToast'
+import type { PreferenceNotice } from './PreferenceDiscoveryToast'
 import './SaleScreen.css'
 
 const asset = (path: string) => `${import.meta.env.BASE_URL}${path}`
@@ -20,13 +26,8 @@ type Reaction = { expression: Expression; speech: string; tone: 'neutral' | 'pos
 const expressionNames: Record<Expression, string> = {
   idle: '기본', focus: '감정 집중', interest: '흥미', accepted: '감정 성공', rejected: '감정 완료',
 }
-const preferences: Record<BuyerId, string> = { serena: '광채 각인을 좋아해요.', edwin: '육각형 틀을 좋아해요.' }
-const clues: Record<BuyerId, string> = {
-  serena: '이 돌의 광채 각인을 가까이서 보고 싶어요. 돋보기로 가운데를 보여주시겠어요?',
-  edwin: '이 돌은 육각 틀의 모서리를 가까이서 보고 싶군요.',
-}
 
-export function getInspectedFeature(x: number, y: number, hasEngraving: boolean, ornament?: { x: number; y: number }): BuyerFeature | null {
+export function getInspectedFeature(x: number, y: number, hasEngraving: boolean, ornament?: { x: number; y: number }): Exclude<BuyerFeature, 'material'> | null {
   if (ornament && Math.hypot(x - ornament.x, y - ornament.y) <= .14) return 'ornament'
   const distance = Math.hypot(x - .5, y - .5)
   if (distance <= .24) return hasEngraving ? 'engraving' : null
@@ -38,8 +39,8 @@ function resultReaction(record: Extract<StoneAppraisal, { status: 'completed' }>
     ? { expression: 'accepted', speech: '찾던 특징이군요! 감정 보너스를 가격표에 더했어요.', tone: 'positive' }
     : { expression: 'rejected', speech: record.outcome === 'timeout'
       ? '시간이 끝났어요. 기본가로 가격표를 붙일게요.'
-      : record.buyerId === 'serena' ? '저는 광채 각인을 눈여겨봐요. 이번 돌은 기본가로 마칠게요.'
-        : '제가 찾던 육각 틀이 아니군요. 기본가로 마칠게요.', tone: 'negative' }
+      : record.buyerId === 'serena' ? '이번에는 제가 찾던 특징이 아니네요. 기본가로 마칠게요.'
+        : '아쉽지만 제가 찾던 특징은 아니군요. 기본가로 마치겠습니다.', tone: 'negative' }
 }
 
 export function AppraiserSpeech({ speech }: { speech: string }) {
@@ -68,6 +69,7 @@ export default function SaleScreen() {
   const appraisals = useAppStore(state => state.stoneAppraisals)
   const auction = useAppStore(state => state.auction)
   const buyerId = useAppStore(state => state.buyerId)
+  const relationships = useAppStore(state => state.appraiserRelationships)
   const selectedId = useAppStore(state => state.tradeItemId)
   const setSelectedId = useAppStore(state => state.setTradeItemId)
   const returnFromTrade = useAppStore(state => state.returnFromTrade)
@@ -75,7 +77,8 @@ export default function SaleScreen() {
   const [ready, setReady] = useState(false)
   const [marketError, setMarketError] = useState('')
   const [expiryError, setExpiryError] = useState('')
-  const [reaction, setReaction] = useState<Reaction>({ expression: 'idle', speech: preferences[buyerId], tone: 'neutral' })
+  const [preferenceNotice, setPreferenceNotice] = useState<PreferenceNotice | null>(null)
+  const [reaction, setReaction] = useState<Reaction>({ expression: 'idle', speech: getAppraiserClue(buyerId, relationships[buyerId]), tone: 'neutral' })
   const [sceneHeight, setSceneHeight] = useState(SCENE_DESIGN_HEIGHT)
   const screenRef = useRef<HTMLDivElement>(null)
   const targetRef = useRef<HTMLDivElement>(null)
@@ -103,8 +106,8 @@ export default function SaleScreen() {
     else setMarketError('장터 방문을 저장하지 못했어요. 다시 방문해 주세요.')
   }, [visitMarket])
   useEffect(() => {
-    if (!selected) setReaction({ expression: 'idle', speech: preferences[buyerId], tone: 'neutral' })
-  }, [selectedId, buyerId, Boolean(selected)])
+    if (!selected) setReaction({ expression: 'idle', speech: getAppraiserClue(buyerId, relationships[buyerId]), tone: 'neutral' })
+  }, [selectedId, buyerId, Boolean(selected), relationships])
   const finishExpiredAppraisals = () => {
     setExpiryError('')
     const state = useAppStore.getState()
@@ -136,6 +139,7 @@ export default function SaleScreen() {
           <svg className="sale-speech-tail" viewBox="0 0 24 12" aria-hidden="true"><path d="M1 11 L12 1 L23 11" /></svg>
           <div className="sale-speech-body">
             <strong className="sale-appraiser-name">{BUYERS[displayBuyer].name}</strong>
+            <AppraiserAffinityHearts affinity={relationships[displayBuyer].affinity} className="mb-1" />
             <span className="sale-speech-accessible">{reaction.speech}</span>
             <span key={reaction.speech} aria-hidden="true">
               <AppraiserSpeech speech={reaction.speech} />
@@ -150,7 +154,8 @@ export default function SaleScreen() {
           <div className="sale-actions"><button type="button" onClick={finishExpiredAppraisals}>가격표 저장 다시 시도</button></div>
         </div>}
         <div ref={targetRef} className="trade-stone-target" aria-hidden />
-        {selected ? <AppraiseStone key={selected[0]} id={selected[0]} item={selected[1]} ready={ready} onReaction={setReaction} />
+        {selected ? <AppraiseStone key={selected[0]} id={selected[0]} item={selected[1]} ready={ready} onReaction={setReaction}
+          onDiscover={discoveries => setPreferenceNotice({ text: `${BUYERS[discoveries[0].buyerId].name}의 취향 발견 · ${discoveries.map(discovery => discovery.label).join(' · ')}` })} />
           : <div className="sale-counter-empty">
             <span>{selectedId === reservedId ? '경매가 진행 중인 마법석이에요.' : stones.length ? '✦ 마법석을 올려주세요 ✦' : '감정할 마법석이 없어요'}</span>
           </div>}
@@ -160,15 +165,18 @@ export default function SaleScreen() {
         </div>
       </section>
     </main>
+    <PreferenceDiscoveryToast notice={preferenceNotice} />
   </div>
 }
 
-function AppraiseStone({ id, item, ready, onReaction }: {
+function AppraiseStone({ id, item, ready, onReaction, onDiscover }: {
   id: string; item: CraftedItemDef; ready: boolean; onReaction: (reaction: Reaction) => void
+  onDiscover: (discoveries: PreferenceDiscovery[]) => void
 }) {
   const record = useAppStore(state => state.stoneAppraisals[id])
   const currentBuyer = useAppStore(state => state.buyerId)
   const buyer = record?.buyerId ?? currentBuyer
+  const relationship = useAppStore(state => state.appraiserRelationships[buyer])
   const startAppraisal = useAppStore(state => state.startStoneAppraisal)
   const startClock = useAppStore(state => state.startStoneAppraisalClock)
   const completeAppraisal = useAppStore(state => state.completeStoneAppraisal)
@@ -177,9 +185,9 @@ function AppraiseStone({ id, item, ready, onReaction }: {
   const [revealed, setRevealed] = useState(record?.status === 'completed')
   const [highlightedFeature, setHighlightedFeature] = useState<BuyerFeature | null>(null)
   const [error, setError] = useState('')
-  const [retry, setRetry] = useState<'clock' | 'timeout' | BuyerFeature | null>(null)
+  const [retry, setRetry] = useState<'clock' | 'timeout' | AppraisalChoice | null>(null)
   const [lens, setLens] = useState({ x: 1.05, y: .8 })
-  const [visibleFeature, setVisibleFeature] = useState<BuyerFeature | null>(null)
+  const [visibleFeature, setVisibleFeature] = useState<Exclude<BuyerFeature, 'material'> | null>(null)
   const stoneRef = useRef<HTMLDivElement>(null)
   const lensDrag = useRef<{ pointerId: number; x: number; y: number; lensX: number; lensY: number } | null>(null)
   const chosen = useRef(false)
@@ -191,12 +199,13 @@ function AppraiseStone({ id, item, ready, onReaction }: {
   const engravingNames = item.runeBoard?.effects.map(effect => RUNE_EFFECT_NAMES[effect]).join(' · ')
   const ornament = item.runeBoard?.ornament ? STONE_ORNAMENTS[item.runeBoard.ornament] : null
   const canChoose = record?.status === 'pending' && deadline !== null && remaining > 0 && !chosen.current
+  const showMaterials = visibleFeature !== 'ornament' && Math.hypot(lens.x - .5, lens.y - .5) <= .24
 
   useEffect(() => {
-    if (!record || record.status === 'pending') onReaction({ expression: 'focus', speech: clues[buyer], tone: 'neutral' })
-  }, [buyer, onReaction, record?.status])
+    if (!record || record.status === 'pending') onReaction({ expression: 'focus', speech: getAppraiserClue(buyer, relationship, item), tone: 'neutral' })
+  }, [buyer, onReaction, record?.status, relationship, item])
 
-  const finish = (feature: BuyerFeature | null) => {
+  const finish = (feature: AppraisalChoice | null) => {
     if (chosen.current) return
     const result = completeAppraisal(id, feature)
     if (!result.ok) {
@@ -206,7 +215,8 @@ function AppraiseStone({ id, item, ready, onReaction }: {
       return
     }
     chosen.current = true
-    setHighlightedFeature(feature)
+    if (result.discoveries?.length) onDiscover(result.discoveries)
+    setHighlightedFeature(typeof feature === 'object' && feature ? feature.feature : feature)
     setError('')
     setRetry(null)
   }
@@ -256,10 +266,11 @@ function AppraiseStone({ id, item, ready, onReaction }: {
     const position = { x: Math.max(-.15, Math.min(1.15, x)), y: Math.max(-.15, Math.min(1.15, y)) }
     setLens(position)
     const stoneBounds = stoneRef.current?.getBoundingClientRect()
-    const ornamentBounds = stoneRef.current?.querySelector('.stone-ornament')?.getBoundingClientRect()
-    const ornamentPoint = ornament && stoneBounds?.width && ornamentBounds ? {
-      x: (ornamentBounds.left + ornamentBounds.width * ornament.focus.x - stoneBounds.left) / stoneBounds.width,
-      y: (ornamentBounds.top + ornamentBounds.height * ornament.focus.y - stoneBounds.top) / stoneBounds.height,
+    const iconBounds = stoneRef.current?.querySelector('.crafted-item-icon')?.getBoundingClientRect()
+    const focus = item.runeBoard?.ornament ? getOrnamentFocus(item.runeBoard.ornament, item.frame ?? 'classic', item.ornamentPosition) : undefined
+    const ornamentPoint = focus && stoneBounds?.width && iconBounds ? {
+      x: (iconBounds.left + iconBounds.width * focus.x - stoneBounds.left) / stoneBounds.width,
+      y: (iconBounds.top + iconBounds.height * focus.y - stoneBounds.top) / stoneBounds.height,
     } : undefined
     setVisibleFeature(getInspectedFeature(position.x, position.y, Boolean(engravingNames), ornamentPoint))
   }
@@ -306,15 +317,28 @@ function AppraiseStone({ id, item, ready, onReaction }: {
         <img src={asset('assets/particle/magnific-point.png')} alt="" draggable={false} />
       </motion.button>}
       {record?.status === 'pending' && deadline !== null && <div id={`sale-inspection-${id}`} className="sale-inspection" role="group" aria-label="보석 특징 짚기">
-        {visibleFeature && <button type="button" className={`sale-feature-choice ${lens.y < .35 ? 'is-below' : ''}`}
-          style={{ left: `${lens.x * 100}%`, top: `${lens.y * 100}%` }}
-          aria-label={visibleFeature === 'frame' ? `${frameName} 틀 보여주기`
-            : visibleFeature === 'ornament' ? `${ornament?.name} 장식 보여주기` : `${engravingNames} 각인 보여주기`}
-          disabled={!canChoose} data-suppress-tap-sfx="true" onClick={() => finish(visibleFeature)}>
-          {visibleFeature === 'frame' ? <span className="sale-feature-icon"><FramePreferenceIcon frame={item.frame ?? 'classic'} /></span>
-            : visibleFeature === 'ornament' && ornament ? <><span className="sale-feature-icon"><img src={asset(ornament.image)} alt="" /></span>{ornament.name}</>
-              : `${engravingNames} 각인`}
-        </button>}
+        {(visibleFeature || showMaterials) && <div className={`sale-feature-choices ${lens.y < .35 ? 'is-below' : ''}`}
+          style={{ left: `${lens.x * 100}%`, top: `${lens.y * 100}%` }}>
+          {visibleFeature && <button type="button" className="sale-feature-choice"
+            aria-label={visibleFeature === 'frame' ? `${frameName} 틀 보여주기`
+              : visibleFeature === 'ornament' ? `${ornament?.name} 장식 보여주기` : `${engravingNames} 각인 보여주기`}
+            disabled={!canChoose} data-suppress-tap-sfx="true" onClick={() => finish(visibleFeature)}>
+            {visibleFeature === 'frame' ? <span className="sale-feature-icon"><FramePreferenceIcon frame={item.frame ?? 'classic'} /></span>
+              : visibleFeature === 'ornament' && ornament ? <><span className="sale-feature-icon"><img src={asset(ornament.image)} alt="" /></span>{ornament.name}</>
+                : `${engravingNames} 각인`}
+          </button>}
+          {showMaterials && <div className="sale-material-choices" aria-label="재료 어필">
+            {item.craftedMaterialIds.map(materialId => {
+              const material = CRAFTING_MATERIALS.find(entry => entry.id === materialId)
+              if (!material) throw new Error(`Unknown crafted material: ${materialId}`)
+              return <button key={materialId} type="button" className="sale-feature-choice sale-material-choice"
+                aria-label={`${material.name} 재료 보여주기`} disabled={!canChoose} data-suppress-tap-sfx="true"
+                onClick={() => finish({ feature: 'material', materialId })}>
+                <img src={asset(`assets/item/it/it_${materialId}.png`)} alt="" draggable={false} />{material.name}
+              </button>
+            })}
+          </div>}
+        </div>}
       </div>}
     </div>
     <div className="sale-offer">
@@ -323,7 +347,7 @@ function AppraiseStone({ id, item, ready, onReaction }: {
     <div className={`sale-appraisal-controls ${record?.status === 'completed' && revealed ? 'is-completed' : ''}`}>
       {record?.status === 'pending' ? <>
         {deadline === null ? <p role="status">확대 감정 준비 중…</p> : <>
-          <div className="sale-time-label"><span>돋보기를 움직여 찾은 태그를 누르세요</span><b>남은 시간 {(remaining / 1000).toFixed(1)}초</b></div>
+          <div className="sale-time-label"><span>돋보기로 특징이나 재료를 찾아 어필하세요</span><b>남은 시간 {(remaining / 1000).toFixed(1)}초</b></div>
           <div className="sale-time-gauge" role="progressbar" aria-label="감정 남은 시간" aria-valuemin={0}
             aria-valuemax={record.durationMs / 1000} aria-valuenow={Math.ceil(remaining / 100) / 10}>
             <span style={{ width: `${Math.min(100, remaining / record.durationMs * 100)}%` }} />

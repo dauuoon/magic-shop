@@ -4,6 +4,7 @@ import { useSceneViewportWidth } from '../lib/screenEditor'
 import { DUNGEONS } from '../data/dungeons'
 import { ITEMS, TRACE_ITEM_BY_STAGE } from '../data/items'
 import { REGIONS } from '../data/regions'
+import { PERSON_IDS, hasUnreadPreferences } from '../data/appraiserRelationships'
 
 type ActionItem = {
   id: string
@@ -22,9 +23,7 @@ export default function SideActions() {
   const a = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`
   const isCompactViewport = useSceneViewportWidth() <= 360
   const setScreen = useAppStore(s => s.setScreen)
-  const discoveredSpiritIds = useAppStore(s => s.discoveredSpiritIds)
-  const seenDiscoveredSpiritCount = useAppStore(s => s.seenDiscoveredSpiritCount)
-  const seenDiscoveredSpiritIds = useAppStore(s => s.seenDiscoveredSpiritIds)
+  const relationships = useAppStore(s => s.appraiserRelationships)
   const inventory = useAppStore(s => s.inventory)
   const craftedItems = useAppStore(s => s.craftedItems)
   const seenOwnedItemTypeCount = useAppStore(s => s.seenOwnedItemTypeCount)
@@ -35,9 +34,7 @@ export default function SideActions() {
   const allItems = [...ITEMS, ...Object.values(craftedItems)]
   const ownedItemTypeCount = allItems.reduce((count, item) => count + ((inventory[item.id] ?? 0) > 0 ? 1 : 0), 0)
   const ownedItemIds = allItems.filter((item) => (inventory[item.id] ?? 0) > 0).map((item) => item.id)
-  const seenDiscoveredSpiritIdSet = new Set(seenDiscoveredSpiritIds)
   const seenOwnedItemIdSet = new Set(seenOwnedItemIds)
-  const hasNewDiscoveredSpirit = discoveredSpiritIds.some((id) => !seenDiscoveredSpiritIdSet.has(id))
   const hasNewOwnedItemType = ownedItemIds.some((id) => !seenOwnedItemIdSet.has(id))
   const unlockedStageCount = DUNGEONS.reduce((count, dungeon) => count + (level >= dungeon.unlockLv ? 1 : 0), 0)
   const hasHiddenReadyStage = ([1, 2, 3, 4, 5] as const).some((stage) => {
@@ -50,7 +47,7 @@ export default function SideActions() {
 
   const badges: Record<string, boolean> = {
     order: true,
-    book: hasNewDiscoveredSpirit || discoveredSpiritIds.length > seenDiscoveredSpiritCount,
+    book: PERSON_IDS.some(id => hasUnreadPreferences(relationships[id])),
     bag: hasNewOwnedItemType || ownedItemTypeCount > seenOwnedItemTypeCount,
     expedition: unlockedStageCount > seenUnlockedStageCount || hasHiddenReadyStage,
   }

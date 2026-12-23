@@ -1,20 +1,195 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useState } from 'react'
 import TopBar from './TopBar'
-import useAppStore, { SPIRIT_COMMUNICATION_DAILY_LIMIT } from '../lib/store'
+import useAppStore, { getTodayLocalKey, SPIRIT_COMMUNICATION_DAILY_LIMIT } from '../lib/store'
 import { getSpiritAnimationFrames, getSpiritArtworkPath, SPIRITS } from '../data/spirits'
 import { DEFAULT_SPIRIT_DETAIL_META, SPIRIT_DETAIL_META } from '../data/spiritDetails'
 import { SPIRIT_RARITY_TOKENS } from '../data/rarity'
 import { getSpiritSummonHistory } from '../lib/spiritSummonHistory'
+import { getPersonPreferences, getRelationshipStage } from '../data/appraiserRelationships'
+import { APPRAISER_CONVERSATION_COST, APPRAISER_CONVERSATION_DAILY_LIMIT } from '../data/appraiserConversations'
+import { BUYERS, getBidder } from '../data/trade'
+import type { BuyerId, PersonId } from '../data/trade'
+import { BIDDER_PROFILES, isBidderId } from '../data/bidderProfiles'
+import { STONE_ORNAMENTS } from '../data/stoneOrnaments'
+import { EngravingIcon, FramePreferenceIcon } from './StoneAppraisalCard'
+import AppraiserAffinityHearts from './AppraiserAffinityHearts'
+import BidderIdleSprite from './BidderIdleSprite'
+import './AppraiserIdleSprite.css'
+import './SpiritDetailScreen.css'
 
-function getTodayLocalKey(now = new Date()) {
-  const year = now.getFullYear()
-  const month = `${now.getMonth() + 1}`.padStart(2, '0')
-  const day = `${now.getDate()}`.padStart(2, '0')
-  return `${year}-${month}-${day}`
+const appraiserIntroductions: Record<BuyerId, string> = {
+  serena: '안녕하세요.\n마법석을 차근차근 살펴보는 감정사 세레나예요.',
+  edwin: '반갑습니다.\n마법석을 세심하게 살펴보는 감정사 에드윈입니다.',
 }
 
 export default function SpiritDetailScreen() {
+  const selectedAppraiserId = useAppStore(state => state.selectedAppraiserId)
+  return selectedAppraiserId
+    ? <AppraiserDetailScreen buyer={selectedAppraiserId} />
+    : <SpiritDetailContent />
+}
+
+export function AppraiserDetailScreen({ buyer }: { buyer: PersonId }) {
+  const setScreen = useAppStore(state => state.setScreen)
+  const record = useAppStore(state => state.appraiserRelationships[buyer])
+  const acknowledge = useAppStore(state => state.acknowledgeAppraiserPreferences)
+  const conversations = useAppStore(state => state.appraiserConversations)
+  const talkToAppraiser = useAppStore(state => state.talkToAppraiser)
+  const [error, setError] = useState('')
+  const [conversationError, setConversationError] = useState('')
+  const [todayKey, setTodayKey] = useState(() => getTodayLocalKey())
+  const [line, setLine] = useState<string | null>(null)
+  const [typedLine, setTypedLine] = useState('')
+  const [feedback, setFeedback] = useState('')
+  const a = (path: string) => `${import.meta.env.BASE_URL}${path}`
+  const name = isBidderId(buyer) ? getBidder(buyer).name : BUYERS[buyer].name
+  const introduction = isBidderId(buyer) ? BIDDER_PROFILES[buyer].introduction : appraiserIntroductions[buyer]
+  const occupation = isBidderId(buyer) ? '입찰자' : '감정사'
+  const count = conversations.dayKey === todayKey ? conversations.counts[buyer] ?? 0 : 0
+  const isTalkLimitReached = count >= APPRAISER_CONVERSATION_DAILY_LIMIT
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setTodayKey(getTodayLocalKey()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
+    setTypedLine('')
+    if (!line) return
+    let index = 0
+    const timer = window.setInterval(() => {
+      index += 1
+      setTypedLine(line.slice(0, index))
+      if (index >= line.length) window.clearInterval(timer)
+    }, 42)
+    return () => window.clearInterval(timer)
+  }, [line])
+
+  const acknowledgeNewPreferences = () => {
+    const result = acknowledge(buyer)
+    setError(result.ok ? '' : '새 기록을 저장하지 못했어요. 다시 확인해 주세요.')
+  }
+
+  useEffect(() => {
+    const result = acknowledge(buyer)
+    setError(result.ok ? '' : '새 기록을 저장하지 못했어요. 다시 확인해 주세요.')
+  }, [acknowledge, buyer])
+
+  const triggerTalk = () => {
+    setTodayKey(getTodayLocalKey())
+    const result = talkToAppraiser(buyer)
+    if (!result.ok) {
+      setFeedback('')
+      setConversationError(result.reason === 'storage'
+        ? '대화를 저장하지 못했어요. 다시 시도해 주세요.'
+        : result.reason === 'insufficientCoins'
+          ? '골드가 부족해요. 대화에는 10골드가 필요해요.'
+          : '오늘의 대화를 모두 마쳤어요.')
+      return
+    }
+    setConversationError('')
+    setLine(result.line)
+    setFeedback(`골드 -${result.cost}`)
+    const audio = new Audio(a('assets/sound/num_coin.mp3'))
+    void audio.play().catch(error => console.warn('대화 보상 효과음을 재생하지 못했습니다.', error))
+  }
+
+  return <div className="relative w-full h-full overflow-hidden bg-[#100b19]">
+    <img src={a('assets/background/book.png')} alt="" className="absolute inset-0 h-full w-full object-cover opacity-80" draggable={false} />
+    <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_42%,rgba(179,125,91,0.2),rgba(12,9,20,0.75)_68%)]" />
+    <TopBar title="인물 도감" onBack={() => setScreen('book')} />
+    <main className="absolute inset-0 z-10 overflow-y-auto px-5 pb-12 pt-[82px] text-center">
+      <div className="mx-auto w-full max-w-[360px]">
+        <h1 className="m-0 text-[28px] font-semibold leading-tight tracking-wide text-[#e4c18e]">{name}</h1>
+        <AppraiserAffinityHearts affinity={record.affinity} className="mt-2 text-[13px]" />
+        <div className="mt-2 flex items-center justify-center gap-2">
+          <span className="appraiser-relationship-stage" aria-label={`관계 단계: ${getRelationshipStage(record.affinity).name}`}>
+            {getRelationshipStage(record.affinity).name}
+          </span>
+          <span className="appraiser-relationship-stage appraiser-occupation" aria-label={`직업: ${occupation}`}>{occupation}</span>
+        </div>
+
+        <div className="relative mt-3 flex h-[220px] items-center justify-center">
+          <motion.div
+            className="absolute h-[180px] w-[180px] rounded-full"
+            animate={{ scale: [1, 1.05, 1], opacity: [0.2, 0.3, 0.2] }}
+            transition={{ duration: 3.4, ease: 'easeInOut', repeat: Infinity }}
+            style={{ background: 'radial-gradient(circle, rgba(226,181,137,0.35), rgba(226,181,137,0.08) 54%, transparent 74%)' }}
+          />
+          {isBidderId(buyer) ? <motion.span
+            role="img"
+            aria-label={`${name} 기본 초상`}
+            className="relative z-10 block h-[180px] w-[180px] drop-shadow-[0_12px_24px_rgba(0,0,0,0.45)]"
+            animate={{ y: [10, 7, 10] }}
+            transition={{ duration: 2.8, ease: 'easeInOut', repeat: Infinity }}
+          ><BidderIdleSprite id={buyer} className="h-full w-full" /></motion.span> : <motion.span
+            role="img"
+            aria-label={`${name} 기본 초상`}
+            className={`appraiser-detail-portrait appraiser-idle-sprite is-${buyer} relative z-10 block h-[180px] w-[180px] max-w-full drop-shadow-[0_12px_24px_rgba(0,0,0,0.45)]`}
+            animate={{ y: [10, 7, 10] }}
+            transition={{ duration: 2.8, ease: 'easeInOut', repeat: Infinity }}
+            style={{
+              backgroundImage: `url("${a(BUYERS[buyer].idlePortrait)}")`,
+            }}
+          />}
+        </div>
+
+        <div className="appraiser-detail-conversation">
+          <button type="button" onClick={triggerTalk} disabled={isTalkLimitReached}
+            className="appraiser-detail-talk"
+            title={`말풍선 소통 (${count}/${APPRAISER_CONVERSATION_DAILY_LIMIT}) · ${APPRAISER_CONVERSATION_COST}골드 소모`}
+            aria-label={`말풍선 소통 (${count}/${APPRAISER_CONVERSATION_DAILY_LIMIT}) · ${APPRAISER_CONVERSATION_COST}골드 소모`}>
+            <img src={a('assets/particle/talk.png')} alt="" aria-hidden draggable={false} />
+          </button>
+          <div className="appraiser-detail-speech">
+            <p className="appraiser-detail-speech-line">
+              <span className="sr-only" aria-live="polite">{line ?? introduction}</span>
+              <span aria-hidden="true">{line ? typedLine : introduction}</span>
+            </p>
+            <p className="appraiser-detail-talk-feedback" role="status">
+              오늘 대화 ({count}/{APPRAISER_CONVERSATION_DAILY_LIMIT}) · {feedback || `대화 비용 ${APPRAISER_CONVERSATION_COST}골드`}
+            </p>
+            {conversationError && <p className="appraiser-detail-talk-error" role="alert">{conversationError}</p>}
+          </div>
+        </div>
+        <section className="mt-5 min-h-[218px] rounded-2xl border border-[#d6b77a66] bg-[#09071188] px-5 py-4 text-left">
+          <h2 className="mb-2 text-center text-[16px] font-semibold tracking-wide text-[#e4c18e]">· 발견한 취향 ·</h2>
+          <ul className="m-0 list-none divide-y divide-[#d6b77a33] p-0 text-[14px] leading-relaxed text-white/85">
+            {([
+              ['material', '좋아하는 재료'], ['frame', '좋아하는 형태'],
+              ['engraving', '좋아하는 각인'], ['ornament', '좋아하는 장식'],
+            ] as const).map(([feature, title]) => <li key={feature} className="appraiser-preference-row py-2">
+              <span className="text-[#e4c18e]">{title}</span>
+              <div className="appraiser-preference-list">
+                {getPersonPreferences(buyer).filter(preference => preference.feature === feature).map(preference =>
+                  <span key={preference.id} className="appraiser-preference-slot">
+                    {record.discoveredPreferenceIds.includes(preference.id)
+                    ? <span className="appraiser-preference">
+                      <span className="appraiser-preference-icon" aria-hidden="true">
+                        {preference.feature === 'material' ? <img src={a(`assets/item/it/it_${preference.value}.png`)} alt="" />
+                          : preference.feature === 'frame' ? <FramePreferenceIcon frame={preference.value} />
+                            : preference.feature === 'engraving' ? <EngravingIcon effect={preference.value} />
+                              : <img src={a(STONE_ORNAMENTS[preference.value].image)} alt="" />}
+                      </span>
+                      {preference.detail}
+                    </span>
+                    : <span className="text-white/50" aria-label="아직 발견하지 못한 취향">???</span>}
+                  </span>)}
+              </div>
+            </li>)}
+          </ul>
+        </section>
+        {error && <div className="mt-3 text-[12px] text-[#ffb5a8]" role="alert">
+          <p>{error}</p>
+          <button type="button" className="underline underline-offset-2" onClick={acknowledgeNewPreferences}>확인 저장 다시 시도</button>
+        </div>}
+      </div>
+    </main>
+  </div>
+}
+
+function SpiritDetailContent() {
   const setScreen = useAppStore((s) => s.setScreen)
   const selectedSpiritId = useAppStore((s) => s.selectedSpiritId)
   const a = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`

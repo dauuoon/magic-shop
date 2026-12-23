@@ -15,6 +15,7 @@ export default function ItemCraftResultScreen() {
   const craftedItems = useAppStore((state) => state.craftedItems)
   const clearCraftResult = useAppStore((state) => state.clearCraftResult)
   const setScreen = useAppStore((state) => state.setScreen)
+  const openTrade = useAppStore((state) => state.openTrade)
   const [isRevealed, setIsRevealed] = useState(false)
   const item = [...ITEMS, ...Object.values(craftedItems)].find((entry) => entry.id === craftResult?.craftedItemId)
   const hasPour = Boolean(item && isCraftedItem(item) && item.liquidSnapshot)
@@ -53,9 +54,11 @@ export default function ItemCraftResultScreen() {
     }
   }, [])
 
-  const navigate = (screen: 'craft' | 'bag') => {
+  const navigate = (screen: 'craft' | 'sale') => {
+    if (!isRevealed) return
     clearCraftResult()
-    setScreen(screen)
+    if (screen === 'sale') openTrade('sale', 'main', craftResult?.craftedItemId ?? undefined)
+    else setScreen(screen)
   }
 
   return (
@@ -68,7 +71,7 @@ export default function ItemCraftResultScreen() {
         draggable={false}
       />
       <div className="absolute inset-0 bg-black/45" />
-      <TopBar title={isRevealed ? '제작 완료' : '제작 중'} onBack={() => navigate('craft')} />
+      <TopBar title={isRevealed ? '제작 완료' : '제작 중'} backDisabled={!isRevealed} onBack={() => navigate('craft')} />
 
       <main className="absolute inset-0 z-[6] flex flex-col items-center justify-center px-6 pt-16 text-center">
         {!isRevealed && (
@@ -109,6 +112,7 @@ export default function ItemCraftResultScreen() {
                   modifierMaterialId={item.modifierMaterialId}
                   liquidSnapshot={item.liquidSnapshot}
                   frame={item.frame}
+                  ornamentPosition={item.ornamentPosition}
                   runeBoard={item.runeBoard}
                   animateReveal
                   className="h-[144px] w-[144px]"
@@ -137,17 +141,17 @@ export default function ItemCraftResultScreen() {
         {isRevealed && <div className="mt-9 flex w-full max-w-[340px] flex-col gap-3">
           <button
             type="button"
-            onClick={() => navigate('bag')}
+            onClick={() => navigate('sale')}
             className="h-[54px] rounded-xl border border-[#e4cda1]/45 bg-[rgba(132,99,56,0.78)] text-[15px] font-bold text-[#fff1d2] shadow-[0_8px_24px_rgba(0,0,0,0.28)]"
           >
-            가방에서 확인
+            감정하러가기
           </button>
           <button
             type="button"
             onClick={() => navigate('craft')}
             className="h-[50px] rounded-xl border border-white/20 bg-[rgba(10,12,30,0.65)] text-[14px] font-semibold text-white/85"
           >
-            공방으로 돌아가기
+            공방으로가기
           </button>
         </div>}
       </main>

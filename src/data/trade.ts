@@ -3,6 +3,10 @@ import type { RuneEffect } from '../lib/runeBoard'
 import type { SpiritRarity } from '../types/game'
 import { SPIRIT_RARITY_TOKENS } from './rarity'
 import { STONE_FRAMES } from './itemCrafting'
+import { STONE_ORNAMENTS } from './stoneOrnaments'
+import type { StoneOrnament } from './stoneOrnaments'
+import { RUNE_EFFECT_NAMES } from '../lib/runeBoard'
+import { CRAFTING_MATERIALS } from './items'
 
 export type AuctionParticipant = {
   id: string
@@ -29,16 +33,24 @@ export const TRADE_SETTINGS = {
   maxAutomaticBids: 13,
   gaugeMultiplier: 1.62,
   participants: [
-    { id: 'heart', name: '미라', preference: '육각형 틀 수집', kind: 'frame', value: 'classic', baseMultiplier: 0.9, bonusMultiplier: 0.4, portrait: 'mira.webp', line: '육각형 틀은 제 컬렉션에 꼭 필요해요.' },
-    { id: 'glow', name: '룬', preference: '광채 각인 선호', kind: 'effect', value: 'glow', baseMultiplier: 0.9, bonusMultiplier: 0.4, portrait: 'lune.webp', line: '저 광채 각인, 가까이서 보고 싶군요.' },
-    { id: 'epic', name: '오렌', preference: '에픽 이상 선호', kind: 'rarity', value: 'epic', baseMultiplier: 0.9, bonusMultiplier: 0.4, portrait: 'oren.webp', line: '이 정도 등급이면 소장할 만하군요.' },
-    { id: 'ward', name: '세나', preference: '보호 각인 선호', kind: 'effect', value: 'ward', baseMultiplier: 0.93, bonusMultiplier: 0.4, portrait: 'sena.webp', line: '오래 쓸 보호 각인을 찾고 있었어요.' },
-    { id: 'square', name: '라비', preference: '사각형 틀 수집', kind: 'frame', value: 'rounded', baseMultiplier: 0.97, bonusMultiplier: 0.4, portrait: 'ravi.webp', line: '사각형 틀이라면 한 번 더 부르죠.' },
-    { id: 'magic', name: '비올라', preference: '마법 재료 선호', kind: 'material', value: 'magic', baseMultiplier: 1.07, bonusMultiplier: 0.4, portrait: 'viola.webp', line: '마법 재료가 든 돌은 멀리서도 알아봐요.' },
-    { id: 'kian', name: '키안', preference: '바람 재료 선호', kind: 'material', value: 'wind', baseMultiplier: 0.9, bonusMultiplier: 0.4, portrait: 'kian.webp', line: '바람이 깃든 돌이라면 놓칠 수 없죠.' },
-    { id: 'silas', name: '사일러스', preference: '별 재료 선호', kind: 'material', value: 'star', baseMultiplier: 0.9, bonusMultiplier: 0.4, portrait: 'silas.webp', line: '별빛이 담긴 돌은 오래 두고 감상하고 싶군요.' },
+    { id: 'heart', name: '미라', preference: '육각형 틀 수집', kind: 'frame', value: 'classic', baseMultiplier: 0.9, bonusMultiplier: 0.4, portrait: 'mira.png', line: '육각형 틀은 제 컬렉션에 꼭 필요해요.' },
+    { id: 'glow', name: '룬', preference: '광채 각인 선호', kind: 'effect', value: 'glow', baseMultiplier: 0.9, bonusMultiplier: 0.4, portrait: 'lune.png', line: '저 광채 각인, 가까이서 보고 싶군요.' },
+    { id: 'epic', name: '오렌', preference: '에픽 이상 선호', kind: 'rarity', value: 'epic', baseMultiplier: 0.9, bonusMultiplier: 0.4, portrait: 'oren.png', line: '이 정도 등급이면 소장할 만하군요.' },
+    { id: 'ward', name: '세나', preference: '보호 각인 선호', kind: 'effect', value: 'ward', baseMultiplier: 0.93, bonusMultiplier: 0.4, portrait: 'sena.png', line: '오래 쓸 보호 각인을 찾고 있었어요.' },
+    { id: 'square', name: '라비', preference: '사각형 틀 수집', kind: 'frame', value: 'rounded', baseMultiplier: 0.97, bonusMultiplier: 0.4, portrait: 'ravi.png', line: '사각형 틀이라면 한 번 더 부르죠.' },
+    { id: 'magic', name: '비올라', preference: '마법 재료 선호', kind: 'material', value: 'magic', baseMultiplier: 1.07, bonusMultiplier: 0.4, portrait: 'viola.png', line: '마법 재료가 든 마법석은 멀리서도 알아봐요.' },
+    { id: 'kian', name: '키안', preference: '바람 재료 선호', kind: 'material', value: 'wind', baseMultiplier: 0.9, bonusMultiplier: 0.4, portrait: 'kian.png', line: '바람이 깃든 마법석이라면 놓칠 수 없죠.' },
+    { id: 'silas', name: '사일러스', preference: '별 재료 선호', kind: 'material', value: 'star', baseMultiplier: 0.9, bonusMultiplier: 0.4, portrait: 'silas.png', line: '별빛이 담긴 마법석은 오래 두고 감상하고 싶군요.' },
   ] satisfies AuctionParticipant[],
 } as const
+export type BidderId = 'heart' | 'glow' | 'epic' | 'ward' | 'square' | 'magic' | 'kian' | 'silas'
+export type PersonId = BuyerId | BidderId
+
+export function getBidder(id: BidderId) {
+  const bidder = TRADE_SETTINGS.participants.find(participant => participant.id === id)
+  if (!bidder) throw new Error(`Unknown bidder: ${id}`)
+  return bidder
+}
 
 export type AuctionBid = { participantId: string; amount: number }
 export type AuctionResult = { winnerId: string | null; price: number }
@@ -108,45 +120,68 @@ export function getAppraisal(item: CraftedItemDef): number {
   return TRADE_SETTINGS.rarityPrices[item.rarity ?? 'common'] + (item.connectionScore ?? 0) * TRADE_SETTINGS.connectionPrice
 }
 
-export type BuyerFeature = 'frame' | 'engraving' | 'ornament'
+export type BuyerFeature = 'frame' | 'engraving' | 'ornament' | 'material'
+export type AppraisalChoice = Exclude<BuyerFeature, 'material'> | { feature: 'material'; materialId: string }
 export type BuyerId = 'serena' | 'edwin'
 export type StoneAppraisal =
   | { status: 'pending'; buyerId: BuyerId; durationMs: number; deadline: number | null }
   | { status: 'completed'; buyerId: BuyerId; basePrice: number; finalPrice: number;
-      bonusFeature: BuyerFeature | null; bonusAmount: number; outcome: 'matched' | 'different' | 'timeout' }
+      bonusFeature: BuyerFeature | null; bonusMaterialId?: string; bonusAmount: number; outcome: 'matched' | 'different' | 'timeout' }
 
 export const BUYERS = {
-  serena: { name: '세레나', preferredEffect: 'glow' as RuneEffect, portrait: 'assets/character/appraiser_expressions.png', idlePortrait: 'assets/character/appraiser_idle.png' },
-  edwin: { name: '애드윈', preferredFrame: 'classic' as StoneFrame, portrait: 'assets/character/appraiser2_expressions.png', idlePortrait: 'assets/character/appraiser2_idle.png' },
+  serena: {
+    name: '세레나', preferredMaterials: ['flower', 'water', 'star'], preferredFrame: 'rounded' as StoneFrame,
+    preferredEffect: 'glow' as RuneEffect, preferredEffects: ['glow', 'stable'] as RuneEffect[],
+    preferredOrnaments: ['butterfly', 'shell'] as StoneOrnament[],
+    portrait: 'assets/character/appraiser_expressions.png', idlePortrait: 'assets/character/appraiser_idle.png',
+  },
+  edwin: {
+    name: '에드윈', preferredMaterials: ['soil', 'ether', 'gem'], preferredFrame: 'classic' as StoneFrame,
+    preferredEffect: 'ward' as RuneEffect, preferredEffects: ['ward', 'stable'] as RuneEffect[],
+    preferredOrnaments: ['feather', 'vine'] as StoneOrnament[],
+    portrait: 'assets/character/appraiser2_expressions.png', idlePortrait: 'assets/character/appraiser2_idle.png',
+  },
 } as const
 
 export function getStoneDisplayName(item: CraftedItemDef): string {
   return `[${SPIRIT_RARITY_TOKENS[item.rarity ?? 'common'].ko}] ${item.name}`
 }
 
-export function buyerFeatureMatches(item: CraftedItemDef, feature: BuyerFeature, buyer: BuyerId = 'serena'): boolean {
-  return buyer === 'edwin'
-    ? feature === 'frame' && (item.frame ?? 'classic') === BUYERS.edwin.preferredFrame
-    : feature === 'engraving' && Boolean(item.runeBoard?.effects.includes(BUYERS.serena.preferredEffect))
+export function buyerFeatureMatches(item: CraftedItemDef, feature: AppraisalChoice, buyer: BuyerId = 'serena'): boolean {
+  const preferences = BUYERS[buyer]
+  if (typeof feature === 'object') return item.craftedMaterialIds.includes(feature.materialId)
+    && preferences.preferredMaterials.some(id => id === feature.materialId)
+  if (feature === 'frame') return (item.frame ?? 'classic') === preferences.preferredFrame
+  if (feature === 'engraving') return item.runeBoard?.effects.some(effect => preferences.preferredEffects.includes(effect)) ?? false
+  return item.runeBoard?.ornament ? preferences.preferredOrnaments.includes(item.runeBoard.ornament) : false
 }
 
 export function getAppraisalBonusLabel(item: CraftedItemDef, appraisal: StoneAppraisal): string | null {
   if (appraisal.status !== 'completed' || !appraisal.bonusFeature) return null
-  return appraisal.bonusFeature === 'frame' ? `${STONE_FRAMES[item.frame ?? 'classic'].name} 틀 감정 보너스`
-    : appraisal.bonusFeature === 'engraving' ? '광채 각인 감정 보너스' : null
+  if (appraisal.bonusFeature === 'material') {
+    const material = CRAFTING_MATERIALS.find(entry => entry.id === appraisal.bonusMaterialId)
+    return material ? `${material.name} 재료 감정 보너스` : '재료 감정 보너스'
+  }
+  if (appraisal.bonusFeature === 'frame') return `${STONE_FRAMES[item.frame ?? 'classic'].name} 틀 감정 보너스`
+  if (appraisal.bonusFeature === 'engraving') {
+    const effect = item.runeBoard?.effects.find(value => BUYERS[appraisal.buyerId].preferredEffects.includes(value))
+    return effect ? `${RUNE_EFFECT_NAMES[effect]} 각인 감정 보너스` : '각인 감정 보너스'
+  }
+  return item.runeBoard?.ornament ? `${STONE_ORNAMENTS[item.runeBoard.ornament].name} 장식 감정 보너스` : '장식 감정 보너스'
 }
 
 export function getAuctionParticipants(): AuctionParticipant[] {
   return TRADE_SETTINGS.participants.map(participant => ({ ...participant }))
 }
 
-export function createCompletedAppraisal(item: CraftedItemDef, buyerId: BuyerId, feature: BuyerFeature | null): Extract<StoneAppraisal, { status: 'completed' }> {
+export function createCompletedAppraisal(item: CraftedItemDef, buyerId: BuyerId, feature: AppraisalChoice | null): Extract<StoneAppraisal, { status: 'completed' }> {
   const matched = feature !== null && buyerFeatureMatches(item, feature, buyerId)
   const basePrice = getAppraisal(item)
   const bonusAmount = matched ? TRADE_SETTINGS.appraisalFeatureBonus : 0
   return {
     status: 'completed', buyerId, basePrice, finalPrice: basePrice + bonusAmount,
-    bonusAmount, bonusFeature: matched ? feature : null,
+    bonusAmount, bonusFeature: matched ? typeof feature === 'object' ? 'material' : feature : null,
+    ...(matched && typeof feature === 'object' && feature ? { bonusMaterialId: feature.materialId } : {}),
     outcome: feature === null ? 'timeout' : matched ? 'matched' : 'different',
   }
 }
@@ -163,10 +198,12 @@ export function auctionGaugeMaximum(appraisal: number, minimum: number, particip
     ...participants.map(participant => Math.round(appraisal * (participant.baseMultiplier + participant.bonusMultiplier))))
 }
 
+export const AUCTION_RESERVE_POSITION = 100 / 6
+
 export function auctionGaugePosition(amount: number, minimum: number, maximum: number): number {
   const position = amount <= minimum
-    ? amount / minimum * 20
-    : 20 + (amount - minimum) / (maximum - minimum) * 80
+    ? amount / minimum * AUCTION_RESERVE_POSITION
+    : AUCTION_RESERVE_POSITION + (amount - minimum) / (maximum - minimum) * (100 - AUCTION_RESERVE_POSITION)
   return Math.max(0, Math.min(100, position))
 }
 

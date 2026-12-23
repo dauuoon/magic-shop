@@ -1,0 +1,40 @@
+.people-codex {
+  padding-bottom: 24px;
+}
+
+.people-codex-portrait {
+  position: absolute;
+  top: 46%;
+  left: 50%;
+  display: block;
+  width: 90%;
+  aspect-ratio: 1;
+  background-repeat: no-repeat;
+  background-size: 400% auto;
+  filter: drop-shadow(0 6px 8px #150c1c88);
+  transform: translate(-50%, -50%);
+}
+
+.people-codex-bidder {
+  position: absolute;
+  top: 43%;
+  left: 50%;
+  width: 78%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 2px solid #ae768880;
+  border-radius: 50%;
+  background: #51324b;
+  box-shadow: 0 6px 8px #150c1c88;
+  transform: translate(-50%, -50%);
+}
+
+.people-codex-entry { text-align: center; min-width: 0; }
+.people-codex-hearts { margin-top: 2px; }
+.people-codex-hearts .appraiser-affinity-hearts { gap: 2px; }
+.people-codex-hearts .appraiser-affinity-hearts > span { font-size: 15px; }
+
+.people-codex button:focus-visible {
+  outline: 2px solid #ffe4ad;
+  outline-offset: 2px;
+}

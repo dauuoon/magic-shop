@@ -1,0 +1,42 @@
+.appraiser-affinity {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #d7bc96;
+  line-height: 1;
+}
+
+.appraiser-affinity-hearts {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.appraiser-affinity-percent {
+  margin-left: 7px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.appraiser-affinity-hearts > span {
+  display: inline-block;
+  color: #d7bc96;
+  font-size: 23px;
+  line-height: 1;
+  text-shadow: 0 1px 6px #6f4a3477;
+  animation: appraiser-heart-pulse 2.8s ease-in-out infinite;
+}
+
+.appraiser-affinity-hearts > span.is-filled {
+  color: #e8bb7e;
+  text-shadow: 0 0 8px #c28a4f88;
+}
+
+@keyframes appraiser-heart-pulse {
+  0%, 100% { transform: scale(1); opacity: 0.88; }
+  50% { transform: scale(1.09); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .appraiser-affinity-hearts > span { animation: none; }
+}

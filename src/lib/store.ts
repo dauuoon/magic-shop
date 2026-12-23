@@ -4,7 +4,7 @@ import { ITEMS } from '../data/items'
 import { CRAFTING_MATERIALS } from '../data/items'
 import { createCraftedItem, isStoneFrame, isValidCraftRatios, isValidLiquidSnapshot, RUNE_REROLL_UNLOCK_COST } from '../data/itemCrafting'
 import { auctionGaugeMaximum, createAuctionState, createCompletedAppraisal, getAuctionParticipants, nextAuctionBid, TRADE_SETTINGS, upgradeAuctionState } from '../data/trade'
-import type { AuctionState, BuyerFeature, BuyerId, StoneAppraisal } from '../data/trade'
+import type { AppraisalChoice, AuctionState, BuyerId, PersonId, StoneAppraisal } from '../data/trade'
 import { getRuneConnectionScore } from './runeConnectionScore'
 import { getMagicStoneHintMask, getMagicStoneRarity, isMagicStoneTarget, MAGIC_STONE_TARGETS } from '../data/magicStoneBalance'
 import type { CraftedItemDef, StoneFrame } from '../data/itemCrafting'
@@ -21,8 +21,16 @@ import { evaluateCraftBoard, parseCraftRuneBoard } from './runeBoard'
 import type { RuneBoard } from './runeBoard'
 import { parseCraftDraft } from './craftDraft'
 import type { CraftDraft } from './craftDraft'
+import { isOrnamentPosition } from '../data/stoneOrnaments'
+import type { OrnamentPosition } from '../data/stoneOrnaments'
+import { APPRAISER_RELATIONSHIP_SETTINGS, createAppraiserRelationships, discoverAppraiserPreference, discoverBidderPreferences, getRelationshipStage, hasUnreadPreferences, parseAppraiserRelationships } from '../data/appraiserRelationships'
+import type { AppraiserRelationships, PreferenceDiscovery } from '../data/appraiserRelationships'
+import { APPRAISER_CONVERSATION_COST, APPRAISER_CONVERSATION_DAILY_LIMIT, getPersonConversationLines, emptyAppraiserConversations, parseAppraiserConversations } from '../data/appraiserConversations'
+import type { AppraiserConversations } from '../data/appraiserConversations'
+import { isBidderId } from '../data/bidderProfiles'
 
 type Screen = 'loading' | 'main' | 'expedition' | 'book' | 'craft' | 'craftResult' | 'bag' | 'profile' | 'license' | 'map1' | 'map2' | 'map3' | 'map4' | 'map5' | 'spiritDetail' | 'exchange' | 'sale' | 'auction'
+type BookTab = '전체' | '감정사' | '입찰자'
 
 export const EXCHANGE_CYCLE_MS = 6 * 60 * 60 * 1000
 export const EXCHANGE_REFRESH_COSTS = [100, 200, 300] as const
@@ -84,7 +92,7 @@ type ItemCraftResult =
   | { ok: true; itemId: string }
   | { ok: false; reason: 'invalidSelection' | 'insufficientMaterials' | 'storage' }
 
-type TradeActionResult = { ok: true } | { ok: false; reason: 'storage' | 'notOwned' | 'locked' | 'noTicket' | 'noAuction' | 'invalidPhase' | 'notAppraised' | 'alreadyAppraised' | 'invalidFeature' }
+type TradeActionResult = { ok: true; discoveries?: PreferenceDiscovery[]; bidderDiscoveries?: string[] } | { ok: false; reason: 'storage' | 'notOwned' | 'locked' | 'noTicket' | 'noAuction' | 'invalidPhase' | 'notAppraised' | 'alreadyAppraised' | 'invalidFeature' }
 
 type RuneUnlockResult =
   | { ok: true }
@@ -104,6 +112,10 @@ type PersistedGameState = {
   auction?: AuctionState
   buyerId?: BuyerId
   stoneAppraisals?: Record<string, StoneAppraisal>
+  appraiserRelationships?: AppraiserRelationships
+  appraiserRelationshipsVersion?: number
+  appraiserConversations?: AppraiserConversations
+  pendingLevelUp?: PendingLevelUp | null
   exchange?: ExchangeState
 }
 
@@ -146,6 +158,8 @@ type AppState = {
   setProgress: (v: number) => void
   screen: Screen
   setScreen: (s: Screen) => void
+  bookTab: BookTab
+  setBookTab: (tab: BookTab) => void
   activeHiddenStage: StageId | null
   setActiveHiddenStage: (stage: StageId | null) => void
   pendingHiddenStageJump: StageId | null
@@ -155,6 +169,8 @@ type AppState = {
   markHiddenStageFirstClear: (regionId: string) => void
   selectedSpiritId: string | null
   openSpiritDetail: (id: string) => void
+  selectedAppraiserId: PersonId | null
+  openAppraiserDetail: (id: PersonId) => void
   discoveredSpiritIds: string[]
   markSpiritDiscovered: (id: string) => boolean
   seenDiscoveredSpiritCount: number
@@ -171,7 +187,7 @@ type AppState = {
   pendingLevelUp: PendingLevelUp | null
   showLevelUpPopup: boolean
   dismissLevelUpPopup: () => void
-  claimPendingLevelUpRewards: () => void
+  claimPendingLevelUpRewards: () => { ok: boolean }
   level: number
   setLevel: (n: number) => void
   expInLevel: number
@@ -195,9 +211,11 @@ type AppState = {
   buyerId: BuyerId
   buyerPersisted: boolean
   stoneAppraisals: Record<string, StoneAppraisal>
+  appraiserRelationships: AppraiserRelationships
+  acknowledgeAppraiserPreferences: (buyer: PersonId) => TradeActionResult
   startStoneAppraisal: (itemId: string) => TradeActionResult
   startStoneAppraisalClock: (itemId: string) => TradeActionResult
-  completeStoneAppraisal: (itemId: string, feature: BuyerFeature | null) => TradeActionResult
+  completeStoneAppraisal: (itemId: string, feature: AppraisalChoice | null) => TradeActionResult
   tradeItemId: string | null
   tradeOrigin: 'main' | 'bag'
   bagSelectedItemId: string | null
@@ -217,7 +235,7 @@ type AppState = {
   setItemCount: (id: string, count: number) => void
   addItem: (id: string, delta?: number) => void
   consumeItem: (id: string, delta?: number) => void
-  craftItemFromMaterials: (materialIds: [string, string, string], ratios: CraftRatios, liquidSnapshot: string, modifierId: string, mixTenths: number, runeBoard: RuneBoard, targetTenths: number, frame?: StoneFrame) => ItemCraftResult
+  craftItemFromMaterials: (materialIds: [string, string, string], ratios: CraftRatios, liquidSnapshot: string, modifierId: string, mixTenths: number, runeBoard: RuneBoard, targetTenths: number, frame?: StoneFrame, ornamentPosition?: OrnamentPosition) => ItemCraftResult
   coins: number
   addCoins: (delta?: number) => void
   spendCoins: (delta?: number) => number
@@ -228,6 +246,10 @@ type AppState = {
   buyExchangeOffer: (offerId: string) => ExchangeActionResult
   spiritCommunicationRewards: SpiritCommunicationRewardState
   claimSpiritCommunicationReward: (spiritId: string, talkedLineIndex?: number) => SpiritCommunicationRewardResult
+  appraiserConversations: AppraiserConversations
+  talkToAppraiser: (buyer: PersonId) =>
+    | { ok: true; line: string; cost: number; remaining: number }
+    | { ok: false; reason: 'limit' | 'insufficientCoins' | 'storage' }
   tutorialCompleted: boolean
   completeTutorial: () => void
   resetTutorial: () => void
@@ -300,6 +322,7 @@ const sanitizeCraftedItems = (value: unknown): Record<string, CraftedItemDef> =>
       || craftedMaterialIds.some((materialId) => !CRAFTING_MATERIALS.some((material) => material.id === materialId))
       || !CRAFTING_MATERIALS.some((material) => material.id === modifierMaterialId)
     ) return items
+    const runeBoard = parseCraftRuneBoard(item.runeBoard, craftedMaterialIds, modifierMaterialId)
     items[id] = {
       id,
       name: item.name,
@@ -317,9 +340,8 @@ const sanitizeCraftedItems = (value: unknown): Record<string, CraftedItemDef> =>
         : {}),
       ...(isStoneFrame(item.frame) ? { frame: item.frame } : {}),
       ...(item.connectionScore === 0 || item.connectionScore === 1 || item.connectionScore === 2 ? { connectionScore: item.connectionScore } : {}),
-      ...(parseCraftRuneBoard(item.runeBoard, craftedMaterialIds, modifierMaterialId)
-        ? { runeBoard: parseCraftRuneBoard(item.runeBoard, craftedMaterialIds, modifierMaterialId) ?? undefined }
-        : {}),
+      ...(runeBoard ? { runeBoard } : {}),
+      ...(runeBoard?.ornament && isOrnamentPosition(item.ornamentPosition) ? { ornamentPosition: item.ornamentPosition } : {}),
     }
     return items
   }, {})
@@ -340,7 +362,9 @@ const sanitizeStoneAppraisals = (value: unknown, items: Record<string, CraftedIt
     } else if (record.status === 'completed' && isAmount(record.basePrice) && record.basePrice > 0
       && isAmount(record.finalPrice) && isAmount(record.bonusAmount)
       && record.finalPrice === record.basePrice + record.bonusAmount
-      && (record.bonusFeature === null || record.bonusFeature === 'frame' || record.bonusFeature === 'engraving')
+      && (record.bonusFeature === null || record.bonusFeature === 'frame' || record.bonusFeature === 'engraving' || record.bonusFeature === 'ornament' || record.bonusFeature === 'material')
+      && (record.bonusFeature !== 'material' || typeof record.bonusMaterialId === 'string'
+        && items[id].craftedMaterialIds.includes(record.bonusMaterialId))
       && (record.outcome === 'matched' || record.outcome === 'different' || record.outcome === 'timeout')
       && (record.outcome === 'matched'
         ? record.bonusFeature !== null && record.bonusAmount > 0
@@ -348,6 +372,7 @@ const sanitizeStoneAppraisals = (value: unknown, items: Record<string, CraftedIt
       records[id] = {
         status: 'completed', buyerId, basePrice: record.basePrice, finalPrice: record.finalPrice,
         bonusFeature: record.bonusFeature, bonusAmount: record.bonusAmount, outcome: record.outcome,
+        ...(record.bonusFeature === 'material' && typeof record.bonusMaterialId === 'string' ? { bonusMaterialId: record.bonusMaterialId } : {}),
       }
     }
   }
@@ -388,12 +413,52 @@ const getUnlockedStageCount = (level: number) => (
   DUNGEONS.reduce((count, dungeon) => count + (level >= dungeon.unlockLv ? 1 : 0), 0)
 )
 
+const parsePendingLevelUp = (value: unknown): PendingLevelUp | null => {
+  if (value == null) return null
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    console.warn('저장된 레벨업 보상이 올바르지 않습니다.')
+    return null
+  }
+  const pending = value as Record<string, unknown>
+  const rewards = pending.rewards
+  if (!rewards || typeof rewards !== 'object' || Array.isArray(rewards)) {
+    console.warn('저장된 레벨업 보상이 올바르지 않습니다.')
+    return null
+  }
+  const data = rewards as Record<string, unknown>
+  if (typeof pending.previousLevel !== 'number' || !Number.isInteger(pending.previousLevel) || pending.previousLevel < 1
+    || typeof pending.newLevel !== 'number' || !Number.isInteger(pending.newLevel) || pending.newLevel > 99
+    || pending.newLevel <= pending.previousLevel || typeof pending.title !== 'string'
+    || typeof pending.titleChanged !== 'boolean' || typeof pending.popupKey !== 'string'
+    || typeof data.gold !== 'number' || !Number.isSafeInteger(data.gold) || data.gold < 0
+    || typeof data.mana !== 'number' || !Number.isSafeInteger(data.mana) || data.mana < 0
+    || (data.newTitle !== undefined && typeof data.newTitle !== 'string')
+    || !Array.isArray(data.unlockedRegions) || !data.unlockedRegions.every(region => typeof region === 'string')) {
+    console.warn('저장된 레벨업 보상이 올바르지 않습니다.')
+    return null
+  }
+  return {
+    previousLevel: pending.previousLevel, newLevel: pending.newLevel, title: pending.title,
+    titleChanged: pending.titleChanged, popupKey: pending.popupKey,
+    rewards: { gold: data.gold, mana: data.mana, newTitle: data.newTitle, unlockedRegions: data.unlockedRegions },
+  }
+}
+
 const loadGameState = (): PersistedGameState | null => {
   try {
     const raw = localStorage.getItem(GAME_STATE_STORAGE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<PersistedGameState>
     if (!parsed || typeof parsed !== 'object') return null
+    if (parsed.appraiserRelationshipsVersion !== 2) {
+      parsed.appraiserRelationships = createAppraiserRelationships()
+      parsed.appraiserRelationshipsVersion = 2
+      try {
+        localStorage.setItem(GAME_STATE_STORAGE_KEY, JSON.stringify(parsed))
+      } catch (error) {
+        console.error('인물 관계 기록 초기화를 저장하지 못했습니다.', error)
+      }
+    }
     const craftedItems = sanitizeCraftedItems(parsed.craftedItems)
     const craftDraft = parseCraftDraft(parsed.craftDraft)
     if (parsed.craftDraft != null && !craftDraft) console.warn('저장된 세공판이 올바르지 않아 복원하지 못했습니다.')
@@ -411,6 +476,12 @@ const loadGameState = (): PersistedGameState | null => {
       auction: parsed.auction ? upgradeAuctionState(parsed.auction) : createAuctionState(),
       buyerId: parsed.buyerId === 'serena' || parsed.buyerId === 'edwin' ? parsed.buyerId : undefined,
       stoneAppraisals: sanitizeStoneAppraisals(parsed.stoneAppraisals, craftedItems),
+      appraiserRelationships: parseAppraiserRelationships(parsed.appraiserRelationships),
+      appraiserRelationshipsVersion: 2,
+      ...(parsed.appraiserConversations !== undefined
+        ? { appraiserConversations: parseAppraiserConversations(parsed.appraiserConversations, getTodayLocalKey()) }
+        : {}),
+      pendingLevelUp: parsePendingLevelUp(parsed.pendingLevelUp),
       exchange: parseExchangeState(parsed.exchange) ?? undefined,
     }
   } catch {
@@ -449,12 +520,16 @@ const saveGameStateStrict = (state: PersistedGameState) => {
 }
 
 const saveTradeState = (state: AppState, auction: AuctionState, coins = state.coins, inventory = state.inventory,
-  stoneAppraisals = state.stoneAppraisals, exchange = state.exchange) => {
+  stoneAppraisals = state.stoneAppraisals, exchange = state.exchange, appraiserConversations?: AppraiserConversations,
+  pendingLevelUp?: PendingLevelUp | null) => {
   saveGameStateStrict({
     level: state.level, expInLevel: state.expInLevel, coins, inventory,
     mana: state.mana, manaUpdatedAt: state.manaUpdatedAt,
     craftedItems: state.craftedItems, magicStoneHints: state.magicStoneHints,
     runeRerollUnlocked: state.runeRerollUnlocked, auction, buyerId: state.buyerId, stoneAppraisals, exchange,
+    appraiserRelationships: state.appraiserRelationships, appraiserRelationshipsVersion: 2,
+    ...(appraiserConversations ? { appraiserConversations } : {}),
+    ...(pendingLevelUp !== undefined ? { pendingLevelUp } : {}),
   })
 }
 
@@ -498,6 +573,7 @@ const createInitialInventory = () => {
 }
 
 const createFreshGameState = (): PersistedGameState => ({
+  appraiserRelationships: createAppraiserRelationships(),
   craftDraft: null,
   level: INITIAL_LEVEL,
   expInLevel: 0,
@@ -597,6 +673,48 @@ export const getTodayLocalKey = (now = new Date()) => {
   const month = `${now.getMonth() + 1}`.padStart(2, '0')
   const day = `${now.getDate()}`.padStart(2, '0')
   return `${year}-${month}-${day}`
+}
+
+function calculateExperienceGain(state: Pick<AppState, 'level' | 'expInLevel' | 'pendingLevelUp'>, amount: number) {
+  const previousLevel = state.level
+  if (previousLevel >= 99) return { level: 99, expInLevel: 0, pendingLevelUp: state.pendingLevelUp, leveledUp: false }
+  let level = previousLevel
+  let expInLevel = state.expInLevel + amount
+  while (level < 99 && expInLevel >= (EXP_TO_NEXT[level] ?? 0)) {
+    const needed = EXP_TO_NEXT[level] ?? 0
+    if (needed <= 0) break
+    expInLevel -= needed
+    level += 1
+  }
+  if (level >= 99) expInLevel = 0
+  if (level <= previousLevel) return { level, expInLevel, pendingLevelUp: state.pendingLevelUp, leveledUp: false }
+
+  const rewards = Array.from({ length: level - previousLevel }, (_, index) => previousLevel + index + 1)
+    .reduce((sum, reachedLevel) => {
+      const reward = getLevelUpRewardsForLevel(reachedLevel)
+      return { gold: sum.gold + reward.gold, mana: sum.mana + reward.mana }
+    }, { gold: 0, mana: 0 })
+  const firstLevel = state.pendingLevelUp?.previousLevel ?? previousLevel
+  const titleChanged = Boolean(state.pendingLevelUp?.titleChanged) || getLevelTitle(firstLevel) !== getLevelTitle(level)
+  const unlockedRegions = [
+    ...(state.pendingLevelUp?.rewards.unlockedRegions ?? []),
+    ...DUNGEONS.filter(dungeon => previousLevel < dungeon.unlockLv && level >= dungeon.unlockLv).map(dungeon => dungeon.name),
+    ...REGIONS.filter(region => previousLevel < region.unlockLevel && level >= region.unlockLevel).map(region => region.name),
+  ]
+  const pendingLevelUp: PendingLevelUp = {
+    previousLevel: firstLevel,
+    newLevel: level,
+    title: getLevelTitle(level),
+    titleChanged,
+    rewards: {
+      gold: (state.pendingLevelUp?.rewards.gold ?? 0) + rewards.gold,
+      mana: (state.pendingLevelUp?.rewards.mana ?? 0) + rewards.mana,
+      newTitle: titleChanged ? getLevelTitle(level) : undefined,
+      unlockedRegions: [...new Set(unlockedRegions)],
+    },
+    popupKey: `${firstLevel}-${level}-${Date.now()}`,
+  }
+  return { level, expInLevel, pendingLevelUp, leveledUp: true }
 }
 
 const randomInt = (min: number, max: number) => Math.floor(Math.random() * (max - min + 1)) + min
@@ -827,8 +945,11 @@ const useAppStore = create<AppState>((set, get) => ({
   progress: 0,
   setProgress: (v) => set({ progress: v }),
   screen: 'loading',
+  bookTab: '전체',
+  setBookTab: (tab) => set({ bookTab: tab }),
   setScreen: (s) => set((state) => ({
     screen: s,
+    bookTab: s === 'book' && state.screen !== 'book' && state.screen !== 'spiritDetail' ? '전체' : state.bookTab,
     bagSelectedItemId: s === 'bag' && state.screen !== 'bag' ? null : state.bagSelectedItemId,
     activeHiddenStage: s === 'expedition' ? null : state.activeHiddenStage,
     showLevelUpPopup: state.pendingLevelUp !== null && s !== state.screen && !state.showLevelUpPopup ? true : state.showLevelUpPopup,
@@ -848,8 +969,10 @@ const useAppStore = create<AppState>((set, get) => ({
     saveHiddenStageFirstClearByRegion(next)
     return { hiddenStageFirstClearByRegion: next }
   }),
+  selectedAppraiserId: null,
+  openAppraiserDetail: (id) => set({ selectedAppraiserId: id, selectedSpiritId: null, screen: 'spiritDetail' }),
   selectedSpiritId: null,
-  openSpiritDetail: (id) => set({ selectedSpiritId: id, screen: 'spiritDetail' }),
+  openSpiritDetail: (id) => set({ selectedSpiritId: id, selectedAppraiserId: null, screen: 'spiritDetail' }),
   discoveredSpiritIds: persistedDiscoveredSpiritIds,
   markSpiritDiscovered: (id) => {
     const current = get().discoveredSpiritIds
@@ -914,34 +1037,32 @@ const useAppStore = create<AppState>((set, get) => ({
   craftResult: null,
   openCraftResult: (payload) => set({ craftResult: payload, screen: 'craftResult' }),
   clearCraftResult: () => set({ craftResult: null }),
-  pendingLevelUp: null,
+  pendingLevelUp: persistedGameState?.pendingLevelUp ?? null,
   showLevelUpPopup: false,
-  dismissLevelUpPopup: () => set({ pendingLevelUp: null, showLevelUpPopup: false }),
+  dismissLevelUpPopup: () => {
+    const state = get()
+    try { saveTradeState(state, state.auction, state.coins, state.inventory, state.stoneAppraisals, state.exchange, undefined, null) } catch (error) {
+      console.error('레벨업 알림을 저장하지 못했습니다.', error)
+      return
+    }
+    set({ pendingLevelUp: null, showLevelUpPopup: false })
+  },
   claimPendingLevelUpRewards: () => {
-    const pending = get().pendingLevelUp
-    if (!pending) return
-
-    set((state) => {
-      const nextCoins = state.coins + pending.rewards.gold
-      const nextMana = Math.min(MAX_MANA, state.mana + pending.rewards.mana)
-      const nextManaUpdatedAt = nextMana >= MAX_MANA ? null : state.manaUpdatedAt
-      saveMana(nextMana, nextManaUpdatedAt)
-      saveGameState({
-        level: state.level,
-        expInLevel: state.expInLevel,
-        coins: nextCoins,
-        inventory: state.inventory,
-        mana: nextMana,
-        manaUpdatedAt: nextManaUpdatedAt,
-      })
-      return {
-        coins: nextCoins,
-        mana: nextMana,
-        manaUpdatedAt: nextManaUpdatedAt,
-        pendingLevelUp: null,
-        showLevelUpPopup: false,
-      }
-    })
+    const state = get()
+    const pending = state.pendingLevelUp
+    if (!pending) return { ok: true }
+    const coins = state.coins + pending.rewards.gold
+    const mana = Math.min(MAX_MANA, state.mana + pending.rewards.mana)
+    const manaUpdatedAt = mana >= MAX_MANA ? null : state.manaUpdatedAt
+    try {
+      saveTradeState({ ...state, mana, manaUpdatedAt }, state.auction, coins, state.inventory, state.stoneAppraisals, state.exchange, undefined, null)
+    } catch (error) {
+      console.error('레벨업 보상을 저장하지 못했습니다.', error)
+      return { ok: false }
+    }
+    saveMana(mana, manaUpdatedAt)
+    set({ coins, mana, manaUpdatedAt, pendingLevelUp: null, showLevelUpPopup: false })
+    return { ok: true }
   },
   level: persistedGameState?.level ?? INITIAL_LEVEL,
   setLevel: (n) => {
@@ -998,98 +1119,16 @@ const useAppStore = create<AppState>((set, get) => ({
     if (amount <= 0) return null
     let levelUpInfo: PendingLevelUp | null = null
     set((state) => {
-      const nextLevel = state.level
-      const nextExp = state.expInLevel + amount
-      if (nextLevel >= 99) {
-        return { level: 99, expInLevel: 0 }
-      }
-
-      let currentLevel = nextLevel
-      let currentExp = nextExp
-      while (currentExp >= (EXP_TO_NEXT[currentLevel] ?? 0) && currentLevel < 99) {
-        const needed = EXP_TO_NEXT[currentLevel] ?? 0
-        if (needed <= 0) break
-        currentExp -= needed
-        currentLevel += 1
-      }
-
-      const leveledUp = currentLevel > nextLevel
-      if (!leveledUp) {
-        return {
-          level: currentLevel,
-          expInLevel: currentLevel >= 99 ? 0 : currentExp,
-        }
-      }
-
-      const crossedLevels = Array.from({ length: currentLevel - nextLevel }, (_, idx) => nextLevel + idx + 1)
-      const rewardSummary = crossedLevels.reduce(
-        (sum, reachedLevel) => {
-          const reward = getLevelUpRewardsForLevel(reachedLevel)
-          return {
-            gold: sum.gold + reward.gold,
-            mana: sum.mana + reward.mana,
-          }
-        },
-        { gold: 0, mana: 0 },
-      )
-      const rewardGold = rewardSummary.gold
-      const rewardMana = rewardSummary.mana
-      const titleChanged = getLevelTitle(nextLevel) !== getLevelTitle(currentLevel)
-      const unlockedRegions = [
-        ...DUNGEONS.filter((dungeon) => nextLevel < dungeon.unlockLv && currentLevel >= dungeon.unlockLv).map((dungeon) => dungeon.name),
-        ...REGIONS.filter((region) => nextLevel < region.unlockLevel && currentLevel >= region.unlockLevel).map((region) => region.name),
-      ]
-      const uniqueUnlockedRegions = Array.from(new Set(unlockedRegions))
-      const newTitle = titleChanged ? getLevelTitle(currentLevel) : undefined
-      levelUpInfo = {
-        previousLevel: nextLevel,
-        newLevel: currentLevel,
-        title: getLevelTitle(currentLevel),
-        titleChanged,
-        rewards: {
-          gold: rewardGold,
-          mana: rewardMana,
-          newTitle,
-          unlockedRegions: uniqueUnlockedRegions,
-        },
-        popupKey: `${nextLevel}-${currentLevel}-${Date.now()}`,
-      }
-
-      const nextPendingLevelUp = state.pendingLevelUp
-        ? {
-            previousLevel: state.pendingLevelUp.previousLevel,
-            newLevel: levelUpInfo.newLevel,
-            title: getLevelTitle(levelUpInfo.newLevel),
-            titleChanged:
-              state.pendingLevelUp.titleChanged
-              || getLevelTitle(state.pendingLevelUp.previousLevel) !== getLevelTitle(levelUpInfo.newLevel),
-            rewards: {
-              gold: state.pendingLevelUp.rewards.gold + levelUpInfo.rewards.gold,
-              mana: state.pendingLevelUp.rewards.mana + levelUpInfo.rewards.mana,
-              newTitle:
-                (state.pendingLevelUp.titleChanged
-                  || getLevelTitle(state.pendingLevelUp.previousLevel) !== getLevelTitle(levelUpInfo.newLevel))
-                  ? getLevelTitle(levelUpInfo.newLevel)
-                  : undefined,
-              unlockedRegions: Array.from(new Set([
-                ...state.pendingLevelUp.rewards.unlockedRegions,
-                ...levelUpInfo.rewards.unlockedRegions,
-              ])),
-            },
-            popupKey: `${state.pendingLevelUp.previousLevel}-${levelUpInfo.newLevel}-${Date.now()}`,
-          }
-        : levelUpInfo
-
-      levelUpInfo = nextPendingLevelUp
-
+      const { level, expInLevel, pendingLevelUp, leveledUp } = calculateExperienceGain(state, amount)
+      if (!leveledUp) return { level, expInLevel }
+      levelUpInfo = pendingLevelUp
       const nextState = {
-        level: currentLevel,
-        expInLevel: currentLevel >= 99 ? 0 : currentExp,
-        pendingLevelUp: nextPendingLevelUp,
+        level, expInLevel, pendingLevelUp,
       }
       saveGameState({
         level: nextState.level,
         expInLevel: nextState.expInLevel,
+        pendingLevelUp: nextState.pendingLevelUp,
         coins: state.coins,
         inventory: state.inventory,
         mana: state.mana,
@@ -1101,13 +1140,16 @@ const useAppStore = create<AppState>((set, get) => ({
   },
   mana: (() => {
     const loaded = loadMana()
-    return loaded?.mana ?? (persistedGameState?.mana ?? INITIAL_MANA)
+    // Conversation rewards and their daily limit are saved together in the game state.
+    return persistedGameState?.appraiserConversations
+      ? persistedGameState.mana : loaded?.mana ?? (persistedGameState?.mana ?? INITIAL_MANA)
   })(),
   maxMana: MAX_MANA,
   manaRegenMs: MANA_REGEN_MS,
   manaUpdatedAt: (() => {
     const loaded = loadMana()
-    return loaded?.manaUpdatedAt ?? (persistedGameState?.manaUpdatedAt ?? null)
+    return persistedGameState?.appraiserConversations
+      ? persistedGameState.manaUpdatedAt : loaded?.manaUpdatedAt ?? (persistedGameState?.manaUpdatedAt ?? null)
   })(),
   addMana: (n = 0) => {
     const amount = Math.max(0, Math.floor(n))
@@ -1266,6 +1308,45 @@ const useAppStore = create<AppState>((set, get) => ({
     set({ exchange: next, coins: coins - target.costCoins, inventory, auction, exchangePersisted: true })
     return { ok: true }
   },
+  appraiserConversations: persistedGameState?.appraiserConversations ?? emptyAppraiserConversations(getTodayLocalKey()),
+  talkToAppraiser: (buyer) => {
+    const state = get()
+    const today = getTodayLocalKey()
+    const current = state.appraiserConversations.dayKey === today
+      ? state.appraiserConversations : emptyAppraiserConversations(today)
+    const count = current.counts[buyer] ?? 0
+    if (count >= APPRAISER_CONVERSATION_DAILY_LIMIT) return { ok: false, reason: 'limit' }
+    if (state.coins < APPRAISER_CONVERSATION_COST) return { ok: false, reason: 'insufficientCoins' }
+
+    const lines = getPersonConversationLines(buyer, getRelationshipStage(state.appraiserRelationships[buyer].affinity).id)
+    const used = current.usedLines[buyer] ?? []
+    const available = lines.map((_, index) => index).filter(index => !used.includes(index))
+    const pool = available.length ? available : lines.map((_, index) => index)
+    const lineIndex = pool[Math.floor(Math.random() * pool.length)]
+    const appraiserConversations: AppraiserConversations = {
+      dayKey: today,
+      counts: { ...current.counts, [buyer]: count + 1 },
+      usedLines: { ...current.usedLines, [buyer]: [...new Set([...used, lineIndex])] },
+    }
+    const relationship = state.appraiserRelationships[buyer]
+    const affinity = Math.min(Number.MAX_SAFE_INTEGER, relationship.affinity + APPRAISER_RELATIONSHIP_SETTINGS.conversationAffinity)
+    const appraiserRelationships = {
+      ...state.appraiserRelationships,
+      [buyer]: { ...relationship, affinity, stage: getRelationshipStage(affinity).id },
+    }
+    const next = {
+      coins: state.coins - APPRAISER_CONVERSATION_COST,
+      appraiserConversations, appraiserRelationships,
+    }
+    try {
+      saveTradeState({ ...state, ...next }, state.auction, next.coins, state.inventory, state.stoneAppraisals, state.exchange, appraiserConversations, state.pendingLevelUp)
+    } catch (error) {
+      console.error('인물 대화를 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set(next)
+    return { ok: true, line: lines[lineIndex], cost: APPRAISER_CONVERSATION_COST, remaining: APPRAISER_CONVERSATION_DAILY_LIMIT - count - 1 }
+  },
   spiritCommunicationRewards: initialSpiritCommunicationRewards,
   claimSpiritCommunicationReward: (spiritId, talkedLineIndex) => {
     const normalizedSpiritId = String(spiritId ?? '').trim()
@@ -1423,6 +1504,7 @@ const useAppStore = create<AppState>((set, get) => ({
       exchange: refreshedExchange,
       exchangePersisted: buyerPersisted,
       spiritCommunicationRewards: refreshedCommunicationRewards,
+      appraiserConversations: emptyAppraiserConversations(getTodayLocalKey()),
       inventory: fresh.inventory,
       craftedItems: {},
       craftDraft: null,
@@ -1431,6 +1513,7 @@ const useAppStore = create<AppState>((set, get) => ({
       buyerId: fresh.buyerId,
       buyerPersisted,
       stoneAppraisals: {},
+      appraiserRelationships: createAppraiserRelationships(),
       mana: fresh.mana,
       manaUpdatedAt: fresh.manaUpdatedAt,
       discoveredSpiritIds: [],
@@ -1472,6 +1555,21 @@ const useAppStore = create<AppState>((set, get) => ({
   buyerId: initialBuyerId,
   buyerPersisted: initialBuyerPersisted,
   stoneAppraisals: persistedGameState?.stoneAppraisals ?? {},
+  appraiserRelationships: persistedGameState?.appraiserRelationships ?? createAppraiserRelationships(),
+  acknowledgeAppraiserPreferences: (buyer) => {
+    const state = get()
+    const record = state.appraiserRelationships[buyer]
+    if (!hasUnreadPreferences(record)) return { ok: true }
+    const appraiserRelationships = { ...state.appraiserRelationships, [buyer]: {
+      ...record, seenPreferenceIds: [...record.discoveredPreferenceIds],
+    } }
+    try { saveTradeState({ ...state, appraiserRelationships }, state.auction) } catch (error) {
+      console.error('인물 도감의 새 기록 확인을 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set({ appraiserRelationships })
+    return { ok: true }
+  },
   startStoneAppraisal: (itemId) => {
     const state = get()
     if (!state.craftedItems[itemId]?.liquidSnapshot || (state.inventory[itemId] ?? 0) < 1) return { ok: false, reason: 'notOwned' }
@@ -1512,20 +1610,25 @@ const useAppStore = create<AppState>((set, get) => ({
     if (state.auction.active?.status === 'pending' && state.auction.active.itemId === itemId) return { ok: false, reason: 'locked' }
     if (record?.status === 'completed') return { ok: false, reason: 'alreadyAppraised' }
     if (!record || record.deadline === null) return { ok: false, reason: 'invalidPhase' }
-    if ((feature !== null && feature !== 'frame' && feature !== 'engraving' && feature !== 'ornament')
+    if ((feature !== null && feature !== 'frame' && feature !== 'engraving' && feature !== 'ornament'
+      && (typeof feature !== 'object' || feature.feature !== 'material' || typeof feature.materialId !== 'string'
+        || !item.craftedMaterialIds.includes(feature.materialId)))
       || (feature === 'engraving' && !item.runeBoard?.effects.length)
       || (feature === 'ornament' && !item.runeBoard?.ornament)) return { ok: false, reason: 'invalidFeature' }
     const timedOut = Date.now() >= record.deadline
     if (!timedOut && feature === null) return { ok: false, reason: 'invalidPhase' }
-    const stoneAppraisals = {
-      ...state.stoneAppraisals, [itemId]: createCompletedAppraisal(item, record.buyerId, timedOut ? null : feature),
-    }
-    try { saveTradeState(state, state.auction, state.coins, state.inventory, stoneAppraisals) } catch (error) {
+    const completed = createCompletedAppraisal(item, record.buyerId, timedOut ? null : feature)
+    const stoneAppraisals = { ...state.stoneAppraisals, [itemId]: completed }
+    const discovered = completed.outcome === 'matched'
+      ? discoverAppraiserPreference(state.appraiserRelationships, record.buyerId, item, feature)
+      : { records: state.appraiserRelationships, discoveries: [] }
+    const appraiserRelationships = discovered.records
+    try { saveTradeState({ ...state, appraiserRelationships }, state.auction, state.coins, state.inventory, stoneAppraisals) } catch (error) {
       console.error('감정 가격표를 저장하지 못했습니다.', error)
       return { ok: false, reason: 'storage' }
     }
-    set({ stoneAppraisals })
-    return { ok: true }
+    set({ stoneAppraisals, appraiserRelationships })
+    return discovered.discoveries.length ? { ok: true, discoveries: discovered.discoveries } : { ok: true }
   },
   tradeItemId: null,
   tradeOrigin: 'main',
@@ -1662,12 +1765,16 @@ const useAppStore = create<AppState>((set, get) => ({
     const inventory = sold ? { ...state.inventory, [active.itemId]: state.inventory[active.itemId] - 1 } : state.inventory
     const coins = state.coins + (sold ? result.price : 0)
     const auction: AuctionState = { ...state.auction, active: { ...active, result, status: 'settled' } }
-    try { saveTradeState(state, auction, coins, inventory) } catch (error) {
+    const discovery = result.winnerId && isBidderId(result.winnerId)
+      ? discoverBidderPreferences(state.appraiserRelationships, result.winnerId, state.craftedItems[active.itemId])
+      : { records: state.appraiserRelationships, discoveries: [] }
+    const appraiserRelationships = discovery.records
+    try { saveTradeState({ ...state, appraiserRelationships }, auction, coins, inventory) } catch (error) {
       console.error('경매 결과를 저장하지 못했습니다.', error)
       return { ok: false, reason: 'storage' }
     }
-    set({ auction, coins, inventory })
-    return { ok: true }
+    set({ auction, coins, inventory, appraiserRelationships })
+    return { ok: true, bidderDiscoveries: discovery.discoveries.map(preference => preference.label) }
   },
   dismissAuction: () => {
     const state = get()
@@ -1732,12 +1839,13 @@ const useAppStore = create<AppState>((set, get) => ({
       manaUpdatedAt: get().manaUpdatedAt,
     })
   },
-  craftItemFromMaterials: (materialIds, ratios, liquidSnapshot, modifierId, mixTenths, runeBoard, targetTenths, frame = 'classic') => {
+  craftItemFromMaterials: (materialIds, ratios, liquidSnapshot, modifierId, mixTenths, runeBoard, targetTenths, frame = 'classic', ornamentPosition) => {
     const distinctMaterials = new Set(materialIds)
     const parsedBoard = runeBoard ? parseCraftRuneBoard(runeBoard, materialIds, modifierId) : null
     if (materialIds.length !== 3 || distinctMaterials.size !== 3 || !isValidCraftRatios(ratios) || materialIds.some((id) => !CRAFTING_MATERIALS.some((material) => material.id === id))
       || !isValidLiquidSnapshot(liquidSnapshot) || !isStoneFrame(frame) || !Number.isInteger(mixTenths) || mixTenths < 0 || mixTenths > 1000 || !isMagicStoneTarget(targetTenths)
       || (parsedBoard?.version !== 3 && parsedBoard?.version !== 4 && parsedBoard?.version !== 5 && parsedBoard?.version !== 6)
+      || (ornamentPosition !== undefined && (!isOrnamentPosition(ornamentPosition) || !parsedBoard?.ornament))
       || !Object.prototype.hasOwnProperty.call(MAGIC_STONE_TARGETS, modifierId)) {
       return { ok: false, reason: 'invalidSelection' }
     }
@@ -1759,7 +1867,7 @@ const useAppStore = create<AppState>((set, get) => ({
     while (state.craftedItems[`${recipeItem.id}_${sequence}`] || state.inventory[`${recipeItem.id}_${sequence}`]) sequence += 1
     const targetMixTenths = targetTenths
     const rarity = getMagicStoneRarity(mixTenths, targetMixTenths, state.level)
-    const craftedItem = { ...recipeItem, id: `${recipeItem.id}_${sequence}`, liquidSnapshot, frame, mixTenths, targetMixTenths, rarity, connectionScore: getRuneConnectionScore(parsedBoard), ...(parsedBoard ? { runeBoard: parsedBoard } : {}) }
+    const craftedItem = { ...recipeItem, id: `${recipeItem.id}_${sequence}`, liquidSnapshot, frame, mixTenths, targetMixTenths, rarity, connectionScore: getRuneConnectionScore(parsedBoard), ...(parsedBoard ? { runeBoard: parsedBoard } : {}), ...(ornamentPosition ? { ornamentPosition } : {}) }
     const nextCraftedItems = { ...state.craftedItems, [craftedItem.id]: craftedItem }
     const previousHint = state.magicStoneHints[modifierId]
     const nextHints = targetMixTenths === MAGIC_STONE_TARGETS[modifierId] ? {

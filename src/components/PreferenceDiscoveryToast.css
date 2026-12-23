@@ -1,0 +1,19 @@
+.preference-discovery-toast {
+  position: absolute;
+  z-index: 80;
+  right: 5%;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  left: 5%;
+  width: fit-content;
+  max-width: 90%;
+  margin: 0 auto;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgb(43 25 56 / 78%);
+  color: #ffe4ad;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+  box-shadow: 0 4px 16px #11091c66;
+  pointer-events: none;
+}

@@ -1,6 +1,7 @@
 import { CRAFTING_MATERIALS } from './items'
 import type { ItemDef, SpiritRarity } from '../types/game'
 import type { RuneBoard } from '../lib/runeBoard'
+import type { OrnamentPosition } from './stoneOrnaments'
 
 export type CraftRatios = [number, number, number]
 export const INITIAL_CRAFT_RATIOS: CraftRatios = [40, 30, 30]
@@ -44,6 +45,7 @@ export type CraftedItemDef = ItemDef & {
   modifierMaterialId: string
   liquidSnapshot?: string
   frame?: StoneFrame
+  ornamentPosition?: OrnamentPosition
   rarity?: SpiritRarity
   mixTenths?: number
   targetMixTenths?: number

@@ -274,6 +274,7 @@ export default function InventoryScreen() {
                         modifierMaterialId={it.modifierMaterialId}
                         liquidSnapshot={it.liquidSnapshot}
                         frame={it.frame}
+                        ornamentPosition={it.ornamentPosition}
                         runeBoard={it.runeBoard}
                         animateReveal
                         className={`pointer-events-none ${it.liquidSnapshot ? 'h-[68%] w-[68%]' : 'h-[81%] w-[81%]'} select-none`}
@@ -370,6 +371,7 @@ export default function InventoryScreen() {
                     modifierMaterialId={selectedItem.modifierMaterialId}
                     liquidSnapshot={selectedItem.liquidSnapshot}
                     frame={selectedItem.frame}
+                    ornamentPosition={selectedItem.ornamentPosition}
                     runeBoard={selectedItem.runeBoard}
                     animateReveal
                     className={`${selectedItem.liquidSnapshot ? 'h-[52px] w-[52px]' : 'h-[64px] w-[64px]'} shrink-0`}

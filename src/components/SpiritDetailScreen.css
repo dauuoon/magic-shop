@@ -1,0 +1,130 @@
+.appraiser-detail-portrait {
+  background-color: transparent;
+}
+
+.appraiser-detail-conversation {
+  position: relative;
+  z-index: 20;
+  margin-top: -68px;
+}
+
+.appraiser-detail-talk {
+  position: relative;
+  z-index: 1;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.appraiser-detail-talk img { width: 100%; height: 100%; object-fit: contain; }
+.appraiser-detail-talk:disabled { opacity: .45; cursor: not-allowed; }
+.appraiser-detail-talk:focus-visible { outline: 2px solid #ffe4ad; border-radius: 50%; }
+
+.appraiser-detail-speech {
+  position: relative;
+  margin: -13px 0 0;
+  padding: 12px 24px;
+  border: 2px solid #d5b883;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #fff4d5, #e4c995);
+  color: #513827;
+  box-shadow: 0 5px 15px #0005, inset 0 1px #ffffffb3;
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-line;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.appraiser-detail-speech::before {
+  content: '';
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  border: 8px solid transparent;
+  border-bottom-color: #fff4d5;
+  transform: translateX(-50%);
+}
+
+.appraiser-detail-speech-line { font-weight: 700; }
+.appraiser-detail-talk-feedback { margin: 4px 0 0; color: rgb(81 56 39 / 75%); font-size: 12px; white-space: nowrap; }
+.appraiser-detail-talk-error { margin: 4px 0 0; color: #942d37; font-size: 12px; }
+
+.appraiser-relationship-stage {
+  display: inline-block;
+  padding: 2px 10px;
+  border: 1px solid #e4c18e99;
+  border-radius: 999px;
+  background: #a9795244;
+  color: #f3ddb5;
+  font-size: 11px;
+  line-height: 1.3;
+  box-shadow: 0 0 10px #e4c18e35;
+}
+
+.appraiser-occupation {
+  background: transparent;
+  box-shadow: none;
+}
+
+.appraiser-preference-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.appraiser-preference-row > span { flex: none; }
+
+.appraiser-preference-list {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  justify-content: safe flex-end;
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: thin;
+}
+
+.appraiser-preference-slot {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.appraiser-preference-slot + .appraiser-preference-slot::before {
+  content: ',';
+  margin-right: 4px;
+}
+
+.appraiser-preference {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.appraiser-preference-icon {
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.appraiser-preference-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.appraiser-preference-icon .sale-frame-icon {
+  fill: #e4e8ef;
+  stroke: #8d98a7;
+}
+
+.appraiser-preference-icon .sale-frame-icon,
+.appraiser-preference-icon .sale-rune-icon {
+  width: 80%;
+  height: 80%;
+  margin: auto;
+}

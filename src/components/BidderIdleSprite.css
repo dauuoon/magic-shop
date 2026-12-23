@@ -1,0 +1,47 @@
+.bidder-idle-sprite {
+  display: block;
+  background-repeat: no-repeat;
+  background-size: 200% 200%;
+  background-position: 0 0;
+  animation: bidder-idle-blink 3210ms steps(1, end) infinite;
+}
+
+.bidder-idle-sprite[data-bidder-id="glow"] { animation-delay: 110ms; }
+.bidder-idle-sprite[data-bidder-id="epic"] { animation-delay: 220ms; }
+.bidder-idle-sprite[data-bidder-id="ward"] { animation-delay: 330ms; }
+.bidder-idle-sprite[data-bidder-id="square"] { animation-delay: 440ms; }
+.bidder-idle-sprite[data-bidder-id="magic"] { animation-delay: 550ms; }
+.bidder-idle-sprite[data-bidder-id="kian"] { animation-delay: 660ms; }
+.bidder-idle-sprite[data-bidder-id="silas"] { animation-delay: 770ms; }
+
+.bidder-idle-sprite[data-bidder-id="square"],
+.bidder-idle-sprite[data-bidder-id="silas"] {
+  --bidder-right-frame: 95.85%;
+}
+
+.bidder-profile-sprite {
+  width: 100%;
+  height: 100%;
+  transform: translate(var(--profile-x, 0), var(--profile-y, 0)) scale(var(--profile-scale, 1));
+}
+
+.bidder-profile-sprite[data-bidder-id="heart"] { --profile-x: -8%; --profile-y: 8%; --profile-scale: 1.2; }
+.bidder-profile-sprite[data-bidder-id="glow"] { --profile-y: 7%; --profile-scale: 1.15; }
+.bidder-profile-sprite[data-bidder-id="epic"] { --profile-x: -3%; --profile-y: 8%; --profile-scale: 1.12; }
+.bidder-profile-sprite[data-bidder-id="ward"] { --profile-x: -6%; --profile-y: 7%; --profile-scale: 1.14; }
+.bidder-profile-sprite[data-bidder-id="square"] { --profile-x: -6%; --profile-y: 7%; --profile-scale: 1.1; }
+.bidder-profile-sprite[data-bidder-id="magic"] { --profile-x: -6%; --profile-y: 8%; --profile-scale: 1.12; }
+.bidder-profile-sprite[data-bidder-id="kian"] { --profile-y: 7%; --profile-scale: 1.23; }
+.bidder-profile-sprite[data-bidder-id="silas"] { --profile-x: -4%; --profile-y: 7%; --profile-scale: 1.18; }
+
+@keyframes bidder-idle-blink {
+  0% { background-position: 0 0; }
+  93.457944% { background-position: var(--bidder-right-frame, 100%) 0; }
+  95.638629% { background-position: 0 100%; }
+  97.819315% { background-position: var(--bidder-right-frame, 100%) 100%; }
+  100% { background-position: 0 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bidder-idle-sprite { animation: none; }
+}

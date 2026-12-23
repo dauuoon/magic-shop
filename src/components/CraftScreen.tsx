@@ -13,6 +13,7 @@ import RuneBoardScreen from './RuneBoardScreen'
 import { createRunePuzzle, evaluateCraftBoard } from '../lib/runeBoard'
 import { rollMagicStoneTarget } from '../data/magicStoneBalance'
 import type { RuneBoard, RuneLeaderShape, RunePuzzle } from '../lib/runeBoard'
+import type { OrnamentPosition } from '../data/stoneOrnaments'
 
 type CraftSlots = [string | null, string | null, string | null]
 
@@ -89,14 +90,14 @@ export default function CraftScreen() {
     }
   }
 
-  const finishCraft = (liquidSnapshot: string, mixTenths: number, frame: StoneFrame) => {
+  const finishCraft = (liquidSnapshot: string, mixTenths: number, frame: StoneFrame, ornamentPosition?: OrnamentPosition) => {
     if (craftLockRef.current || !canCraft) return { ok: false, reason: 'invalidSelection' }
     const [first, second, third] = selectedSlots
     if (!first || !second || !third || !modifierId || !runeBoard || targetTenths === null) return { ok: false, reason: 'invalidSelection' }
     craftLockRef.current = true
     setIsCraftPending(true)
     const materialIds: [string, string, string] = [first, second, third]
-    const result = craftItemFromMaterials(materialIds, ratios, liquidSnapshot, modifierId, mixTenths, runeBoard, targetTenths, frame)
+    const result = craftItemFromMaterials(materialIds, ratios, liquidSnapshot, modifierId, mixTenths, runeBoard, targetTenths, frame, ornamentPosition)
     if (!result.ok) {
       craftLockRef.current = false
       setIsCraftPending(false)

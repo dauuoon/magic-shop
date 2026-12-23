@@ -351,10 +351,11 @@ function LevelUpPopup({
   onClose,
 }: {
   levelUp: NonNullable<ReturnType<typeof useAppStore.getState>['pendingLevelUp']>
-  onClose: () => void
+  onClose: () => { ok: boolean }
 }) {
   const a = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`
   const [isVisible, setIsVisible] = useState(false)
+  const [rewardError, setRewardError] = useState('')
   const newLevelColor = LEVEL_COLORS[levelUp.newLevel] || '#f2d68f'
 
   useEffect(() => {
@@ -374,6 +375,10 @@ function LevelUpPopup({
   }, [a, isVisible])
 
   const handleClose = () => {
+    if (!onClose().ok) {
+      setRewardError('보상을 저장하지 못했어요. 다시 시도해 주세요.')
+      return
+    }
     try {
       const audio = new Audio(a('assets/sound/num_coin.mp3'))
       audio.volume = 0.9
@@ -381,7 +386,6 @@ function LevelUpPopup({
     } catch {
       // ignore
     }
-    onClose()
   }
 
   if (!isVisible) return null
@@ -480,6 +484,7 @@ function LevelUpPopup({
             >
               보상받기
             </button>
+            {rewardError && <p role="alert" className="mt-2 text-[12px] text-[#ffb5a8]">{rewardError}</p>}
           </div>
         </div>
       </div>

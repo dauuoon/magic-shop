@@ -25,7 +25,7 @@ const board = {
 }
 
 async function withStore(seed, run, legacyExchange) {
-  const saved = new Map([[key, JSON.stringify({ buyerId: 'edwin', auction: auctionState(0), ...seed })]])
+  const saved = new Map([[key, JSON.stringify({ buyerId: 'edwin', auction: auctionState(0), appraiserRelationshipsVersion: 2, ...seed })]])
   if (legacyExchange) saved.set('spiria.exchange.v1', JSON.stringify(legacyExchange))
   let fail = false
   const servers = []
@@ -59,6 +59,8 @@ test('appraisal shows rarity prefixes, the base price and no direct sale or hagg
     const html = renderToStaticMarkup(React.createElement(Screen))
     assert.match(html, /\[전설\] 같은 이름/)
     assert.match(html, /기본가 245코인/)
+    assert.match(html, /호감도 0 \/ 3/)
+    assert.match(html, /호감도 0 \/ 3, 0%/)
     assert.doesNotMatch(html, /기본 감정가/)
     assert.match(html, /돋보기로 감정 시작/)
     assert.match(html, /미감정/)
@@ -87,7 +89,7 @@ test('the lens reveals only the feature under it and never invents an engraving'
   })
 })
 
-test('only attached ornaments can be appraised and existing buyer preferences remain unchanged', async () => {
+test('only attached ornaments can be appraised and nonpreferred ornaments do not receive a bonus', async () => {
   const decorated = {
     ...board, version: 6, size: 4, leaderShape: 'corner',
     openCells: [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1]],
@@ -113,6 +115,54 @@ test('only attached ornaments can be appraised and existing buyer preferences re
     const { store: restored } = await reload()
     assert.deepEqual(restored.getState().stoneAppraisals[id(1)], result)
     assert.equal(restored.getState().craftedItems[id(1)].runeBoard.ornament, 'shell')
+  })
+})
+
+test('individual material appeals validate the selected material and persist only its discovery and bonus', async () => {
+  await withStore({
+    inventory: { [id(1)]: 1, [id(2)]: 1, [id(3)]: 1 },
+    craftedItems: { [id(1)]: stone(id(1), { craftedMaterialIds: ['soil', 'ether', 'star'] }),
+      [id(2)]: stone(id(2)), [id(3)]: stone(id(3)) },
+  }, async ({ store, reload, fail, saved, vite }) => {
+    for (const itemId of [id(1), id(2), id(3)]) {
+      assert.equal(store.getState().startStoneAppraisal(itemId).ok, true)
+      assert.equal(store.getState().startStoneAppraisalClock(itemId).ok, true)
+    }
+    const soil = { feature: 'material', materialId: 'soil' }
+    assert.equal(store.getState().completeStoneAppraisal(id(1), { feature: 'material', materialId: 'water' }).reason, 'invalidFeature')
+    const before = saved.get(key)
+    fail(true)
+    assert.equal(store.getState().completeStoneAppraisal(id(1), soil).reason, 'storage')
+    assert.equal(saved.get(key), before)
+    assert.equal(store.getState().stoneAppraisals[id(1)].status, 'pending')
+    assert.deepEqual(store.getState().appraiserRelationships.edwin.discoveredPreferenceIds, [])
+    fail(false)
+    const result = store.getState().completeStoneAppraisal(id(1), soil)
+    assert.deepEqual(result.discoveries.map(entry => entry.preferenceId), ['material:soil'])
+    const appraisal = store.getState().stoneAppraisals[id(1)]
+    assert.equal(appraisal.bonusFeature, 'material')
+    assert.equal(appraisal.bonusMaterialId, 'soil')
+    assert.equal(appraisal.bonusAmount, 15)
+    assert.equal(appraisal.finalPrice, appraisal.basePrice + 15)
+    assert.equal(store.getState().appraiserRelationships.edwin.affinity, 5)
+    assert.equal(store.getState().completeStoneAppraisal(id(2), { feature: 'material', materialId: 'star' }).ok, true)
+    assert.equal(store.getState().stoneAppraisals[id(2)].outcome, 'different')
+    assert.deepEqual(store.getState().appraiserRelationships.edwin.discoveredPreferenceIds, ['material:soil'])
+    const now = Date.now
+    try {
+      Date.now = () => now() + 9000
+      assert.equal(store.getState().completeStoneAppraisal(id(3), soil).ok, true)
+      assert.equal(store.getState().stoneAppraisals[id(3)].outcome, 'timeout')
+      assert.deepEqual(store.getState().appraiserRelationships.edwin.discoveredPreferenceIds, ['material:soil'])
+    } finally { Date.now = now }
+    const restored = (await reload()).store
+    assert.deepEqual(restored.getState().stoneAppraisals[id(1)], appraisal)
+    const { getAppraisalBonusLabel } = await vite.ssrLoadModule('/src/data/trade.ts')
+    assert.equal(getAppraisalBonusLabel(restored.getState().craftedItems[id(1)], appraisal), '흙 재료 감정 보너스')
+    const malformed = JSON.parse(saved.get(key))
+    malformed.stoneAppraisals[id(1)].bonusMaterialId = 'water'
+    saved.set(key, JSON.stringify(malformed))
+    assert.equal((await reload()).store.getState().stoneAppraisals[id(1)], undefined)
   })
 })
 
@@ -241,13 +291,13 @@ test('Max refills exactly ten tickets atomically without replacing an active auc
   })
 })
 
-test('gauge display reserves its first fifth for amounts up to the reserve and shares one bounded scale', async () => {
+test('gauge display reserves its first sixth for amounts up to the reserve and shares one bounded scale', async () => {
   await withStore({}, async ({ vite }) => {
     const { auctionGaugePosition } = await vite.ssrLoadModule('/src/data/trade.ts')
     for (const [minimum, maximum] of [[100, 162], [260, 422], [120, 240]]) {
-      for (const [amount, expected] of [[0, 0], [minimum / 2, 10], [minimum, 20],
-        [(minimum + maximum) / 2, 60], [maximum, 100], [maximum + 100, 100]]) {
-        assert.equal(auctionGaugePosition(amount, minimum, maximum), expected)
+      for (const [amount, expected] of [[0, 0], [minimum / 2, 100 / 12], [minimum, 100 / 6],
+        [(minimum + maximum) / 2, (100 / 6 + 100) / 2], [maximum, 100], [maximum + 100, 100]]) {
+        assert.ok(Math.abs(auctionGaugePosition(amount, minimum, maximum) - expected) < 1e-10)
       }
     }
   })
@@ -272,6 +322,31 @@ test('Kian and Silas join new auctions, prefer wind and star, and retain their p
     assert.equal(store.getState().startAuction(id(1)).ok, true)
     const { store: restored } = await reload()
     assert.deepEqual(restored.getState().auction.active.participants, participants)
+  })
+})
+
+test('saved auctions with legacy portraits display the current bidder sprites', async () => {
+  await withStore({
+    inventory: { [id(1)]: 1 }, craftedItems: { [id(1)]: stone(id(1)) },
+    stoneAppraisals: { [id(1)]: completed() }, auction: auctionState(1),
+  }, async ({ store, reload, saved }) => {
+    assert.equal(store.getState().startAuction(id(1)).ok, true)
+    store.getState().advanceAuction()
+    const persisted = JSON.parse(saved.get(key))
+    for (const participant of persisted.auction.active.participants) {
+      participant.portrait = participant.portrait.replace(/\.png$/, '.webp')
+    }
+    saved.set(key, JSON.stringify(persisted))
+    const { store: restored, vite } = await reload()
+    assert.ok(restored.getState().auction.active.participants.every(person => person.portrait.endsWith('.webp')))
+    const { default: Screen } = await vite.ssrLoadModule('/src/components/AuctionScreen.tsx')
+    const html = renderToStaticMarkup(React.createElement(Screen))
+    for (const participant of persisted.auction.active.participants) {
+      assert.ok(html.includes(`data-bidder-id="${participant.id}"`))
+      assert.ok(html.includes(participant.portrait.replace(/\.webp$/, '.png')))
+    }
+    assert.doesNotMatch(html, /\.webp/)
+    assert.match(html, /auction-leader[^]*bidder-idle-sprite/)
   })
 })
 
@@ -385,6 +460,576 @@ test('matching, different and deadline-boundary choices finalize independent imm
       assert.deepEqual(restored.getState().stoneAppraisals, records)
     })
   } finally { Date.now = originalNow }
+})
+
+test('new preferences are recorded once per appraiser, survive other saves and keep appraisal prices unchanged', async () => {
+  const legacy = { ...completed(80), finalPrice: 95, bonusFeature: 'frame', bonusAmount: 15, outcome: 'matched' }
+  await withStore({
+    inventory: { [id(1)]: 1, [id(2)]: 1, [id(3)]: 1, [id(4)]: 1 },
+    craftedItems: Object.fromEntries([1, 2, 3, 4].map(index => [id(index), stone(id(index), { frame: 'classic', runeBoard: board })])),
+    stoneAppraisals: { [id(4)]: legacy },
+  }, async ({ store, reload, saved, vite }) => {
+    const { createAppraiserRelationships, hasUnreadPreferences } =
+      await vite.ssrLoadModule('/src/data/appraiserRelationships.ts')
+    assert.deepEqual(store.getState().appraiserRelationships, createAppraiserRelationships())
+    assert.equal(store.getState().stoneAppraisals[id(4)].outcome, 'matched')
+    assert.equal(store.getState().startStoneAppraisal(id(1)).ok, true)
+    assert.equal(store.getState().startStoneAppraisalClock(id(1)).ok, true)
+    store.setState({ buyerId: 'serena' })
+    const first = store.getState().completeStoneAppraisal(id(1), 'frame')
+    assert.deepEqual(first.discoveries.map(entry => entry.preferenceId), ['material:soil', 'frame:classic'])
+    const gain = 10
+    assert.equal(store.getState().appraiserRelationships.edwin.affinity, gain)
+    assert.equal(store.getState().appraiserRelationships.serena.affinity, 0)
+    assert.equal(hasUnreadPreferences(store.getState().appraiserRelationships.edwin), true)
+    assert.equal(store.getState().completeStoneAppraisal(id(1), 'frame').reason, 'alreadyAppraised')
+    store.setState({ buyerId: 'edwin' })
+    store.getState().startStoneAppraisal(id(2))
+    store.getState().startStoneAppraisalClock(id(2))
+    assert.equal(store.getState().completeStoneAppraisal(id(2), 'frame').discoveries, undefined)
+    assert.equal(store.getState().appraiserRelationships.edwin.affinity, gain)
+    assert.equal(store.getState().stoneAppraisals[id(1)].finalPrice, 95)
+    assert.equal(store.getState().stoneAppraisals[id(2)].finalPrice, 95)
+    store.setState({ buyerId: 'serena' })
+    store.getState().startStoneAppraisal(id(3))
+    store.getState().startStoneAppraisalClock(id(3))
+    store.setState({ buyerId: 'edwin' })
+    const serena = store.getState().completeStoneAppraisal(id(3), 'engraving')
+    assert.deepEqual(serena.discoveries.map(entry => entry.preferenceId), ['material:star', 'engraving:glow'])
+    assert.deepEqual(store.getState().appraiserRelationships.serena.discoveredPreferenceIds, ['material:star', 'engraving:glow'])
+    assert.equal(store.getState().appraiserRelationships.serena.affinity, gain)
+    assert.equal(store.getState().acknowledgeAppraiserPreferences('edwin').ok, true)
+    assert.equal(hasUnreadPreferences(store.getState().appraiserRelationships.edwin), false)
+    assert.equal(hasUnreadPreferences(store.getState().appraiserRelationships.serena), true)
+    store.getState().addCoins(1)
+    store.getState().refillAuctionTickets()
+    const profiles = store.getState().appraiserRelationships
+    assert.deepEqual(JSON.parse(saved.get(key)).appraiserRelationships, profiles)
+    const { store: restored } = await reload()
+    assert.deepEqual(restored.getState().appraiserRelationships, profiles)
+    assert.deepEqual(restored.getState().stoneAppraisals, store.getState().stoneAppraisals)
+    assert.deepEqual(restored.getState().craftedItems, store.getState().craftedItems)
+  })
+})
+
+test('preference update resets old relationships once without changing existing items or appraisals', async () => {
+  const oldRelationship = { affinity: 12, stage: 'awkward', discoveredPreferenceIds: ['engraving:glow'], seenPreferenceIds: [] }
+  const oldStone = stone(id(1), { frame: 'classic' })
+  await withStore({
+    appraiserRelationshipsVersion: 1,
+    appraiserRelationships: { serena: oldRelationship, edwin: oldRelationship },
+    inventory: { [id(1)]: 1 }, craftedItems: { [id(1)]: oldStone },
+    stoneAppraisals: { [id(1)]: completed() }, coins: 321,
+  }, async ({ store, reload, saved }) => {
+    assert.equal(store.getState().appraiserRelationships.serena.affinity, 0)
+    assert.deepEqual(store.getState().appraiserRelationships.edwin.discoveredPreferenceIds, [])
+    assert.equal(store.getState().coins, 321)
+    assert.equal(store.getState().inventory[id(1)], 1)
+    assert.deepEqual(store.getState().craftedItems[id(1)], oldStone)
+    assert.deepEqual(store.getState().stoneAppraisals[id(1)], completed())
+    assert.equal(JSON.parse(saved.get(key)).appraiserRelationshipsVersion, 2)
+    assert.equal(store.getState().talkToAppraiser('serena').ok, true)
+    const restored = (await reload()).store
+    assert.equal(restored.getState().appraiserRelationships.serena.affinity, 0.25)
+    assert.deepEqual(restored.getState().stoneAppraisals[id(1)], completed())
+  })
+})
+
+test('matched ornaments reveal themselves and matching materials, with bonus saved on reload', async () => {
+  const decorated = {
+    ...board, version: 6, size: 4, leaderShape: 'corner',
+    openCells: [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1]],
+    ornamentMark: { kind: 'shell', position: [1, 1] }, ornament: 'shell',
+  }
+  await withStore({
+    buyerId: 'serena', inventory: { [id(1)]: 1 },
+    craftedItems: { [id(1)]: stone(id(1), { runeBoard: decorated }) },
+  }, async ({ store, reload, vite }) => {
+    store.getState().startStoneAppraisal(id(1))
+    store.getState().startStoneAppraisalClock(id(1))
+    const result = store.getState().completeStoneAppraisal(id(1), 'ornament')
+    assert.deepEqual(result.discoveries.map(entry => entry.preferenceId), ['material:star', 'ornament:shell'])
+    assert.equal(store.getState().appraiserRelationships.serena.affinity, 10)
+    assert.equal(store.getState().stoneAppraisals[id(1)].bonusFeature, 'ornament')
+    const restored = (await reload()).store
+    assert.deepEqual(restored.getState().appraiserRelationships, store.getState().appraiserRelationships)
+    assert.deepEqual(restored.getState().stoneAppraisals[id(1)], store.getState().stoneAppraisals[id(1)])
+    const { getAppraisalBonusLabel } = await vite.ssrLoadModule('/src/data/trade.ts')
+    assert.equal(getAppraisalBonusLabel(restored.getState().craftedItems[id(1)], restored.getState().stoneAppraisals[id(1)]), '자개 조개 장식 감정 보너스')
+  })
+})
+
+test('multiple matching materials unlock once, and unselected features remain hidden', async () => {
+  await withStore({}, async ({ vite }) => {
+    const { createAppraiserRelationships, discoverAppraiserPreference, getAppraiserPreferences } =
+      await vite.ssrLoadModule('/src/data/appraiserRelationships.ts')
+    for (const buyer of ['serena', 'edwin']) {
+      const entries = getAppraiserPreferences(buyer)
+      assert.deepEqual(['material', 'frame', 'engraving', 'ornament'].map(feature => entries.filter(entry => entry.feature === feature).length), [3, 1, 2, 2])
+    }
+    const item = stone('example', {
+      craftedMaterialIds: ['soil', 'ether', 'gem'], frame: 'classic',
+      runeBoard: { ...board, effects: ['ward'], ornament: 'feather' },
+    })
+    const first = discoverAppraiserPreference(createAppraiserRelationships(), 'edwin', item, 'frame')
+    assert.deepEqual(first.discoveries.map(entry => entry.preferenceId), ['material:soil', 'material:ether', 'material:gem', 'frame:classic'])
+    assert.equal(first.records.edwin.affinity, 20)
+    assert.deepEqual(first.records.serena, createAppraiserRelationships().serena)
+    assert.deepEqual(discoverAppraiserPreference(first.records, 'edwin', item, 'frame').discoveries, [])
+    const second = discoverAppraiserPreference(first.records, 'edwin', item, 'ornament')
+    assert.deepEqual(second.discoveries.map(entry => entry.preferenceId), ['ornament:feather'])
+    assert.equal(second.records.edwin.affinity, 25)
+    assert.ok(!second.records.edwin.discoveredPreferenceIds.includes('engraving:ward'))
+  })
+})
+
+test('preference and affinity updates roll back with failed appraisal or acknowledgement saves', async () => {
+  await withStore({
+    inventory: { [id(1)]: 1 }, craftedItems: { [id(1)]: stone(id(1), { frame: 'classic' }) },
+  }, async ({ store, fail, saved, reload }) => {
+    store.getState().startStoneAppraisal(id(1))
+    store.getState().startStoneAppraisalClock(id(1))
+    const previous = saved.get(key)
+    const relationships = structuredClone(store.getState().appraiserRelationships)
+    fail(true)
+    assert.equal(store.getState().completeStoneAppraisal(id(1), 'frame').reason, 'storage')
+    assert.equal(store.getState().stoneAppraisals[id(1)].status, 'pending')
+    assert.deepEqual(store.getState().appraiserRelationships, relationships)
+    assert.equal(saved.get(key), previous)
+    fail(false)
+    assert.equal(store.getState().completeStoneAppraisal(id(1), 'frame').discoveries.length, 2)
+    const unread = structuredClone(store.getState().appraiserRelationships)
+    fail(true)
+    assert.equal(store.getState().acknowledgeAppraiserPreferences('edwin').reason, 'storage')
+    assert.deepEqual(store.getState().appraiserRelationships, unread)
+    fail(false)
+    assert.equal(store.getState().acknowledgeAppraiserPreferences('edwin').ok, true)
+    assert.equal(store.getState().appraiserRelationships.edwin.affinity, unread.edwin.affinity)
+    assert.deepEqual(store.getState().appraiserRelationships.edwin.seenPreferenceIds, ['material:soil', 'frame:classic'])
+    const { store: restored } = await reload()
+    assert.deepEqual(restored.getState().appraiserRelationships, store.getState().appraiserRelationships)
+  })
+})
+
+test('placing stones, wrong features and expired choices never discover preferences', async () => {
+  await withStore({
+    inventory: Object.fromEntries([1, 2, 3].map(index => [id(index), 1])),
+    craftedItems: Object.fromEntries([1, 2, 3].map(index => [id(index), stone(id(index), {
+      frame: index === 1 ? 'rounded' : 'classic', runeBoard: board,
+    })])),
+  }, async ({ store, vite }) => {
+    const { createAppraiserRelationships } = await vite.ssrLoadModule('/src/data/appraiserRelationships.ts')
+    store.getState().setTradeItemId(id(1))
+    assert.deepEqual(store.getState().appraiserRelationships, createAppraiserRelationships())
+    for (const index of [1, 2, 3]) {
+      store.getState().startStoneAppraisal(id(index))
+      store.getState().startStoneAppraisalClock(id(index))
+    }
+    assert.equal(store.getState().completeStoneAppraisal(id(1), 'frame').ok, true)
+    assert.equal(store.getState().completeStoneAppraisal(id(2), 'engraving').ok, true)
+    const now = Date.now
+    try {
+      Date.now = () => store.getState().stoneAppraisals[id(3)].deadline
+      assert.equal(store.getState().completeStoneAppraisal(id(3), 'frame').ok, true)
+    } finally { Date.now = now }
+    assert.equal(store.getState().stoneAppraisals[id(3)].outcome, 'timeout')
+    assert.deepEqual(store.getState().appraiserRelationships, createAppraiserRelationships())
+  })
+})
+
+test('relationship clues reveal only discovered preferences and reflect the actual stone', async () => {
+  await withStore({}, async ({ vite }) => {
+    const { createAppraiserRelationships, getAppraiserClue, getAppraiserHeartCount, getRelationshipStage, APPRAISER_RELATIONSHIP_SETTINGS, parseAppraiserRelationships } =
+      await vite.ssrLoadModule('/src/data/appraiserRelationships.ts')
+    const fresh = createAppraiserRelationships()
+    assert.equal(getAppraiserHeartCount(0), 0)
+    const square = stone('square', { frame: 'rounded' })
+    const hex = stone('hex', { frame: 'classic' })
+    assert.match(getAppraiserClue('edwin', fresh.edwin, hex), /틀의 마감/)
+    for (const stage of APPRAISER_RELATIONSHIP_SETTINGS.stages.slice(1)) {
+      const record = { ...fresh.edwin, affinity: stage.minimum, stage: stage.id }
+      assert.equal(getRelationshipStage(stage.minimum).id, stage.id)
+      assert.notEqual(getRelationshipStage(stage.minimum - 1).id, stage.id)
+      assert.equal(getAppraiserHeartCount(stage.minimum), stage.hearts)
+      assert.doesNotMatch(getAppraiserClue('edwin', record, hex), /육각형|좋아|찾던/)
+      assert.doesNotMatch(getAppraiserClue('serena', record, { ...square, runeBoard: { effects: ['glow', 'stable'] } }), /광채|안정|좋아|찾던/)
+      const edwinKnown = { ...record, discoveredPreferenceIds: ['frame:classic'] }
+      assert.match(getAppraiserClue('edwin', edwinKnown, hex), /육각형 틀이군요/)
+      assert.match(getAppraiserClue('edwin', edwinKnown, square), /이 마법석의 사각형 틀/)
+      assert.doesNotMatch(getAppraiserClue('edwin', edwinKnown, square), /육각형 틀이군요/)
+      const glowKnown = { ...record, discoveredPreferenceIds: ['engraving:glow'] }
+      assert.match(getAppraiserClue('serena', glowKnown, square), /광채 각인이 없네요/)
+      assert.match(getAppraiserClue('serena', glowKnown, { ...square, runeBoard: { effects: ['glow'] } }), /광채 각인이 있군요/)
+      assert.doesNotMatch(getAppraiserClue('serena', glowKnown, { ...square, runeBoard: { effects: ['stable'] } }), /안정/)
+      const stableKnown = { ...record, discoveredPreferenceIds: ['engraving:stable'] }
+      assert.match(getAppraiserClue('serena', stableKnown, { ...square, runeBoard: { effects: ['glow', 'stable'] } }), /안정 각인이 있군요/)
+      assert.doesNotMatch(getAppraiserClue('serena', stableKnown, { ...square, runeBoard: { effects: ['glow'] } }), /광채/)
+    }
+    assert.doesNotMatch(getAppraiserClue('serena', fresh.serena, square), /광채 각인이 있/)
+    const sanitized = parseAppraiserRelationships({ edwin: {
+      affinity: 10, stage: 'regular', discoveredPreferenceIds: ['frame:classic', 'frame:classic', 'fake'],
+      seenPreferenceIds: ['fake', 'frame:classic'],
+    } })
+    assert.equal(sanitized.edwin.stage, getRelationshipStage(10).id)
+    assert.deepEqual(sanitized.edwin.discoveredPreferenceIds, ['frame:classic'])
+    assert.deepEqual(sanitized.edwin.seenPreferenceIds, ['frame:classic'])
+    assert.deepEqual(sanitized.serena, fresh.serena)
+    const fractional = parseAppraiserRelationships({ serena: {
+      affinity: 10.25, stage: 'firstMeeting', discoveredPreferenceIds: ['engraving:glow'], seenPreferenceIds: ['engraving:glow'],
+    } })
+    assert.equal(fractional.serena.affinity, 10.25)
+    assert.equal(fractional.serena.stage, 'awkward')
+    assert.deepEqual(fractional.serena.discoveredPreferenceIds, ['engraving:glow'])
+    assert.deepEqual(fractional.serena.seenPreferenceIds, ['engraving:glow'])
+  })
+})
+
+test('people codex lists appraisers and flags only their unread records', async () => {
+  await withStore({ appraiserRelationships: {
+    serena: { affinity: 10, stage: 'familiar', discoveredPreferenceIds: ['engraving:glow'], seenPreferenceIds: [] },
+    edwin: { affinity: 10, stage: 'familiar', discoveredPreferenceIds: ['frame:classic'], seenPreferenceIds: ['frame:classic'] },
+  } }, async ({ store, vite }) => {
+    store.getState().setBookTab('감정사')
+    store.getState().openAppraiserDetail('edwin')
+    assert.equal(store.getState().screen, 'spiritDetail')
+    assert.equal(store.getState().bookTab, '감정사')
+    assert.equal(store.getState().selectedAppraiserId, 'edwin')
+    store.getInitialState().bookTab = '감정사'
+    const { default: PeopleCodex } = await vite.ssrLoadModule('/src/components/PeopleCodex.tsx')
+    const html = renderToStaticMarkup(React.createElement(PeopleCodex))
+    assert.match(html, /세레나 상세 · 새 기록/)
+    assert.match(html, /에드윈 상세"/)
+    assert.doesNotMatch(html, /에드윈 상세 · 새 기록/)
+    assert.match(html, /grid-cols-3/)
+    assert.equal((html.match(/assets\/codex\/card_common\.png/g) ?? []).length, 2)
+    assert.doesNotMatch(html, /card_common_auction\.png/)
+    assert.equal((html.match(/aria-label="호감도 1 \/ 3"/g) ?? []).length, 2)
+    assert.doesNotMatch(html, /appraiser-affinity-percent/)
+    assert.match(html, /appraiser-idle-sprite is-serena/)
+    assert.match(html, /appraiser-idle-sprite is-edwin/)
+    assert.equal((html.match(/aria-label="새 기록"/g) ?? []).length, 1)
+    assert.match(html, /appraiser_idle.png/)
+    assert.match(html, /appraiser2_idle.png/)
+  })
+})
+
+test('people codex opens on all people and retains its filter when returning from a detail', async () => {
+  await withStore({}, async ({ store, vite }) => {
+    const { default: BookScreen } = await vite.ssrLoadModule('/src/components/BookScreen.tsx')
+    store.getState().setScreen('main')
+    store.getState().setScreen('book')
+    const html = renderToStaticMarkup(React.createElement(BookScreen))
+    assert.match(html, /aria-pressed="true"[^>]*>전체\(10\)/)
+    assert.match(html, /aria-pressed="false"[^>]*>감정사\(2\)/)
+    assert.match(html, /aria-pressed="false"[^>]*>입찰자\(8\)/)
+    assert.equal((html.match(/assets\/codex\/card_common\.png/g) ?? []).length, 2)
+    assert.equal((html.match(/assets\/codex\/card_common_auction\.png/g) ?? []).length, 8)
+    assert.match(html, /세레나 상세/)
+    assert.match(html, /에드윈 상세/)
+    assert.match(html, /미라 상세/)
+    assert.match(html, /사일러스 상세/)
+    assert.doesNotMatch(html, /정령 도감|미발견 슬롯/)
+
+    store.getState().setBookTab('감정사')
+    store.getState().openAppraiserDetail('edwin')
+    store.getState().setScreen('book')
+    assert.equal(store.getState().bookTab, '감정사')
+    store.getState().setScreen('main')
+    store.getState().setScreen('book')
+    assert.equal(store.getState().bookTab, '전체')
+  })
+})
+
+test('bidder profiles have independent preferences and render in the people codex', async () => {
+await withStore({}, async ({ store, vite }) => {
+  const { BIDDER_IDS, BIDDER_PROFILES } = await vite.ssrLoadModule('/src/data/bidderProfiles.ts')
+  const { getPersonPreferences, discoverBidderPreferences, createAppraiserRelationships } =
+    await vite.ssrLoadModule('/src/data/appraiserRelationships.ts')
+  const { TRADE_SETTINGS } = await vite.ssrLoadModule('/src/data/trade.ts')
+  assert.deepEqual([...BIDDER_IDS].sort(), TRADE_SETTINGS.participants.map(person => person.id).sort())
+  for (const bidder of BIDDER_IDS) {
+    const entries = getPersonPreferences(bidder)
+    assert.deepEqual(['material', 'frame', 'engraving', 'ornament'].map(feature => entries.filter(entry => entry.feature === feature).length), [3, 1, 2, 2])
+    assert.equal(new Set(entries.map(entry => entry.id)).size, 8)
+    assert.ok(BIDDER_PROFILES[bidder].introduction)
+  }
+  const item = stone(id(1), { craftedMaterialIds: ['soil', 'star', 'wind'], frame: 'rounded',
+    runeBoard: { ...board, effects: ['stable'], ornament: 'vine' } })
+  const fresh = createAppraiserRelationships()
+  assert.deepEqual(discoverBidderPreferences(fresh, 'square', item, () => .999).records.square.discoveredPreferenceIds, ['ornament:vine'])
+  let result = discoverBidderPreferences(fresh, 'square', item, () => 0)
+  assert.deepEqual(result.records.square.discoveredPreferenceIds, ['material:soil'])
+  assert.equal(result.records.square.affinity, 5)
+  for (const preference of ['frame:rounded', 'engraving:stable', 'ornament:vine']) {
+    result = discoverBidderPreferences(result.records, 'square', item, () => 0)
+    assert.deepEqual(result.discoveries.map(entry => entry.id), [preference])
+  }
+  assert.equal(result.records.square.affinity, 20)
+  assert.deepEqual(discoverBidderPreferences(result.records, 'square', item).discoveries, [])
+  assert.equal(result.records.heart.affinity, 0)
+
+  store.getInitialState().bookTab = '입찰자'
+  const { default: PeopleCodex } = await vite.ssrLoadModule('/src/components/PeopleCodex.tsx')
+  const list = renderToStaticMarkup(React.createElement(PeopleCodex))
+  assert.match(list, /미라 상세/)
+  assert.match(list, /class="people-codex-bidder"><span aria-hidden="true" data-bidder-id="heart" class="bidder-idle-sprite bidder-profile-sprite"/)
+  assert.match(list, /mira\.png/)
+  assert.equal((list.match(/assets\/codex\/card_common_auction\.png/g) ?? []).length, 8)
+  assert.doesNotMatch(list, /assets\/codex\/card_common\.png/)
+  assert.doesNotMatch(list, /세레나 상세/)
+  const { AppraiserDetailScreen } = await vite.ssrLoadModule('/src/components/SpiritDetailScreen.tsx')
+  const detail = renderToStaticMarkup(React.createElement(AppraiserDetailScreen, { buyer: 'heart' }))
+  assert.match(detail, /data-bidder-id="heart" class="bidder-idle-sprite h-full w-full"/)
+  assert.match(detail, /mira\.png/)
+  assert.match(detail, /직업: 입찰자/)
+  assert.equal((detail.match(/aria-label="아직 발견하지 못한 취향"/g) ?? []).length, 8)
+  })
+})
+
+test('bidder conversations have separate daily limits and preserve existing appraiser records', async () => {
+const serena = { affinity: 10, stage: 'awkward', discoveredPreferenceIds: ['engraving:glow'], seenPreferenceIds: [] }
+await withStore({ appraiserRelationships: { serena } }, async ({ store, reload, fail }) => {
+  for (let i = 0; i < 3; i++) assert.equal(store.getState().talkToAppraiser('heart').ok, true)
+  assert.deepEqual(store.getState().talkToAppraiser('heart'), { ok: false, reason: 'limit' })
+  assert.equal(store.getState().talkToAppraiser('glow').ok, true)
+  const before = structuredClone(store.getState().appraiserRelationships)
+  fail(true)
+  assert.deepEqual(store.getState().talkToAppraiser('glow'), { ok: false, reason: 'storage' })
+  assert.deepEqual(store.getState().appraiserRelationships, before)
+  fail(false)
+  const restored = (await reload()).store.getState()
+  assert.deepEqual(restored.appraiserRelationships.serena, serena)
+  assert.equal(restored.appraiserRelationships.heart.affinity, 0.75)
+  assert.equal(restored.appraiserRelationships.glow.affinity, 0.25)
+  assert.equal(restored.appraiserConversations.counts.heart, 3)
+  assert.equal(restored.appraiserConversations.counts.glow, 1)
+})
+})
+
+test('appraiser codex detail uses idle portrait and heart relationship status', async () => {
+  await withStore({ appraiserRelationships: {
+    serena: { affinity: 20, stage: 'familiar', discoveredPreferenceIds: ['engraving:glow'], seenPreferenceIds: ['engraving:glow'] },
+    edwin: { affinity: 10, stage: 'awkward', discoveredPreferenceIds: [], seenPreferenceIds: [] },
+  } }, async ({ store, vite }) => {
+    store.getState().openAppraiserDetail('edwin')
+    const { AppraiserDetailScreen } = await vite.ssrLoadModule('/src/components/SpiritDetailScreen.tsx')
+    const html = renderToStaticMarkup(React.createElement(AppraiserDetailScreen, { buyer: 'edwin' }))
+    assert.match(html, /appraiser2_idle\.png/)
+    assert.match(html, /appraiser-idle-sprite is-edwin/)
+    assert.match(html, /호감도 1 \/ 3/)
+    assert.match(html, /호감도 1 \/ 3, 10%/)
+    assert.match(html, /aria-label="직업: 감정사">감정사/)
+    assert.match(html, /말풍선 소통 \(0\/3\)/)
+    assert.match(html, /관계 단계: 어색함/)
+    assert.ok(html.indexOf('관계 단계: 어색함') < html.indexOf('appraiser-idle-sprite is-edwin'))
+    assert.doesNotMatch(html, /만나지 못함|친숙함|단골/)
+    assert.match(html, /마법석을 세심하게 살펴보는 감정사 에드윈입니다/)
+    assert.match(html, /· 발견한 취향 ·/)
+    assert.equal((html.match(/aria-label="아직 발견하지 못한 취향"/g) ?? []).length, 8)
+    assert.match(html, /좋아하는 재료/)
+    assert.match(html, /좋아하는 형태/)
+    assert.match(html, /좋아하는 각인/)
+    assert.match(html, /좋아하는 장식/)
+    assert.match(html, /오늘 대화 \(0\/3\)/)
+    assert.doesNotMatch(html, /오늘 남은 대화/)
+    const serena = renderToStaticMarkup(React.createElement(AppraiserDetailScreen, { buyer: 'serena' }))
+    assert.match(serena, /마법석을 차근차근 살펴보는 감정사 세레나예요/)
+    assert.match(serena, /sale-rune-icon/)
+    assert.equal((serena.match(/aria-label="아직 발견하지 못한 취향"/g) ?? []).length, 7)
+  })
+})
+
+test('affinity percentage reflects the saved score and is capped at 100 for display', async () => {
+  await withStore({}, async ({ vite }) => {
+    const { default: AppraiserAffinityHearts } = await vite.ssrLoadModule('/src/components/AppraiserAffinityHearts.tsx')
+    const html = renderToStaticMarkup(React.createElement(AppraiserAffinityHearts, { affinity: 7 }))
+    assert.match(html, /호감도 0 \/ 3, 7%/)
+    assert.match(html, />7%<\/span>/)
+    const fractional = renderToStaticMarkup(React.createElement(AppraiserAffinityHearts, { affinity: 0.25 }))
+    assert.match(fractional, /호감도 0 \/ 3, 0\.25%/)
+    const maximum = renderToStaticMarkup(React.createElement(AppraiserAffinityHearts, { affinity: 105 }))
+    assert.match(maximum, /호감도 3 \/ 3, 100%/)
+  })
+})
+
+test('codex reveals each preference with its icon while keeping the remaining slots hidden', async () => {
+  const found = ['material:flower', 'frame:rounded', 'engraving:glow', 'ornament:shell']
+  await withStore({ appraiserRelationships: {
+    serena: { affinity: 20, stage: 'familiar', discoveredPreferenceIds: found, seenPreferenceIds: found },
+  } }, async ({ vite }) => {
+    const { AppraiserDetailScreen } = await vite.ssrLoadModule('/src/components/SpiritDetailScreen.tsx')
+    const html = renderToStaticMarkup(React.createElement(AppraiserDetailScreen, { buyer: 'serena' }))
+    assert.equal((html.match(/aria-label="아직 발견하지 못한 취향"/g) ?? []).length, 4)
+    assert.match(html, /it_flower\.png/)
+    assert.match(html, /sale-frame-icon/)
+    assert.match(html, /data-effect="glow"/)
+    assert.match(html, /ornament_shell\.png/)
+    assert.match(html, /자개 조개/)
+    assert.doesNotMatch(html, /은빛 나비|사각형 틀 감정 보너스/)
+  })
+})
+
+test('conversation uses each appraiser relationship stage without repeating today’s line index', async () => {
+  await withStore({ appraiserRelationships: {
+    serena: { affinity: 9.75, stage: 'firstMeeting', discoveredPreferenceIds: [], seenPreferenceIds: [] },
+    edwin: { affinity: 20, stage: 'familiar', discoveredPreferenceIds: [], seenPreferenceIds: [] },
+  } }, async ({ store, vite, reload }) => {
+    const { APPRAISER_CONVERSATION_LINES } = await vite.ssrLoadModule('/src/data/appraiserConversations.ts')
+    const originalRandom = Math.random
+    Math.random = () => 0
+    try {
+      assert.equal(store.getState().talkToAppraiser('serena').line, APPRAISER_CONVERSATION_LINES.serena.firstMeeting[0])
+      assert.equal(store.getState().talkToAppraiser('serena').line, APPRAISER_CONVERSATION_LINES.serena.awkward[1])
+      assert.equal(store.getState().talkToAppraiser('edwin').line, APPRAISER_CONVERSATION_LINES.edwin.familiar[0])
+    } finally { Math.random = originalRandom }
+    const restored = (await reload()).store
+    assert.deepEqual(restored.getState().appraiserConversations.usedLines.serena, [0, 1])
+    assert.deepEqual(restored.getState().appraiserConversations.usedLines.edwin, [0])
+    assert.equal(restored.getState().appraiserRelationships.serena.affinity, 10.25)
+    assert.equal(restored.getState().appraiserRelationships.edwin.affinity, 20.25)
+  })
+})
+
+test('person conversations cost 10 gold, keep separate daily limits, and persist atomically', async () => {
+  await withStore({ coins: 100, mana: 2, manaUpdatedAt: 12345 }, async ({ store, reload, fail }) => {
+    const originalRandom = Math.random
+    const talk = buyer => {
+      Math.random = () => 0
+      try { return store.getState().talkToAppraiser(buyer) } finally { Math.random = originalRandom }
+    }
+    const first = talk('serena')
+    const second = talk('serena')
+    const third = talk('serena')
+    assert.deepEqual([first.cost, second.cost, third.cost], [10, 10, 10])
+    assert.equal(new Set([first.line, second.line, third.line]).size, 3)
+    assert.deepEqual(talk('serena'), { ok: false, reason: 'limit' })
+    assert.equal(talk('edwin').remaining, 2)
+    assert.equal(store.getState().appraiserRelationships.serena.affinity, 0.75)
+    assert.equal(store.getState().appraiserRelationships.edwin.affinity, 0.25)
+    const beforeFailure = store.getState()
+    fail(true)
+    assert.deepEqual(talk('edwin'), { ok: false, reason: 'storage' })
+    assert.equal(store.getState().coins, beforeFailure.coins)
+    assert.deepEqual(store.getState().appraiserConversations, beforeFailure.appraiserConversations)
+    assert.deepEqual(store.getState().appraiserRelationships, beforeFailure.appraiserRelationships)
+    fail(false)
+
+    const restored = (await reload()).store
+    assert.equal(restored.getState().appraiserConversations.counts.serena, 3)
+    assert.equal(restored.getState().appraiserConversations.counts.edwin, 1)
+    assert.equal(restored.getState().appraiserRelationships.serena.affinity, 0.75)
+    assert.equal(restored.getState().appraiserRelationships.edwin.affinity, 0.25)
+    assert.deepEqual(restored.getState().talkToAppraiser('serena'), { ok: false, reason: 'limit' })
+    assert.equal(restored.getState().coins, 60)
+    assert.equal(restored.getState().mana, 2)
+    assert.equal(restored.getState().expInLevel, 0)
+    restored.setState({ appraiserConversations: { dayKey: '2000-01-01', counts: { serena: 3 }, usedLines: {} } })
+    assert.equal(restored.getState().talkToAppraiser('serena').remaining, 2)
+    assert.equal(restored.getState().appraiserConversations.counts.edwin, undefined)
+  })
+})
+
+test('a conversation requires the full cost and does not change anything when funds are insufficient', async () => {
+  await withStore({ coins: 10, mana: 2 }, async ({ store, reload, saved }) => {
+    assert.equal(store.getState().talkToAppraiser('heart').cost, 10)
+    assert.equal(store.getState().coins, 0)
+    const before = structuredClone({
+      relationships: store.getState().appraiserRelationships,
+      conversations: store.getState().appraiserConversations,
+      mana: store.getState().mana, exp: store.getState().expInLevel,
+    })
+    const savedBefore = saved.get(key)
+    for (const coins of [0, 9]) {
+      store.setState({ coins })
+      assert.deepEqual(store.getState().talkToAppraiser('edwin'), { ok: false, reason: 'insufficientCoins' })
+      assert.equal(store.getState().coins, coins)
+      assert.deepEqual(store.getState().appraiserRelationships, before.relationships)
+      assert.deepEqual(store.getState().appraiserConversations, before.conversations)
+      assert.equal(store.getState().mana, before.mana)
+      assert.equal(store.getState().expInLevel, before.exp)
+      assert.equal(saved.get(key), savedBefore)
+    }
+    const restored = (await reload()).store.getState()
+    assert.equal(restored.coins, 0)
+    assert.deepEqual(restored.appraiserConversations, before.conversations)
+  })
+})
+
+test('a conversation increases only that appraiser affinity and updates the relationship stage', async () => {
+  await withStore({ appraiserRelationships: {
+    serena: { affinity: 9.75, stage: 'firstMeeting', discoveredPreferenceIds: [], seenPreferenceIds: [] },
+    edwin: { affinity: 20, stage: 'familiar', discoveredPreferenceIds: [], seenPreferenceIds: [] },
+  } }, async ({ store, reload, fail }) => {
+    const before = structuredClone(store.getState().appraiserRelationships)
+    fail(true)
+    assert.deepEqual(store.getState().talkToAppraiser('serena'), { ok: false, reason: 'storage' })
+    assert.deepEqual(store.getState().appraiserRelationships, before)
+    fail(false)
+    assert.equal(store.getState().talkToAppraiser('serena').ok, true)
+    assert.equal(store.getState().appraiserRelationships.serena.affinity, 10)
+    assert.equal(store.getState().appraiserRelationships.serena.stage, 'awkward')
+    assert.deepEqual(store.getState().appraiserRelationships.edwin, before.edwin)
+    const restored = (await reload()).store
+    assert.equal(restored.getState().appraiserRelationships.serena.affinity, 10)
+    assert.equal(restored.getState().appraiserRelationships.serena.stage, 'awkward')
+    assert.deepEqual(restored.getState().appraiserRelationships.edwin, before.edwin)
+  })
+})
+
+test('person conversations preserve pending level-up rewards and legacy mana across reloads', async () => {
+  await withStore({ level: 1, expInLevel: 0, mana: 2 }, async ({ store, vite, saved, reload, fail }) => {
+    const { EXP_TO_NEXT } = await vite.ssrLoadModule('/src/data/levels.ts')
+    saved.set('spiria.mana', JSON.stringify({ mana: 4, manaUpdatedAt: 12345 }))
+    const legacy = (await reload()).store
+    assert.equal(legacy.getState().mana, 4)
+    legacy.setState({ level: 1, expInLevel: EXP_TO_NEXT[1] - 1 })
+    legacy.getState().gainExp(10)
+    assert.equal(legacy.getState().level, 2)
+    assert.equal(legacy.getState().pendingLevelUp.newLevel, 2)
+    assert.equal(legacy.getState().talkToAppraiser('edwin').cost, 10)
+    const restored = (await reload()).store
+    assert.equal(restored.getState().level, 2)
+    assert.equal(restored.getState().mana, 4)
+    assert.equal(restored.getState().pendingLevelUp.newLevel, 2)
+    const coins = restored.getState().coins
+    const reward = restored.getState().pendingLevelUp.rewards.gold
+    fail(true)
+    assert.equal(restored.getState().claimPendingLevelUpRewards().ok, false)
+    assert.equal(restored.getState().coins, coins)
+    assert.equal(restored.getState().pendingLevelUp.newLevel, 2)
+    fail(false)
+    assert.equal(restored.getState().claimPendingLevelUpRewards().ok, true)
+    const claimed = (await reload()).store
+    assert.equal(claimed.getState().coins, coins + reward)
+    assert.equal(claimed.getState().pendingLevelUp, null)
+    assert.equal(claimed.getState().claimPendingLevelUpRewards().ok, true)
+    assert.equal(claimed.getState().coins, coins + reward)
+    assert.notEqual(store, legacy)
+  })
+})
+
+test('ordinary experience still accumulates and combines pending level-up rewards', async () => {
+  await withStore({ level: 1, expInLevel: 0 }, async ({ store, vite }) => {
+    const { EXP_TO_NEXT } = await vite.ssrLoadModule('/src/data/levels.ts')
+    const { getLevelUpRewardsForLevel } = await vite.ssrLoadModule('/src/data/economy.ts')
+    store.getState().gainExp(EXP_TO_NEXT[1] - 1)
+    assert.equal(store.getState().level, 1)
+    assert.equal(store.getState().pendingLevelUp, null)
+    store.getState().gainExp(2)
+    assert.equal(store.getState().level, 2)
+    assert.equal(store.getState().expInLevel, 1)
+    store.getState().gainExp(EXP_TO_NEXT[2])
+    const pending = store.getState().pendingLevelUp
+    assert.equal(store.getState().level, 3)
+    assert.equal(pending.previousLevel, 1)
+    assert.equal(pending.newLevel, 3)
+    assert.equal(pending.rewards.gold, getLevelUpRewardsForLevel(2).gold + getLevelUpRewardsForLevel(3).gold)
+    assert.equal(pending.rewards.mana, getLevelUpRewardsForLevel(2).mana + getLevelUpRewardsForLevel(3).mana)
+    store.setState({ level: 99, expInLevel: 0 })
+    store.getState().gainExp(10)
+    assert.equal(store.getState().level, 99)
+    assert.equal(store.getState().expInLevel, 0)
+  })
 })
 
 test('the clock starts after zoom completion and cannot restart on reselection or reload', async () => {
@@ -605,10 +1250,11 @@ test('unified auctions require one ticket and lock the opening and reserve to th
     assert.doesNotMatch(live, /sale-price-breakdown|sale-offer-label|auction-gauge-labels|시작가/)
     assert.match(live, /입찰자별 호가와 낙찰 기준선/)
     assert.match(live, /낙찰 기준/)
+    assert.match(live, /class="auction-threshold" style="left:16\.666666666666668%"/)
     assert.equal(store.getState().settleAuction().ok, true)
     store.getInitialState().auction = store.getState().auction
     const settled = renderToStaticMarkup(React.createElement(Screen))
-    assert.doesNotMatch(settled, /role="tooltip"|aria-describedby="auction-hammer-tooltip"|auction-result|낙찰가|획득/)
+    assert.doesNotMatch(settled, /aria-label="경매봉 치기"|role="tooltip"|aria-describedby="auction-hammer-tooltip"|auction-result|낙찰가|획득/)
     assert.match(settled, /확인하고 새 경매 열기/)
   })
 })
@@ -794,11 +1440,55 @@ test('a reserved stone resumes after reload and settlement remains atomic and on
   })
 })
 
+test('auction settlement saves only the winning bidder discoveries atomically and never rewards them twice', async () => {
+  const serena = { affinity: 10, stage: 'awkward', discoveredPreferenceIds: ['engraving:glow'], seenPreferenceIds: [] }
+  await withStore({
+    coins: 50, inventory: { [id(1)]: 1, [id(2)]: 1 },
+    craftedItems: { [id(1)]: stone(id(1)), [id(2)]: stone(id(2)) },
+    stoneAppraisals: { [id(1)]: completed(), [id(2)]: completed() }, auction: auctionState(2),
+    appraiserRelationships: { serena },
+  }, async ({ store, reload, fail, saved }) => {
+    assert.equal(store.getState().startAuction(id(1)).ok, true)
+    const auction = store.getState().auction
+    store.setState({ auction: { ...auction, active: { ...auction.active, bids: [{ participantId: 'square', amount: 80 }] } } })
+    const before = structuredClone(store.getState().appraiserRelationships)
+    const savedBefore = saved.get(key)
+    fail(true)
+    assert.equal(store.getState().settleAuction().reason, 'storage')
+    assert.deepEqual(store.getState().appraiserRelationships, before)
+    assert.equal(store.getState().coins, 50)
+    assert.equal(store.getState().inventory[id(1)], 1)
+    assert.equal(saved.get(key), savedBefore)
+    fail(false)
+    const result = store.getState().settleAuction()
+    assert.equal(result.bidderDiscoveries.length, 1)
+    assert.ok(['흙 재료', '사각형 틀'].includes(result.bidderDiscoveries[0]))
+    assert.equal(store.getState().appraiserRelationships.square.affinity, 5)
+    assert.equal(store.getState().appraiserRelationships.heart.affinity, 0)
+    assert.deepEqual(store.getState().appraiserRelationships.serena, serena)
+    assert.equal(store.getState().settleAuction().ok, true)
+    assert.equal(store.getState().appraiserRelationships.square.affinity, 5)
+    const restored = (await reload()).store
+    assert.equal(restored.getState().appraiserRelationships.square.discoveredPreferenceIds.length, 1)
+    assert.deepEqual(restored.getState().appraiserRelationships.serena, serena)
+    assert.equal(restored.getState().settleAuction().ok, true)
+    assert.equal(restored.getState().dismissAuction().ok, true)
+    assert.equal(restored.getState().startAuction(id(2)).ok, true)
+    const second = restored.getState().auction
+    restored.setState({ auction: { ...second, active: { ...second.active, bids: [{ participantId: 'square', amount: 80 }] } } })
+    const secondResult = restored.getState().settleAuction()
+    assert.equal(secondResult.bidderDiscoveries.length, 1)
+    assert.notEqual(secondResult.bidderDiscoveries[0], result.bidderDiscoveries[0])
+    assert.equal(restored.getState().appraiserRelationships.square.affinity, 10)
+  })
+})
+
 test('no-bid auctions return the tagged stone without gold and consume one ticket per start', async () => {
   await withStore({
     coins: 321, inventory: { [id(1)]: 1 }, craftedItems: { [id(1)]: stone(id(1)) },
     auction: auctionState(2), stoneAppraisals: { [id(1)]: completed() },
   }, async ({ store }) => {
+    const relationships = structuredClone(store.getState().appraiserRelationships)
     assert.equal(store.getState().startAuction(id(1)).ok, true)
     assert.equal(store.getState().settleAuction().ok, true)
     assert.deepEqual(store.getState().auction.active.result, { winnerId: null, price: 0 })
@@ -807,6 +1497,7 @@ test('no-bid auctions return the tagged stone without gold and consume one ticke
     assert.equal(store.getState().startAuction(id(1)).ok, true)
     store.getState().settleAuction()
     assert.equal(store.getState().coins, 321)
+    assert.deepEqual(store.getState().appraiserRelationships, relationships)
     assert.equal(store.getState().inventory[id(1)], 1)
     assert.equal(store.getState().auction.tickets, 0)
     assert.deepEqual(store.getState().stoneAppraisals[id(1)], completed())

@@ -18,7 +18,7 @@ type Flight = Visual & { targetX: number; targetY: number; targetSize: number }
 
 export function TradeStoneIcon({ item, className }: { item: CraftedItemDef; className: string }) {
   return <CraftedItemIcon materialIds={item.craftedMaterialIds} modifierMaterialId={item.modifierMaterialId}
-    liquidSnapshot={item.liquidSnapshot} frame={item.frame} runeBoard={item.runeBoard} className={className} />
+    liquidSnapshot={item.liquidSnapshot} frame={item.frame} runeBoard={item.runeBoard} ornamentPosition={item.ornamentPosition} className={className} />
 }
 
 export function StonePriceTag({ appraisal, inBag = false, rarity }: {

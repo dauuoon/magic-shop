@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent, ReactNode } from 'react'
-import { motion, useReducedMotion } from 'framer-motion'
-import { auctionGaugeMaximum, auctionGaugePosition, getAuctionParticipants, participantMatches, TRADE_SETTINGS } from '../data/trade'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { AUCTION_RESERVE_POSITION, auctionGaugeMaximum, auctionGaugePosition, getAuctionParticipants, participantMatches, TRADE_SETTINGS } from '../data/trade'
 import type { AuctionParticipant } from '../data/trade'
 import { SCENE_DESIGN_HEIGHT } from '../lib/screenEditor'
 import useAppStore from '../lib/store'
@@ -10,6 +10,10 @@ import TradeStoneBag, { StonePriceTag, TradeStoneIcon } from './TradeStoneBag'
 import StoneAppraisalCard from './StoneAppraisalCard'
 import TopBar from './TopBar'
 import AnimatedNumber from './AnimatedNumber'
+import PreferenceDiscoveryToast from './PreferenceDiscoveryToast'
+import type { PreferenceNotice } from './PreferenceDiscoveryToast'
+import { isBidderId } from '../data/bidderProfiles'
+import BidderIdleSprite from './BidderIdleSprite'
 import './AuctionScreen.css'
 
 const asset = (path: string) => `${import.meta.env.BASE_URL}${path}`
@@ -49,11 +53,10 @@ export function playNewAuctionBidSounds(previousCount: number) {
 }
 
 function Portrait({ participant }: { participant: AuctionParticipant }) {
-  const details = TRADE_SETTINGS.participants.find(candidate => candidate.id === participant.id)
-  const image = participant.portrait ?? details?.portrait
-  return <span className="auction-portrait">{image
-    ? <img src={asset(`assets/character/auction/${image}`)} alt="" draggable={false}
-      onError={() => console.error('입찰자 초상을 불러오지 못했습니다.', image)} />
+  return <span className="auction-portrait">{isBidderId(participant.id)
+    ? <BidderIdleSprite id={participant.id} className="bidder-profile-sprite" />
+    : participant.portrait ? <img src={asset(`assets/character/auction/${participant.portrait}`)} alt="" draggable={false}
+      onError={() => console.error('입찰자 초상을 불러오지 못했습니다.', participant.portrait)} />
     : participant.name.slice(0, 1)}</span>
 }
 
@@ -74,6 +77,7 @@ export default function AuctionScreen() {
   const dismissAuction = useAppStore(s => s.dismissAuction)
   const [marketReady, setMarketReady] = useState(false)
   const [notice, setNotice] = useState('')
+  const [preferenceNotice, setPreferenceNotice] = useState<PreferenceNotice | null>(null)
   const [sceneHeight, setSceneHeight] = useState(SCENE_DESIGN_HEIGHT)
   const [speakerId, setSpeakerId] = useState<string | null>(null)
   const [pointerX, setPointerX] = useState(50)
@@ -264,6 +268,11 @@ export default function AuctionScreen() {
         if (!result.ok) setNotice(`경매 정산을 저장하지 못했습니다. 다시 쳐 주세요. (${result.reason})`)
         else {
           setNotice('')
+          if (result.bidderDiscoveries?.length) {
+            const settled = useAppStore.getState().auction.active
+            const winnerName = settled?.participants.find(person => person.id === settled.result.winnerId)?.name ?? '낙찰자'
+            setPreferenceNotice({ text: `${winnerName}의 취향 발견 · ${result.bidderDiscoveries.join(' · ')}` })
+          }
           const coins = useAppStore.getState().coins
           if (before.auction.active?.status === 'pending' && coins > before.coins) showCoinGain(before.coins, coins)
         }
@@ -356,12 +365,16 @@ export default function AuctionScreen() {
           <StonePriceTag appraisal={appraisalRecord} rarity={item.rarity ?? 'common'} />
         </motion.div>
       </div>}
-      {active && <button type="button" className={`auction-hammer ${striking ? 'is-striking' : ''}`} disabled={!canStrike || striking}
+      <AnimatePresence>{canStrike && <motion.button key="hammer" type="button" className={`auction-hammer ${striking ? 'is-striking' : ''}`} disabled={striking}
         onClick={strike} data-suppress-tap-sfx="true" aria-label="경매봉 치기"
-        aria-describedby={canStrike && !striking ? 'auction-hammer-tooltip' : undefined}>
+        aria-describedby={!striking ? 'auction-hammer-tooltip' : undefined}
+        initial={{ x: '65%', y: '-35%', scale: .6, opacity: 0 }}
+        animate={{ x: 0, y: '-50%', scale: 1, opacity: 1 }}
+        exit={{ x: '110%', y: '-50%', opacity: 0 }}
+        transition={{ duration: reducedMotion ? 0 : .42, ease: [0.2, 0.8, 0.3, 1] }}>
         <img src={asset('assets/particle/aution_bong.png')} alt="" draggable={false} />
-        {canStrike && !striking && <span id="auction-hammer-tooltip" className="auction-hammer-tooltip" role="tooltip">{cleared ? '낙찰' : '유찰'}</span>}
-      </button>}
+        {!striking && <span id="auction-hammer-tooltip" className="auction-hammer-tooltip" role="tooltip">{cleared ? '낙찰' : '유찰'}</span>}
+      </motion.button>}</AnimatePresence>
     </section>
 
     {item && <section className={`auction-stage ${active ? 'has-auction' : ''} ${cleared ? 'is-cleared' : ''}`} aria-label="가격과 거래 조작">
@@ -371,7 +384,7 @@ export default function AuctionScreen() {
       </div>
       <div className="auction-gauge" aria-label="입찰자별 호가와 낙찰 기준선">
         <div className="auction-track"><span style={{ width: `${auctionGaugePosition(current, minimum, gaugeMaximum)}%` }} /></div>
-        <div className="auction-threshold"><b>낙찰 기준 <GoldAmount amount={minimum} /></b></div>
+        <div className="auction-threshold" style={{ left: `${AUCTION_RESERVE_POSITION}%` }}><b>낙찰 기준 <GoldAmount amount={minimum} /></b></div>
         {latestBids.map(({ participant, bid }, index) => <div key={participant.id}
           className={`auction-marker ${participant.id === lastBid?.participantId ? 'is-leading' : ''}`}
           style={{ left: `${auctionGaugePosition(bid.amount, minimum, gaugeMaximum)}%`, bottom: `${14 + index % 2 * 18}px` }}>
@@ -419,5 +432,6 @@ export default function AuctionScreen() {
         scale: [.6, 1, .65], opacity: [0, 1, 1, 0] }}
       transition={{ duration: .65, delay: index * .055, ease: 'easeIn' }} />)}
     </div>}
+    <PreferenceDiscoveryToast notice={preferenceNotice} />
   </main>
 }
