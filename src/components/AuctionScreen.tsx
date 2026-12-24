@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent, ReactNode } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { AUCTION_RESERVE_POSITION, auctionGaugeMaximum, auctionGaugePosition, getAuctionParticipants, hasPendingGuaranteedBidders, nextAuctionBid, participantMatches, TRADE_SETTINGS } from '../data/trade'
-import type { AuctionParticipant } from '../data/trade'
+import { AUCTION_RESERVE_POSITION, auctionGaugeMaximum, auctionGaugePosition, getAuctionParticipants, getOwnedTradeStones, getUpcomingAuctionBid, hasPendingGuaranteedBidders, isDramaticAuctionBid, participantMatches, TRADE_SETTINGS } from '../data/trade'
+import type { AuctionBid, AuctionParticipant } from '../data/trade'
 import { SCENE_DESIGN_HEIGHT } from '../lib/screenEditor'
 import useAppStore from '../lib/store'
 import { playCoinSound } from '../lib/coinSound'
+import { AUCTION_BID_PREVIEW_MS, disposePrimedDramaticBidSound, primeDramaticBidSound, startDramaticBidSound } from '../lib/auctionBidSound'
 import TradeStoneBag, { StonePriceTag, TradeStoneIcon } from './TradeStoneBag'
 import StoneAppraisalCard from './StoneAppraisalCard'
 import TopBar from './TopBar'
@@ -18,6 +19,7 @@ import './AuctionScreen.css'
 
 const asset = (path: string) => `${import.meta.env.BASE_URL}${path}`
 const HAMMER_STRIKE_MS = 400
+const BID_REVEAL_MS = 1000
 type CoinGain = { id: number; from: number; to: number; x: number; y: number; targetX: number; targetY: number }
 
 function GoldAmount({ amount, children }: { amount: number; children?: ReactNode }) {
@@ -70,6 +72,7 @@ export default function AuctionScreen() {
   const setScreen = useAppStore(s => s.setScreen)
   const auction = useAppStore(s => s.auction)
   const visitMarket = useAppStore(s => s.visitMarket)
+  const acknowledgeAuctionNotifications = useAppStore(s => s.acknowledgeAuctionNotifications)
   const startAuction = useAppStore(s => s.startAuction)
   const advanceAuction = useAppStore(s => s.advanceAuction)
   const callAuctionBid = useAppStore(s => s.callAuctionBid)
@@ -77,6 +80,7 @@ export default function AuctionScreen() {
   const dismissAuction = useAppStore(s => s.dismissAuction)
   const [marketReady, setMarketReady] = useState(false)
   const [notice, setNotice] = useState('')
+  const [notificationError, setNotificationError] = useState(false)
   const [preferenceNotice, setPreferenceNotice] = useState<PreferenceNotice | null>(null)
   const [sceneHeight, setSceneHeight] = useState(SCENE_DESIGN_HEIGHT)
   const [speakerId, setSpeakerId] = useState<string | null>(null)
@@ -84,6 +88,7 @@ export default function AuctionScreen() {
   const [striking, setStriking] = useState(false)
   const [halted, setHalted] = useState(false)
   const [bidError, setBidError] = useState(false)
+  const [dramaticBid, setDramaticBid] = useState<{ phase: 'preview' | 'reveal'; bid: AuctionBid; increase: number } | null>(null)
   const [dismissError, setDismissError] = useState(false)
   const [delivery, setDelivery] = useState<{ x: number; y: number } | null>(null)
   const [coinGain, setCoinGain] = useState<CoinGain | null>(null)
@@ -98,6 +103,9 @@ export default function AuctionScreen() {
   const coinGainSequence = useRef(0)
   const strikingRef = useRef(false)
   const strikeTimer = useRef<number | null>(null)
+  const dramaticTimer = useRef<number | null>(null)
+  const dramaticLock = useRef(false)
+  const dramaticSound = useRef<ReturnType<typeof startDramaticBidSound>>(null)
   const rosterRef = useRef<HTMLDivElement>(null)
   const rosterDrag = useRef<{ pointerId: number; x: number; y: number; scrollLeft: number; scale: number; moved: boolean } | null>(null)
   const rosterClickSuppressed = useRef(false)
@@ -116,14 +124,14 @@ export default function AuctionScreen() {
   useEffect(() => {
     if (visited.current) return
     visited.current = true
+    setNotificationError(!acknowledgeAuctionNotifications().ok)
     const result = visitMarket()
     if (result.ok) setMarketReady(true)
     else setNotice('시장 방문을 저장하지 못했습니다. 다시 방문해 주세요.')
-  }, [visitMarket])
+  }, [acknowledgeAuctionNotifications, visitMarket])
 
   const active = auction.active
-  const available = useMemo(() => Object.entries(craftedItems).filter(([id, item]) =>
-    Boolean(item.liquidSnapshot) && (inventory[id] ?? 0) > 0), [craftedItems, inventory])
+  const available = useMemo(() => getOwnedTradeStones(craftedItems, inventory), [craftedItems, inventory])
   const selected = tradeItemId ? available.find(([id]) => id === tradeItemId) : undefined
   const selectedId = selected?.[0] ?? null
   const item = active ? craftedItems[active.itemId] : selected?.[1]
@@ -141,19 +149,60 @@ export default function AuctionScreen() {
   const current = lastBid?.amount ?? 0
   const cleared = Boolean(lastBid) && current >= minimum
   const proposed = current < minimum ? Math.max(lastBid ? current + TRADE_SETTINGS.bidIncrement : opening, minimum) : current + TRADE_SETTINGS.bidIncrement
-  const nextAmount = active && item ? nextAuctionBid(item, active, proposed, current < minimum)?.amount ?? proposed : proposed
+  const nextAmount = active && item ? getUpcomingAuctionBid(item, active, 'extra')?.amount ?? proposed : proposed
+
+  const runBid = useCallback((mode: 'automatic' | 'extra') => {
+    if (strikingRef.current || dramaticLock.current) return
+    const state = useAppStore.getState()
+    const auction = state.auction.active
+    const stone = auction && state.craftedItems[auction.itemId]
+    if (!auction || !stone || auction.status !== 'pending'
+      || (mode === 'automatic' ? auction.phase !== 'live' : auction.phase !== 'waiting' || auction.extraBidOutcome !== null)) return
+    const bid = getUpcomingAuctionBid(stone, auction, mode)
+    const dramatic = bid && isDramaticAuctionBid(auction, bid, mode)
+    const commit = (expected?: AuctionBid) => {
+      const before = useAppStore.getState().auction.active?.bids.length ?? 0
+      const result = mode === 'automatic' ? advanceAuction(expected) : callAuctionBid(expected)
+      if (!result.ok) {
+        dramaticSound.current?.cancel()
+        dramaticSound.current = null
+        dramaticLock.current = false
+        setDramaticBid(null)
+        if (mode === 'automatic') setBidError(true)
+        setNotice(`${mode === 'automatic' ? '입찰을 저장하지 못했습니다.' : '추가 호가를 처리하지 못했습니다.'} (${result.reason})`)
+        return
+      }
+      if (mode === 'extra') setNotice('')
+      if (!expected) {
+        playNewAuctionBidSounds(before)
+        return
+      }
+      dramaticSound.current?.reveal()
+      setDramaticBid({ phase: 'reveal', bid: expected, increase: expected.amount - (auction.bids[auction.bids.length - 1]?.amount ?? auction.opening) })
+      dramaticTimer.current = window.setTimeout(() => {
+        dramaticTimer.current = null
+        dramaticSound.current = null
+        dramaticLock.current = false
+        setDramaticBid(null)
+      }, BID_REVEAL_MS)
+    }
+    if (!dramatic || !bid) { commit(); return }
+    dramaticLock.current = true
+    setDramaticBid({ phase: 'preview', bid, increase: bid.amount - (auction.bids[auction.bids.length - 1]?.amount ?? auction.opening) })
+    dramaticSound.current = startDramaticBidSound()
+    dramaticTimer.current = window.setTimeout(() => {
+      dramaticTimer.current = null
+      commit(bid)
+    }, AUCTION_BID_PREVIEW_MS)
+  }, [advanceAuction, callAuctionBid])
 
   useEffect(() => {
-    if (!active || active.status !== 'pending' || active.phase !== 'live' || striking || halted || bidError) return
+    if (!active || active.status !== 'pending' || active.phase !== 'live' || striking || halted || bidError || dramaticBid) return
     const timer = window.setTimeout(() => {
-      if (strikingRef.current) return
-      const before = useAppStore.getState().auction.active?.bids.length ?? 0
-      const result = advanceAuction()
-      if (!result.ok) { setBidError(true); setNotice(`입찰을 저장하지 못했습니다. (${result.reason})`) }
-      else playNewAuctionBidSounds(before)
+      runBid('automatic')
     }, 850)
     return () => window.clearTimeout(timer)
-  }, [active, advanceAuction, striking, halted, bidError])
+  }, [active, runBid, striking, halted, bidError, dramaticBid])
 
   useEffect(() => {
     if (!lastBid) return
@@ -172,6 +221,9 @@ export default function AuctionScreen() {
 
   useEffect(() => () => {
     if (strikeTimer.current !== null) window.clearTimeout(strikeTimer.current)
+    if (dramaticTimer.current !== null) window.clearTimeout(dramaticTimer.current)
+    dramaticSound.current?.cancel()
+    disposePrimedDramaticBidSound()
   }, [])
 
   useEffect(() => {
@@ -227,13 +279,7 @@ export default function AuctionScreen() {
     else { setNotice(''); setSpeakerId(null) }
   }
   const extraBid = () => {
-    const before = useAppStore.getState().auction.active?.bids.length ?? 0
-    const result = callAuctionBid()
-    if (!result.ok) setNotice(`추가 호가를 처리하지 못했습니다. (${result.reason})`)
-    else {
-      setNotice('')
-      playNewAuctionBidSounds(before)
-    }
+    runBid('extra')
   }
   const showCoinGain = (from: number, to: number) => {
     playCoinSound()
@@ -258,7 +304,7 @@ export default function AuctionScreen() {
   }
   const strike = () => {
     const currentAuction = useAppStore.getState().auction.active
-    if (strikingRef.current || !currentAuction || hasPendingGuaranteedBidders(currentAuction)) return
+    if (strikingRef.current || dramaticLock.current || !currentAuction || hasPendingGuaranteedBidders(currentAuction)) return
     strikingRef.current = true
     setHalted(true)
     setStriking(true)
@@ -336,11 +382,16 @@ export default function AuctionScreen() {
       : '마음에 드는 마법석을 골라 경매를 시작해 주세요.'
   const latestBids = participants.flatMap(participant => {
     const bid = [...bids].reverse().find(entry => entry.participantId === participant.id)
-    return bid ? [{ participant, bid }] : []
+    if (bid) return [{ participant, bid }]
+    return dramaticBid?.phase === 'preview' && dramaticBid.bid.participantId === participant.id
+      ? [{ participant, bid: { participantId: participant.id, amount: current } }] : []
   }).sort((a, b) => a.bid.amount - b.bid.amount)
 
   return <main ref={screenRef} className={`auction-screen ${delivery ? 'is-delivering' : ''}`}
-    style={{ '--sale-scene-height': `${sceneHeight}px`, '--auction-strike-duration': `${HAMMER_STRIKE_MS}ms` } as CSSProperties}>
+    onPointerDownCapture={primeDramaticBidSound}
+    onKeyDownCapture={event => { if (event.key === 'Enter' || event.key === ' ') primeDramaticBidSound() }}
+    style={{ '--sale-scene-height': `${sceneHeight}px`, '--auction-strike-duration': `${HAMMER_STRIKE_MS}ms`,
+      '--auction-preview-duration': `${AUCTION_BID_PREVIEW_MS}ms` } as CSSProperties}>
     <section className="auction-scene" aria-label="경매장" style={{ backgroundImage: `url("${asset('assets/background/auction_back.png')}")` }}>
       <TopBar title="마법석 경매" onBack={returnFromTrade} backDisabled={Boolean(delivery)} coinGain={coinGain} coinTargetRef={coinTargetRef}
         secondaryResource={<><img className="auction-ticket-icon" src={asset('assets/particle/ticket.png')} alt="경매권" draggable={false} />{auction.tickets}</>} />
@@ -374,7 +425,7 @@ export default function AuctionScreen() {
           <StonePriceTag appraisal={appraisalRecord} rarity={item.rarity ?? 'common'} />
         </motion.div>
       </div>}
-      <AnimatePresence>{canStrike && <motion.button key="hammer" type="button" className={`auction-hammer ${striking ? 'is-striking' : ''}`} disabled={striking || waitingForBidders}
+      <AnimatePresence>{canStrike && <motion.button key="hammer" type="button" className={`auction-hammer ${striking ? 'is-striking' : ''}`} disabled={striking || waitingForBidders || Boolean(dramaticBid)}
         onClick={strike} data-suppress-tap-sfx="true" aria-label="경매봉 치기"
         aria-describedby={!striking ? 'auction-hammer-tooltip' : undefined}
         initial={{ x: '65%', y: '-35%', scale: .6, opacity: 0 }}
@@ -382,20 +433,21 @@ export default function AuctionScreen() {
         exit={{ x: '110%', y: '-50%', opacity: 0 }}
         transition={{ duration: reducedMotion ? 0 : .42, ease: [0.2, 0.8, 0.3, 1] }}>
         <img src={asset('assets/particle/aution_bong.png')} alt="" draggable={false} />
-        {!striking && <span id="auction-hammer-tooltip" className="auction-hammer-tooltip" role="tooltip">{waitingForBidders ? '입찰 중' : cleared ? '낙찰' : '유찰'}</span>}
+        {!striking && <span id="auction-hammer-tooltip" className="auction-hammer-tooltip" role="tooltip">{waitingForBidders || dramaticBid ? '입찰 중' : cleared ? '낙찰' : '유찰'}</span>}
       </motion.button>}</AnimatePresence>
     </section>
 
     {item && <section className={`auction-stage ${active ? 'has-auction' : ''} ${cleared ? 'is-cleared' : ''}`} aria-label="가격과 거래 조작">
       {active && <><div className="auction-price-header"><strong>최고 입찰가{leader && <> · <span className="auction-leader"><Portrait participant={leader} />{leader.name}</span></>}</strong>
-        <div className="auction-price" ref={priceRef}><b>{lastBid ? <GoldAmount amount={current}><AnimatedNumber value={current} reducedMotion={reducedMotion} /></GoldAmount> : '—'}</b>
+        <div className="auction-price" ref={priceRef}><div className="auction-price-row"><b className={lastBid ? 'auction-price-highlight' : undefined}>{lastBid ? <><GoldAmount amount={current}>{dramaticBid ? current.toLocaleString() : <AnimatedNumber value={current} reducedMotion={reducedMotion} />}</GoldAmount><span key={bids.length} className="auction-price-spark" aria-hidden /></> : '—'}</b>
+          {dramaticBid?.phase === 'reveal' && <span className="auction-increase" role="status">+{dramaticBid.increase.toLocaleString()}G</span>}</div>
           {lastBid && !cleared && <small>기준까지 <GoldAmount amount={minimum - current} /></small>}</div>
       </div>
       <div className="auction-gauge" aria-label="입찰자별 호가와 낙찰 기준선">
         <div className="auction-track"><span style={{ width: `${auctionGaugePosition(current, minimum, gaugeMaximum)}%` }} /></div>
         <div className="auction-threshold" style={{ left: `${AUCTION_RESERVE_POSITION}%` }}><b>낙찰 기준 <GoldAmount amount={minimum} /></b></div>
         {latestBids.map(({ participant, bid }, index) => <div key={participant.id}
-          className={`auction-marker ${participant.id === lastBid?.participantId ? 'is-leading' : ''}`}
+          className={`auction-marker ${participant.id === lastBid?.participantId ? 'is-leading' : ''} ${participant.id === dramaticBid?.bid.participantId ? `is-${dramaticBid.phase}` : ''}`}
           style={{ left: `${auctionGaugePosition(bid.amount, minimum, gaugeMaximum)}%`, bottom: `${14 + index % 2 * 18}px` }}>
           <Portrait participant={participant} />
         </div>)}
@@ -417,13 +469,17 @@ export default function AuctionScreen() {
       </>}
       {active?.status === 'pending' && <>
         {bidError && <button className="auction-action" type="button" onClick={() => { setNotice(''); setBidError(false) }}>입찰 다시 시도</button>}
-        {active.phase === 'waiting' && active.extraBidOutcome === null && <button className="auction-action" type="button" onClick={extraBid}><GoldAmount amount={nextAmount} /> 한 번 더 부르기</button>}
+        {active.phase === 'waiting' && active.extraBidOutcome === null && !dramaticBid && <button className="auction-action" type="button" onClick={extraBid}><GoldAmount amount={nextAmount} /> 한 번 더 부르기</button>}
       </>}
       {active?.status === 'settled' && <>
         <span className="sr-only" role="status">{active.result.winnerId ? `${winner?.name ?? active.result.winnerId}에게 낙찰되었습니다.` : '유찰되었습니다. 마법석이 가방으로 돌아갑니다.'}</span>
         {dismissError && <button type="button" className="auction-action" onClick={dismiss}>결과 저장 다시 시도</button>}
       </>}
       {notice && <p role="alert" className="auction-error">{notice}</p>}
+      {notificationError && <p role="alert" className="auction-error">
+        경매 알림 확인을 저장하지 못했어요.{' '}
+        <button type="button" className="underline" onClick={() => setNotificationError(!acknowledgeAuctionNotifications().ok)}>다시 시도</button>
+      </p>}
       </section>
       <TradeStoneBag items={available} selectedId={active?.itemId ?? selectedId} appraisals={appraisals} targetRef={targetRef}
         disabled={Boolean(active)} showBackground={false} reservedId={active?.status === 'pending' ? active.itemId : undefined}

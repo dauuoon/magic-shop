@@ -1,286 +1,194 @@
-import { useEffect, useMemo, useState } from 'react'
-import { motion } from 'framer-motion'
+import { useEffect, useRef, useState } from 'react'
+import type { PointerEvent } from 'react'
+import { createPortal } from 'react-dom'
+import { motion, useReducedMotion } from 'framer-motion'
 import TopBar from './TopBar'
-import ParticlesCanvas from './ParticlesCanvas'
-import useAppStore, { EXCHANGE_MAX_REFRESH_PER_CYCLE, EXCHANGE_REFRESH_COSTS } from '../lib/store'
-import { ITEMS } from '../data/items'
-import { playCoinSound } from '../lib/coinSound'
+import { CRAFTING_MATERIALS } from '../data/items'
+import { getBarterItemValue } from '../data/barter'
+import { getOwnedTradeStones } from '../data/trade'
+import useAppStore from '../lib/store'
+import { TradeStoneIcon } from './TradeStoneBag'
+import './ExchangeScreen.css'
 
-type UiMessage = {
-  id: number
-  text: string
-}
+type Flight = { id: string; key: number; x: number; y: number; targetX: number; targetY: number }
+type Drag = { id: string; x: number; y: number; startX: number; startY: number }
 
-function formatRemaining(ms: number): string {
-  const clamped = Math.max(0, ms)
-  const totalSec = Math.floor(clamped / 1000)
-  const hour = Math.floor(totalSec / 3600)
-  const min = Math.floor((totalSec % 3600) / 60)
-  const sec = totalSec % 60
-  return `${String(hour).padStart(2, '0')}:${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
-}
+const asset = (path: string) => `${import.meta.env.BASE_URL}${path}`
 
 export default function ExchangeScreen() {
-  const a = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`
-  const goldIcon = a('assets/particle/money.png')
-  const brownButtonBg = a('assets/particle/btn_bg_brown.png')
-  const silverButtonBg = a('assets/particle/btn_bg_sliver.png')
-  const exchange = useAppStore((s) => s.exchange)
-  const coins = useAppStore((s) => s.coins)
-  const auctionTickets = useAppStore((s) => s.auction.tickets)
-  const ensureExchangeCycle = useAppStore((s) => s.ensureExchangeCycle)
-  const refreshExchangeOffers = useAppStore((s) => s.refreshExchangeOffers)
-  const buyExchangeOffer = useAppStore((s) => s.buyExchangeOffer)
-  const [nowMs, setNowMs] = useState(() => Date.now())
-  const [message, setMessage] = useState<UiMessage | null>(null)
-  const [cycleError, setCycleError] = useState('')
+  const barter = useAppStore(s => s.barter)
+  const inventory = useAppStore(s => s.inventory)
+  const craftedItems = useAppStore(s => s.craftedItems)
+  const appraisals = useAppStore(s => s.stoneAppraisals)
+  const auction = useAppStore(s => s.auction)
+  const ensure = useAppStore(s => s.ensureBarter)
+  const refresh = useAppStore(s => s.refreshBarter)
+  const complete = useAppStore(s => s.completeBarter)
+  const [selected, setSelected] = useState<Record<string, number>>({})
+  const [notice, setNotice] = useState('')
+  const [flight, setFlight] = useState<Flight | null>(null)
+  const [drag, setDrag] = useState<Drag | null>(null)
+  const [movement, setMovement] = useState(0)
+  const plateRef = useRef<HTMLDivElement>(null)
+  const dragRef = useRef<Drag | null>(null)
+  const reducedMotion = useReducedMotion()
 
   useEffect(() => {
-    const updateCycle = () => {
-      const result = ensureExchangeCycle()
-      setCycleError(result.ok ? '' : '교환소 목록을 저장하지 못했어요. 저장을 다시 시도하고 있습니다.')
+    const update = () => {
+      if (!ensure().ok) setNotice('교환 제안을 저장하지 못했어요. 잠시 후 다시 시도해 주세요.')
     }
-    updateCycle()
-    const interval = window.setInterval(() => {
-      setNowMs(Date.now())
-      updateCycle()
-    }, 1000)
-    return () => window.clearInterval(interval)
-  }, [ensureExchangeCycle])
+    update()
+    const timer = window.setInterval(update, 1000)
+    return () => window.clearInterval(timer)
+  }, [ensure])
 
-  useEffect(() => {
-    if (!message) return
-    const timer = window.setTimeout(() => setMessage(null), 1300)
-    return () => window.clearTimeout(timer)
-  }, [message])
+  useEffect(() => { setSelected({}) }, [barter?.day, barter?.offer.id])
 
-  const byId = useMemo(() => {
-    return new Map(ITEMS.map((item) => [item.id, item]))
-  }, [])
+  const materials = CRAFTING_MATERIALS.filter(item => (inventory[item.id] ?? 0) > 0)
+  const stones = getOwnedTradeStones(craftedItems, inventory).filter(([id]) =>
+    getBarterItemValue(id, craftedItems, appraisals, auction) !== null)
+  const itemName = (id: string) => CRAFTING_MATERIALS.find(item => item.id === id)?.name ?? craftedItems[id]?.name ?? id
+  const valueOf = (id: string) => getBarterItemValue(id, craftedItems, appraisals, auction) ?? 0
+  const total = Object.entries(selected).reduce((sum, [id, count]) => sum + valueOf(id) * count, 0)
+  const offer = barter?.offer
+  const enough = Boolean(offer && total >= offer.requiredValue)
+  const offerName = offer?.kind === 'auctionTicket' ? '경매권' : offer?.kind === 'refreshTicket' ? '무료 새로고침권'
+    : offer?.itemId ? `${itemName(offer.itemId)} 묶음` : ''
 
-  const nextRefreshCost = exchange.refreshUsedCount < EXCHANGE_MAX_REFRESH_PER_CYCLE
-    ? EXCHANGE_REFRESH_COSTS[exchange.refreshUsedCount]
-    : null
-  const canRefresh = nextRefreshCost !== null && coins >= nextRefreshCost
+  const icon = (id: string, className = '') => craftedItems[id]
+    ? <TradeStoneIcon item={craftedItems[id]} className={className} />
+    : <img className={className} src={asset(`assets/item/it/it_${id}.png`)} alt="" draggable={false} />
 
-  const materialOffers = exchange.offers.filter((offer) => offer.kind === 'material')
-  const ticketOffers = exchange.offers.filter((offer) => offer.kind === 'auctionTicket')
-  const remainText = formatRemaining(exchange.cycleEndsAt - nowMs)
+  const change = (id: string, delta: number) => {
+    setSelected(current => {
+      const count = Math.min(inventory[id] ?? 0, Math.max(0, (current[id] ?? 0) + delta))
+      const next = { ...current }
+      if (count) next[id] = count
+      else delete next[id]
+      return next
+    })
+    setMovement(count => count + 1)
+  }
 
+  const place = (id: string, x: number, y: number) => {
+    if ((selected[id] ?? 0) >= (inventory[id] ?? 0) || barter?.completed) return
+    const target = plateRef.current?.getBoundingClientRect()
+    if (target && !reducedMotion) setFlight({ id, key: Date.now(), x, y, targetX: target.left + target.width / 2, targetY: target.top + target.height / 2 })
+    change(id, 1)
+  }
+
+  const startDrag = (event: PointerEvent<HTMLButtonElement>, id: string) => {
+    if (event.button !== 0) return
+    event.currentTarget.setPointerCapture(event.pointerId)
+    dragRef.current = { id, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY }
+  }
+  const moveDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    const current = dragRef.current
+    if (!current) return
+    const next = { ...current, x: event.clientX, y: event.clientY }
+    dragRef.current = next
+    if (Math.hypot(next.x - next.startX, next.y - next.startY) > 8) setDrag(next)
+  }
+  const endDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    const current = dragRef.current
+    dragRef.current = null
+    setDrag(null)
+    if (!current) return
+    const moved = Math.hypot(event.clientX - current.startX, event.clientY - current.startY) > 8
+    const target = plateRef.current?.getBoundingClientRect()
+    if (!moved || (target && event.clientX >= target.left && event.clientX <= target.right
+      && event.clientY >= target.top && event.clientY <= target.bottom)) place(current.id, event.clientX, event.clientY)
+  }
+
+  const onComplete = () => {
+    if (!offer || !enough) return
+    if (total > offer.requiredValue && !window.confirm(`초과한 가치 ${total - offer.requiredValue}는 반환되지 않아요. 교환할까요?`)) return
+    const result = complete(offer.id, selected)
+    if (result.ok) {
+      setSelected({})
+      setNotice('교환 완료')
+    } else {
+      setNotice(result.reason === 'storage' ? '저장하지 못했어요. 물건은 차감되지 않았어요.'
+        : result.reason === 'completed' ? '이미 교환한 제안이에요.' : '제안이나 가방이 변경되었어요. 다시 확인해 주세요.')
+    }
+  }
   const onRefresh = () => {
-    const result = refreshExchangeOffers()
+    if (!offer || !window.confirm('무료 새로고침권 1장을 사용해 제안을 바꿀까요? 올려둔 물건은 가방에 남아요.')) return
+    const result = refresh(offer.id)
     if (result.ok) {
-      playCoinSound()
-      setMessage({ id: Date.now(), text: result.cost ? `새로고침 완료 (-${result.cost}G)` : '새 교환 목록으로 교체되었습니다.' })
-      return
-    }
-    if (result.reason === 'limitReached') {
-      setMessage({ id: Date.now(), text: '이번 주기의 새로고침을 모두 사용했습니다.' })
-      return
-    }
-    if (result.reason === 'insufficientCoins') {
-      setMessage({ id: Date.now(), text: '골드가 부족합니다.' })
-      return
-    }
-    if (result.reason === 'storage') {
-      setMessage({ id: Date.now(), text: '새로고침을 저장하지 못했어요. 골드는 차감되지 않았어요. 다시 시도해 주세요.' })
-      return
-    }
-    setMessage({ id: Date.now(), text: '새로고침에 실패했습니다.' })
+      setSelected({})
+      setNotice('새로운 교환 제안이 도착했어요.')
+    } else setNotice(result.reason === 'storage' ? '저장하지 못했어요. 새로고침권은 차감되지 않았어요.'
+      : result.reason === 'noTicket' ? '무료 새로고침권이 없어요.' : '제안이 바뀌었어요. 다시 확인해 주세요.')
   }
 
-  const onBuy = (offerId: string) => {
-    const result = buyExchangeOffer(offerId)
-    if (result.ok) {
-      playCoinSound()
-      setMessage({ id: Date.now(), text: '교환이 완료되었습니다.' })
-      return
-    }
-    if (result.reason === 'alreadyPurchased') {
-      setMessage({ id: Date.now(), text: '이미 교환한 상품입니다.' })
-      return
-    }
-    if (result.reason === 'insufficientCoins') {
-      setMessage({ id: Date.now(), text: '골드가 부족합니다.' })
-      return
-    }
-    if (result.reason === 'storage') {
-      setMessage({ id: Date.now(), text: '구매를 저장하지 못했어요. 골드는 차감되지 않았어요. 다시 시도해 주세요.' })
-      return
-    }
-    if (result.reason === 'notFound') {
-      setMessage({ id: Date.now(), text: '교환 목록이 바뀌었어요. 상품을 다시 선택해 주세요.' })
-      return
-    }
-    setMessage({ id: Date.now(), text: '교환에 실패했습니다.' })
-  }
-
-  return (
-    <div className="relative w-full h-full bg-black overflow-hidden">
-      <img
-        src={a('assets/background/book.png')}
-        alt="교환소 배경"
-        data-screen-editor-background
-        className="absolute inset-0 w-full h-full object-cover"
-      />
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_10%,rgba(255,212,143,0.18),rgba(5,8,18,0.86)_62%)]" />
-
-      <div className="absolute inset-0 z-[3] opacity-50 pointer-events-none">
-        <ParticlesCanvas density={0.00006} baseAlpha={0.16} swingAlpha={0.55} sizeScale={1.15} />
-      </div>
-
-      <TopBar title="교환소" />
-
-      <div className="absolute inset-0 z-10 pt-[98px] px-4 pb-6 overflow-y-auto">
-        <div className="mx-auto w-full max-w-[360px]">
-          <div className="grid grid-cols-[1fr_auto] items-center gap-x-3 px-1">
-            <div className="text-left">
-              <p className="text-[14px] text-[#f1cf95]">다음 교체까지 (6시간)</p>
-              <p className="mt-1 text-[26px] font-bold tracking-widest text-[#ffe3bc] tabular-nums">{remainText}</p>
-            </div>
-            {cycleError && <p className="mt-3 text-[12px] text-[#ffc1c1]" role="alert">{cycleError}</p>}
-
-            <div className="w-[142px]">
-              <div className="text-right text-[12px] text-[#f1cf95]">
-                새로고침 {exchange.refreshUsedCount}/{EXCHANGE_MAX_REFRESH_PER_CYCLE}
+  return <div className="exchange-screen">
+    <img className="exchange-background" src={asset('assets/background/book.png')} alt="" data-screen-editor-background />
+    <TopBar title="교환소" />
+    <main className="exchange-content">
+      <header className="exchange-heading">
+        <div><strong>오늘의 물물교환</strong><small>매일 새로운 제안이 찾아와요</small></div>
+        <button type="button" onClick={onRefresh} disabled={!barter || barter.refreshTickets < 1}>새로고침권 {barter?.refreshTickets ?? 0}장</button>
+      </header>
+      {offer && <>
+        <section className="exchange-scale" aria-label="물물교환 저울">
+          <div className="exchange-scale-light" />
+          <div className="exchange-scale-post" />
+          <div className="exchange-scale-base" />
+          <motion.div key={movement} className="exchange-beam-wrap"
+            initial={false}
+            animate={{ rotate: reducedMotion ? (enough ? 0 : 7) : [enough ? 0 : 7, enough ? -3 : 10, enough ? 1 : 6, enough ? 0 : 7] }}
+            transition={{ duration: .55 }}>
+            <div className="exchange-beam" />
+            <div className={`exchange-pan exchange-pan-left ${enough ? 'is-ready' : ''}`} ref={plateRef}>
+              <span className="exchange-strings" />
+              <div className="exchange-pan-items">
+                {Object.entries(selected).slice(0, 5).map(([id, count]) => <span key={id}>{icon(id)}<small>{count}</small></span>)}
               </div>
-              <button
-                type="button"
-                onClick={onRefresh}
-                disabled={!canRefresh || nextRefreshCost === null}
-                className={`mt-1.5 h-8 w-full rounded-[6px] px-2 text-[12px] font-semibold transition ${
-                  canRefresh && nextRefreshCost !== null
-                    ? 'bg-[#7f5c2a] text-[#ffe3bc] hover:bg-[#906a30]'
-                    : 'bg-[#3a2b17] text-[#b89b74]'
-                }`}
-              >
-                {nextRefreshCost === null ? '새로고침 완료' : (
-                  <span className="inline-flex items-center gap-1">
-                    <span>새로고침</span>
-                    <img src={goldIcon} alt="골드" className="h-3.5 w-3.5 object-contain" />
-                    <span>{nextRefreshCost}</span>
-                  </span>
-                )}
-              </button>
+              <span className="exchange-dish" />
             </div>
-          </div>
-
-          <section className="mt-[80px]">
-            <h3 className="px-1 text-[14px] font-semibold text-[#f6d7ab]">재료 교환</h3>
-            <div className="mt-2 space-y-2">
-              {materialOffers.map((offer) => {
-                const item = byId.get(offer.receiveItemId)
-                return (
-                  <OfferRow
-                    key={offer.id}
-                    goldIcon={goldIcon}
-                    brownButtonBg={brownButtonBg}
-                    silverButtonBg={silverButtonBg}
-                    icon={item?.icon ? a(item.icon) : a(`assets/item/it/it_${offer.receiveItemId}.png`)}
-                    name={item?.name ?? offer.receiveItemId}
-                    amount={offer.receiveAmount}
-                    cost={offer.costCoins}
-                    purchased={offer.purchased}
-                    disabled={offer.purchased || coins < offer.costCoins}
-                    onBuy={() => onBuy(offer.id)}
-                  />
-                )
-              })}
+            <div className="exchange-pan exchange-pan-right">
+              <span className="exchange-strings" />
+              <div className="exchange-offer-icon">
+                {offer.kind === 'material' && offer.itemId
+                  ? <div className="exchange-material-pile">{icon(offer.itemId)}{icon(offer.itemId)}{icon(offer.itemId)}</div>
+                  : <><img src={asset('assets/particle/ticket.png')} alt="" />{offer.kind === 'refreshTicket' && <b>↻</b>}</>}
+              </div>
+              <span className="exchange-dish" />
             </div>
-          </section>
-
-          <section className="mt-6">
-            <div className="flex items-center justify-between px-1">
-              <h3 className="text-[14px] font-semibold text-[#f6d7ab]">기타 교환</h3>
-              <span className="text-[12px] text-[#f1cf95]">보유 경매권 {auctionTickets}장</span>
-            </div>
-            <div className="mt-2 space-y-2">
-              {ticketOffers.map(offer => <OfferRow key={offer.id} goldIcon={goldIcon}
-                brownButtonBg={brownButtonBg} silverButtonBg={silverButtonBg}
-                icon={a('assets/particle/ticket.png')} iconClassName="h-8 w-8" name="경매권" amount={offer.receiveAmount} unit="장" cost={offer.costCoins}
-                purchased={offer.purchased} disabled={offer.purchased || coins < offer.costCoins}
-                onBuy={() => onBuy(offer.id)} />)}
-            </div>
-          </section>
+          </motion.div>
+        </section>
+        <div className="exchange-value"><span>내 교환 가치 / 필요 가치</span><strong>{total} / {offer.requiredValue}</strong></div>
+        <div className="exchange-offer"><span>오늘의 제안</span><strong>{offerName} {offer.amount}{offer.kind === 'material' ? '개' : '장'}</strong></div>
+        <div className="exchange-selected" aria-label="저울에 올린 물건">
+          {Object.entries(selected).length === 0 ? <p>가방에서 물건을 탭하거나 왼쪽 접시로 끌어 올려 주세요.</p>
+            : Object.entries(selected).map(([id, count]) => <div key={id}><span>{itemName(id)} <small>가치 {valueOf(id)}</small></span><button type="button" onClick={() => change(id, -1)} aria-label={`${itemName(id)} 빼기`}>−</button><b>{count}</b><button type="button" onClick={() => change(id, 1)} disabled={count >= (inventory[id] ?? 0)} aria-label={`${itemName(id)} 더하기`}>+</button></div>)}
         </div>
-      </div>
-
-      {message && (
-        <motion.div
-          key={message.id}
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 8 }}
-          className="absolute left-0 right-0 bottom-6 z-[30] mx-auto w-fit rounded-full border border-[#f8d5a4]/35 bg-[rgba(24,15,6,0.9)] px-4 py-2 text-[12px] text-[#ffe4bc]"
-        >
-          {message.text}
-        </motion.div>
-      )}
-    </div>
-  )
-}
-
-function OfferRow({
-  goldIcon,
-  brownButtonBg,
-  silverButtonBg,
-  icon,
-  iconClassName = 'h-12 w-12',
-  name,
-  amount,
-  unit = '개',
-  cost,
-  purchased,
-  disabled,
-  onBuy,
-}: {
-  goldIcon: string
-  brownButtonBg: string
-  silverButtonBg: string
-  icon: string
-  iconClassName?: string
-  name: string
-  amount: number
-  unit?: '개' | '장'
-  cost: number
-  purchased: boolean
-  disabled: boolean
-  onBuy: () => void
-}) {
-  return (
-    <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-[rgba(9,12,26,0.62)] px-3 py-2">
-      <span className="flex h-12 w-12 shrink-0 items-center justify-center">
-        <img src={icon} alt={name} className={`${iconClassName} object-contain`} />
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-[14px] font-bold text-[#f4d6ad]">{name} X{amount}</p>
-      </div>
-      <button
-        type="button"
-        onClick={onBuy}
-        aria-label={purchased ? `${name} 교환 완료` : `${name} ${amount}${unit} ${cost}골드에 교환`}
-        disabled={disabled}
-        data-suppress-tap-sfx="true"
-        className={`h-9 w-[106px] rounded-lg bg-cover bg-center bg-no-repeat px-2 text-[12px] font-semibold transition ${
-          purchased
-            ? 'text-[#d2d5da]'
-            : disabled
-              ? 'text-[#9f967f]'
-              : 'text-[#f4d98a]'
-        }`}
-        style={{
-          backgroundImage: `url(${purchased ? silverButtonBg : brownButtonBg})`,
-          opacity: 1,
-        }}
-      >
-        {purchased ? '완료' : (
-          <span className="inline-flex items-center justify-center gap-1">
-            <span>교환</span>
-            <img src={goldIcon} alt="골드" className="h-3.5 w-3.5 object-contain" />
-            <span>{cost}</span>
-          </span>
-        )}
-      </button>
-    </div>
-  )
+        <button className="exchange-confirm" type="button" onClick={onComplete} disabled={!enough || barter.completed}>
+          {barter.completed ? '교환 완료' : enough ? '교환하기' : `${offer.requiredValue - total}만큼 부족`}
+        </button>
+        {enough && total > offer.requiredValue && !barter.completed && <p className="exchange-warning">초과 가치는 반환되지 않아요.</p>}
+      </>}
+      {notice && <p className="exchange-notice" role="status">{notice}</p>}
+      <section className="exchange-bag" aria-label="내 가방">
+        <h2>내 가방 <small>재료와 마법석</small></h2>
+        <div className="exchange-bag-grid">
+          {[...materials.map(item => item.id), ...stones.map(([id]) => id)].map(id => <button key={id} type="button"
+            disabled={barter?.completed || (selected[id] ?? 0) >= (inventory[id] ?? 0)}
+            aria-label={`${itemName(id)} 올리기, 가치 ${valueOf(id)}, 보유 ${inventory[id]}개`}
+            onPointerDown={event => startDrag(event, id)} onPointerMove={moveDrag} onPointerUp={endDrag}
+            onPointerCancel={() => { dragRef.current = null; setDrag(null) }}
+            onClick={event => { if (event.detail === 0) { const rect = event.currentTarget.getBoundingClientRect(); place(id, rect.left + rect.width / 2, rect.top + rect.height / 2) } }}>
+            {icon(id)}<span>{itemName(id)}</span><small>{inventory[id]}개 · {valueOf(id)}</small>
+          </button>)}
+          {!materials.length && !stones.length && <p>교환할 수 있는 물건이 없어요.</p>}
+        </div>
+      </section>
+    </main>
+    {(drag || flight) && createPortal(drag
+      ? <div className="exchange-flying" style={{ left: drag.x, top: drag.y }}>{icon(drag.id)}</div>
+      : flight && <motion.div key={flight.key} className="exchange-flying" initial={{ left: flight.x, top: flight.y, scale: 1 }}
+        animate={{ left: flight.targetX, top: flight.targetY, scale: .65 }} transition={{ duration: .35 }}
+        onAnimationComplete={() => setFlight(null)}>{icon(flight.id)}</motion.div>, document.body)}
+  </div>
 }

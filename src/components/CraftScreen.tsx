@@ -25,6 +25,7 @@ export default function CraftScreen() {
   const inventory = useAppStore((state) => state.inventory)
   const draft = useAppStore(state => state.craftDraft)
   const saveCraftDraft = useAppStore(state => state.saveCraftDraft)
+  const removeCraftBlockedCell = useAppStore(state => state.removeCraftBlockedCell)
   const [selectedSlots, setSelectedSlots] = useState<CraftSlots>(draft?.materialIds ?? [null, null, null])
   const [ratios, setRatios] = useState<CraftRatios>(draft?.ratios ?? [...INITIAL_CRAFT_RATIOS])
   const [isCraftPending, setIsCraftPending] = useState(false)
@@ -126,6 +127,11 @@ export default function CraftScreen() {
       materialIds={[first, second, third]} ratios={ratios} modifierId={modifierId} leaderShape={leaderShape}
       openCells={runePuzzle.openCells} marks={runePuzzle.marks} size={runePuzzle.size} ornament={runePuzzle.ornament} powder={runePuzzle.powder}
       initialBoard={draft ? evaluateCraftBoard(draft.placements, modifierId, leaderShape, runePuzzle) : runeBoard}
+      onRemoveBlockedCell={point => {
+        const result = removeCraftBlockedCell(point)
+        if (result.ok) setRunePuzzle(useAppStore.getState().craftDraft!.puzzle)
+        return result
+      }}
       onPlacementsChange={placements => {
         const current = useAppStore.getState().craftDraft
         if (!current) { console.error('진행 중인 세공판을 찾지 못했습니다.'); return false }

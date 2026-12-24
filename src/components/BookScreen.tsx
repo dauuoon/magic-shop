@@ -4,7 +4,7 @@ import SoftGlow from './SoftGlow'
 import ParticlesCanvas from './ParticlesCanvas'
 import TopBar from './TopBar'
 import PeopleCodex from './PeopleCodex'
-import { APPRAISER_IDS, PERSON_IDS, getPersonPreferences, hasUnreadPreferences } from '../data/appraiserRelationships'
+import { APPRAISER_IDS, OTHER_PERSON_IDS, PERSON_IDS, getPersonPreferences, hasUnreadPreferences } from '../data/appraiserRelationships'
 import { BIDDER_IDS } from '../data/bidderProfiles'
 
 export default function BookScreen() {
@@ -18,6 +18,7 @@ export default function BookScreen() {
     { label: '전체', people: PERSON_IDS },
     { label: '감정사', people: APPRAISER_IDS },
     { label: '입찰자', people: BIDDER_IDS },
+    { label: '기타', people: OTHER_PERSON_IDS },
   ] as const
   const preferenceCount = PERSON_IDS.reduce((count, id) => count + relationships[id].discoveredPreferenceIds.length, 0)
   const preferenceTotal = PERSON_IDS.reduce((count, id) => count + getPersonPreferences(id).length, 0)
@@ -63,7 +64,7 @@ export default function BookScreen() {
             </div>
           </div>
         </div>
-        <div className="mt-[20px] mb-2 flex items-center gap-2">
+        <div className="mx-auto mt-[20px] mb-2 grid w-[94%] grid-cols-4 gap-1">
           {tabs.map(({ label, people }) => (
             <button
               key={label}
@@ -71,7 +72,7 @@ export default function BookScreen() {
               onClick={() => setTab(label)}
               aria-pressed={tab === label}
               className={
-                `px-4 py-2 rounded-full text-[12px] transition-colors border ` +
+                `px-1 py-2 rounded-full whitespace-nowrap text-[12px] transition-colors border ` +
                 (tab === label
                   ? 'text-white bg-[linear-gradient(180deg,#6F49C6_0%,#8C66E8_100%)] border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_6px_18px_rgba(78,41,141,0.45)]'
                   : 'text-[#E3BD87]/80 bg-white/[0.04] border-[#6A59A8]/30 hover:bg-white/[0.08]')

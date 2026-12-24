@@ -74,7 +74,7 @@ export default function DevRemote({ screen, onSelect, bgmEnabled, onToggleBgm, v
 
   return (
     <>
-    {isOpen && <div className="fixed bottom-16 left-3 z-[60] max-h-[calc(100dvh-5rem)] w-[min(176px,calc(100vw-24px))] overflow-y-auto overscroll-contain select-none rounded-xl border border-white/10 bg-black/70 p-2 pr-3 shadow-[0_6px_30px_rgba(0,0,0,0.35)] backdrop-blur-md">
+    {isOpen && <div className="dev-remote-panel fixed bottom-16 left-3 z-[60] max-h-[calc(100dvh-5rem)] w-[min(176px,calc(100vw-24px))] overflow-y-auto overscroll-contain select-none rounded-xl border border-white/10 bg-black/70 p-2 pr-3 shadow-[0_6px_30px_rgba(0,0,0,0.35)] backdrop-blur-md">
         <div className="text-[10px] text-white/60 tracking-widest text-center">DEV</div>
         <button
           type="button"

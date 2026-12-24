@@ -1,0 +1,107 @@
+.exchange-screen {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  color: #f0d7b1;
+  background: #1c1022;
+}
+.exchange-background {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: brightness(.35) sepia(.25);
+}
+.exchange-content {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  padding: 88px 16px 30px;
+  background: radial-gradient(ellipse at 50% 25%, #b98c4a44, transparent 48%), linear-gradient(#24142666, #130d1ddd);
+}
+.exchange-content > * { max-width: 380px; margin-left: auto; margin-right: auto; }
+.exchange-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.exchange-heading strong, .exchange-heading small { display: block; }
+.exchange-heading strong { font-size: 15px; color: #f3d9a7; }
+.exchange-heading small { font-size: 11px; color: #c1a994; margin-top: 3px; }
+.exchange-heading button { border: 1px solid #bd986555; border-radius: 8px; padding: 7px 9px; font-size: 11px; background: #49304c; }
+.exchange-heading button:disabled { opacity: .5; }
+.exchange-scale { height: 200px; position: relative; margin-top: 12px; }
+.exchange-scale-light { position: absolute; inset: 0; background: radial-gradient(ellipse, #dfaa4b35, transparent 65%); }
+.exchange-scale-post {
+  position: absolute; bottom: 17px; left: calc(50% - 5px); width: 10px; height: 152px;
+  border-radius: 6px; background: linear-gradient(90deg, #705026, #e1bd73 48%, #67421e);
+  box-shadow: 0 2px 6px #000b;
+}
+.exchange-scale-post::before {
+  content: ''; position: absolute; width: 20px; height: 20px; border-radius: 50%; left: -5px; top: -4px;
+  background: radial-gradient(circle at 35% 30%, #f7d99b, #9b7236 60%, #50371e);
+}
+.exchange-scale-base {
+  position: absolute; bottom: 8px; left: 34%; width: 32%; height: 16px; border-radius: 50% 50% 5px 5px;
+  background: linear-gradient(#d5ac66, #64421f); box-shadow: 0 6px 6px #0008;
+}
+.exchange-beam-wrap { position: absolute; width: 86%; height: 165px; left: 7%; top: 24px; transform-origin: 50% 10px; }
+.exchange-beam {
+  position: absolute; top: 6px; left: 3%; width: 94%; height: 8px; border-radius: 50%;
+  background: linear-gradient(#f4d492, #9b6c32 60%, #5e3d1c); box-shadow: 0 2px 3px #0008;
+}
+.exchange-pan { position: absolute; top: 10px; width: 42%; height: 132px; }
+.exchange-pan-left { left: -7%; }
+.exchange-pan-right { right: -7%; }
+.exchange-strings {
+  position: absolute; left: 13%; top: 0; width: 74%; height: 93px;
+  border-left: 1px solid #d5b375; border-right: 1px solid #d5b375;
+  transform: perspective(90px) rotateX(-8deg);
+}
+.exchange-dish {
+  position: absolute; left: 0; bottom: 22px; width: 100%; height: 20px; border-radius: 0 0 50% 50%;
+  border-top: 3px solid #e8c988; background: linear-gradient(#d3a95f, #73502b 80%);
+  box-shadow: 0 5px 6px #0008;
+}
+.exchange-pan.is-ready .exchange-dish { box-shadow: 0 0 15px #f4cf67cc, 0 5px 6px #0008; }
+.exchange-pan-items, .exchange-offer-icon {
+  position: absolute; bottom: 39px; width: 100%; height: 55px; display: flex; align-items: flex-end; justify-content: center;
+}
+.exchange-pan-items > span { position: relative; width: 35px; margin: 0 -7px; }
+.exchange-pan-items img, .exchange-pan-items .crafted-item-icon, .exchange-offer-icon img { width: 48px; height: 48px; object-fit: contain; }
+.exchange-offer-icon > b { position: absolute; bottom: 1px; color: #fff0bc; text-shadow: 0 1px 3px #241424; }
+.exchange-material-pile { position: relative; width: 70px; height: 55px; }
+.exchange-material-pile img { position: absolute; bottom: 0; width: 38px; height: 38px; }
+.exchange-material-pile img:first-child { left: 0; }
+.exchange-material-pile img:nth-child(2) { right: 0; }
+.exchange-material-pile img:last-child { left: 16px; bottom: 13px; }
+.exchange-pan-items small { position: absolute; bottom: 0; right: -5px; color: white; text-shadow: 0 1px 3px black; }
+.exchange-value { text-align: center; margin-top: -10px; }
+.exchange-value span, .exchange-value strong { display: block; }
+.exchange-value span { font-size: 11px; color: #c7b397; }
+.exchange-value strong { font-size: 20px; color: #f7dfb0; }
+.exchange-offer { display: flex; justify-content: space-between; border-bottom: 1px solid #bd986555; padding: 10px 4px; font-size: 13px; }
+.exchange-offer span { color: #bca58b; }
+.exchange-selected { min-height: 48px; padding: 7px 4px; font-size: 12px; }
+.exchange-selected p { color: #c3ae99; }
+.exchange-selected > div { display: flex; align-items: center; gap: 10px; padding: 3px 0; }
+.exchange-selected > div > span { flex: 1; }
+.exchange-selected small { color: #b9a28d; }
+.exchange-selected button { width: 25px; height: 25px; border: 1px solid #b68b5a77; border-radius: 50%; background: #453047; font-size: 16px; }
+.exchange-selected button:disabled { opacity: .35; }
+.exchange-confirm {
+  display: block; width: 100%; padding: 10px; border: 1px solid #e0b46788; border-radius: 8px;
+  background: linear-gradient(#9b7240, #644020); color: #fff0c8; font-weight: bold; font-size: 14px;
+}
+.exchange-confirm:disabled { background: #514550; border-color: #9c85804d; color: #c9b9af; }
+.exchange-warning, .exchange-notice { margin-top: 7px; text-align: center; font-size: 11px; color: #f2c99e; }
+.exchange-bag { margin-top: 20px; border-radius: 12px; border: 1px solid #b88e6555; padding: 12px; background: linear-gradient(#4b2e3bf0, #2b1d30f0); box-shadow: inset 0 1px #e1bb7d33; }
+.exchange-bag h2 { font-size: 14px; color: #f4dcb3; }
+.exchange-bag h2 small { margin-left: 6px; font-weight: normal; color: #bca499; font-size: 11px; }
+.exchange-bag-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.exchange-bag-grid button { display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 4px 2px; border-radius: 7px; background: #1b142b99; touch-action: none; }
+.exchange-bag-grid button:disabled { opacity: .4; }
+.exchange-bag-grid button > img, .exchange-bag-grid button > .crafted-item-icon { width: 44px; height: 44px; object-fit: contain; }
+.exchange-bag-grid button > span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 10px; }
+.exchange-bag-grid button > small { font-size: 9px; color: #ccb99f; }
+.exchange-bag-grid > p { grid-column: 1 / -1; font-size: 12px; color: #c3ae99; }
+.exchange-flying { position: fixed; z-index: 9999; width: 48px; height: 48px; pointer-events: none; transform: translate(-50%, -50%); }
+.exchange-flying img, .exchange-flying .crafted-item-icon { width: 100%; height: 100%; object-fit: contain; }

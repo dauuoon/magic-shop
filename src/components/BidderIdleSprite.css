@@ -14,8 +14,7 @@
 .bidder-idle-sprite[data-bidder-id="kian"] { animation-delay: 660ms; }
 .bidder-idle-sprite[data-bidder-id="silas"] { animation-delay: 770ms; }
 
-.bidder-idle-sprite[data-bidder-id="square"],
-.bidder-idle-sprite[data-bidder-id="silas"] {
+.bidder-idle-sprite[data-bidder-id="square"] {
   --bidder-right-frame: 95.85%;
 }
 
@@ -32,7 +31,8 @@
 .bidder-profile-sprite[data-bidder-id="square"] { --profile-x: -6%; --profile-y: 7%; --profile-scale: 1.1; }
 .bidder-profile-sprite[data-bidder-id="magic"] { --profile-x: -6%; --profile-y: 8%; --profile-scale: 1.12; }
 .bidder-profile-sprite[data-bidder-id="kian"] { --profile-y: 7%; --profile-scale: 1.23; }
-.bidder-profile-sprite[data-bidder-id="silas"] { --profile-x: -4%; --profile-y: 7%; --profile-scale: 1.18; }
+.bidder-profile-sprite[data-bidder-id="silas"] { --profile-y: 18%; --profile-scale: 1.55; }
+.bidder-idle-sprite[data-bidder-id="silas"]:not(.bidder-profile-sprite) { transform: scale(1.15); }
 
 @keyframes bidder-idle-blink {
   0% { background-position: 0 0; }

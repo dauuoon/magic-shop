@@ -284,7 +284,7 @@ test('four-wide puzzles guarantee one engraving and optional ornament solutions'
       const seen = new Set()
       for (let sample = 0; sample < 100; sample++) {
         for (const roll of [0, 0.4, 0.8]) {
-          const randoms = [(sample + 0.5) / 100, roll]
+          const randoms = [roll, (sample + 0.5) / 100]
           const puzzle = createRunePuzzle(shape, () => randoms.shift() ?? roll)
           const cells = Array.from({ length: puzzle.size ** 2 }, (_, index) => [index % puzzle.size, Math.floor(index / puzzle.size)])
           seen.add(puzzle.openCells.map(point => point.join(',')).join('|'))
@@ -292,7 +292,7 @@ test('four-wide puzzles guarantee one engraving and optional ornament solutions'
           assert.equal(new Set(puzzle.openCells.map(point => point.join(','))).size, 6)
           assert.equal(puzzle.marks.length, 1)
           assert.equal(puzzle.size, 4)
-          assert.equal(Boolean(puzzle.ornament), sample < 50)
+          assert.equal(Boolean(puzzle.ornament), roll < .3 || roll >= .6 && roll < .9)
           if (puzzle.ornament) assert.notDeepEqual(puzzle.ornament.position, puzzle.marks[0].position)
           const solutions = new Set()
           const options = new Set()
@@ -340,9 +340,57 @@ test('four-wide puzzles guarantee one engraving and optional ornament solutions'
       assert.match(markup, /솥으로 옮기기/)
     }
     for (const [roll, kind] of [[0, 'butterfly'], [.25, 'feather'], [.5, 'shell'], [.75, 'vine']]) {
-      const puzzle = createRunePuzzle('corner', () => roll, 1)
+      const randoms = [0, 0, 0, 0, 0, 0, 0, roll]
+      const puzzle = createRunePuzzle('corner', () => randoms.shift() ?? 0)
       assert.equal(puzzle.ornament.kind, kind)
-      assert.equal(createRunePuzzle('corner', () => roll, 0).ornament, null)
+    }
+  } finally {
+    await vite.close()
+  }
+})
+
+test('puzzle probabilities and dual-bonus layouts honor rotation requirements', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { createRunePuzzle, canPlaceOpenRune, runeCells, parseRunePuzzle } = await vite.ssrLoadModule('/src/lib/runeBoard.ts')
+    const counts = [0, 0, 0, 0]
+    for (let i = 0; i < 100; i++) {
+      const randoms = [(i + .5) / 100]
+      const puzzle = createRunePuzzle('corner', () => randoms.shift() ?? .5)
+      counts[puzzle.ornament ? puzzle.powder ? 2 : 0 : puzzle.powder ? 1 : 3]++
+    }
+    assert.deepEqual(counts, [30, 30, 30, 10])
+    for (const [roll, amount] of [[0, 10], [.25, 30], [.5, 60], [.75, 90]]) {
+      const randoms = [.4, 0, 0, 0, 0, 0, 0, 0, roll]
+      const powder = createRunePuzzle('corner', () => randoms.shift() ?? 0).powder
+      assert.equal(powder.amount, amount)
+      assert.equal('type' in powder, false)
+    }
+    for (const shape of ['corner', 'line']) for (const rotationRequired of [false, true]) {
+      for (let sample = 0; sample < 20; sample++) {
+        const values = [.7, 0, 0, 0, 0, rotationRequired ? 0 : .9]
+        const puzzle = createRunePuzzle(shape, () => values.shift() ?? (sample + .5) / 20)
+        assert.deepEqual(parseRunePuzzle(puzzle, shape), puzzle)
+        const targets = [puzzle.marks[0].position, puzzle.ornament.position, puzzle.powder.position]
+        const score = turns => {
+          let best = 0
+          for (const anchor of puzzle.openCells) {
+            const leader = { materialId: 'leader', anchor, turns }
+            if (!canPlaceOpenRune(leader, [], 'leader', shape, puzzle.openCells, 4)) continue
+            const occupied = runeCells(leader, 'leader', shape)
+            const rest = puzzle.openCells.filter(point => !occupied.some(cell => cell.join() === point.join()))
+            for (const first of rest) for (const second of rest) {
+              if (first === second) continue
+              const covered = [...occupied, first, second]
+              const found = targets.map(target => covered.some(point => point.join() === target.join()))
+              if (found[0]) best = Math.max(best, Number(found[1]) + Number(found[2]))
+            }
+          }
+          return best
+        }
+        assert.equal(score(0), rotationRequired ? 1 : 2)
+        if (rotationRequired) assert.equal(score(1), 2)
+      }
     }
   } finally {
     await vite.close()
@@ -357,10 +405,10 @@ test('powder cells show stars and change to the covered style under a block', as
     const ids = ['flower', 'wind', 'star']
     const puzzle = {
       size: 4, openCells: [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1]],
-      marks: [{ position: [0, 1], effect: 'ward' }], powder: { amount: 30, position: [1, 1] },
+      marks: [{ position: [0, 1], effect: 'ward' }], powder: { amount: 30, position: [1, 1], type: 'ripple' },
     }
     const props = { materialIds: ids, ratios: [40, 30, 30], modifierId: ids[0], leaderShape: 'corner',
-      ...puzzle, onBack() {}, onContinue() {} }
+      ...puzzle, onRemoveBlockedCell() {}, onBack() {}, onContinue() {} }
     const empty = renderToStaticMarkup(React.createElement(RuneBoardScreen, { ...props, initialBoard: null }))
     const board = evaluateCraftBoard([{ materialId: 'flower', anchor: [0, 0], turns: 0 }], ids[0], 'corner', puzzle)
     const covered = renderToStaticMarkup(React.createElement(RuneBoardScreen, { ...props, initialBoard: board }))
@@ -370,6 +418,15 @@ test('powder cells show stars and change to the covered style under a block', as
     assert.match(icon, /fill="currentColor"/)
     assert.match(icon, /<path /)
     assert.doesNotMatch(icon, /<circle /)
+    assert.match(empty, /class="rune-remove-hint"/)
+    assert.match(empty, /가루 30%/)
+    assert.doesNotMatch(empty, /사파이어/)
+    const { default: StonePowderPainter } = await vite.ssrLoadModule('/src/components/StonePowderPainter.tsx')
+    const painter = renderToStaticMarkup(React.createElement(StonePowderPainter, {
+      materialIds: ids, modifierMaterialId: ids[0], liquidSnapshot: 'data:image/png;base64,aGVsbG8=',
+      runeBoard: board, frame: 'classic', paint: null, capacity: 30, onChange() {}, onDraggingChange() {},
+    }))
+    for (const name of ['오로라', '실버', '골드', '사파이어', '루비']) assert.match(painter, new RegExp(`aria-label="${name} 가루"`))
   } finally {
     await vite.close()
   }

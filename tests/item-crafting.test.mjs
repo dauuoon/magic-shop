@@ -343,15 +343,16 @@ test('powder marks grant only the covered amount and persist with the craft draf
     const { createRunePuzzle, evaluateCraftBoard, parseCraftRuneBoard, parseRunePuzzle } = await vite.ssrLoadModule('/src/lib/runeBoard.ts')
     let { default: store } = await vite.ssrLoadModule('/src/lib/store.ts')
     for (const [roll, amount] of [[0, 10], [.25, 30], [.5, 60], [.75, 90]]) {
-      const randoms = [.9, 0, 0, 0, 0, 0, 0, .1, 0, roll]
+      const randoms = [.4, 0, 0, 0, 0, 0, 0, 0, roll, 0]
       const generated = createRunePuzzle('corner', () => randoms.shift() ?? 0)
       assert.equal(generated.powder.amount, amount)
       assert.deepEqual(parseRunePuzzle(generated, 'corner'), generated)
       assert.notDeepEqual(generated.powder.position, generated.marks[0].position)
     }
-    const absentRandoms = [.9, 0, 0, 0, 0, 0, 0, .5]
+    const absentRandoms = [.95]
     assert.equal(createRunePuzzle('corner', () => absentRandoms.shift() ?? 0).powder, null)
-    const both = createRunePuzzle('corner', () => 0)
+    const bothRandoms = [.7]
+    const both = createRunePuzzle('corner', () => bothRandoms.shift() ?? 0)
     assert.ok(both.ornament && both.powder)
     assert.notDeepEqual(both.powder.position, both.ornament.position)
     assert.deepEqual(parseRunePuzzle(both, 'corner'), both)
@@ -478,6 +479,108 @@ test('painted glitter paths persist independently of the marked block and remain
     const { getAppraisal } = await vite.ssrLoadModule('/src/data/trade.ts')
     const item = store.getState().craftedItems[created[0]]
     assert.equal(getAppraisal(item), getAppraisal({ ...item, glowType: null }) + 10)
+  } finally {
+    if (vite) await vite.close()
+    delete globalThis.localStorage
+  }
+})
+
+test('stone bag detail orders feature tags and omits the redundant labels', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { default: store } = await vite.ssrLoadModule('/src/lib/store.ts')
+    const { default: InventoryScreen } = await vite.ssrLoadModule('/src/components/InventoryScreen.tsx')
+    const state = store.getInitialState()
+    const id = 'crafted_test_stone'
+    state.craftedItems = { [id]: {
+      id, name: '테스트 마법석', category: '기타', craftedMaterialIds: ['flower', 'wind', 'star'],
+      modifierMaterialId: 'flower', liquidSnapshot: 'data:image/png;base64,aGVsbG8=', rarity: 'rare', frame: 'classic',
+      glowType: 'silver', runeBoard: { size: 4, placements: [], effects: ['ward'], paths: [], ornament: 'butterfly' },
+    } }
+    state.inventory = { [id]: 1 }
+    state.bagSelectedItemId = id
+    state.stoneAppraisals = {}
+    const html = renderToStaticMarkup(React.createElement(InventoryScreen)).replace(/<!--.*?-->/g, '')
+    const detail = html.slice(html.indexOf('테스트 마법석 ('))
+    const labels = ['레어</span>', '육각형</span>', '보호</span>', '실버 가루</span>', '은빛 나비 장식</span>']
+    const positions = labels.map(label => detail.indexOf(label))
+    assert.ok(positions.every(index => index >= 0))
+    assert.deepEqual(positions, [...positions].sort((a, b) => a - b))
+    assert.doesNotMatch(detail, />기타<\/span>|육각형 틀|세공 ·|세공 효과 ·|미감정|경매 출품 · 경매권 1장/)
+    assert.match(detail, />경매 출품<\/button>/)
+    state.stoneAppraisals = { [id]: { status: 'completed', buyerId: 'edwin', basePrice: 100, finalPrice: 100, bonusFeature: null, bonusAmount: 0, outcome: 'different' } }
+    assert.match(renderToStaticMarkup(React.createElement(InventoryScreen)).replace(/<!--.*?-->/g, ''), /감정가 100G/)
+  } finally {
+    await vite.close()
+  }
+})
+
+test('blocked cell removal persists atomically and legacy powder permits any chosen color', async () => {
+  const saved = new Map()
+  let fail = false
+  globalThis.localStorage = {
+    getItem: key => saved.get(key) ?? null,
+    setItem: (key, value) => { if (fail) throw new Error('storage unavailable'); saved.set(key, String(value)) },
+    removeItem: key => saved.delete(key),
+  }
+  const ids = ['flower', 'wind', 'star']
+  const puzzle = { size: 4, openCells: [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1]],
+    marks: [{ position: [0, 1], effect: 'ward' }], ornament: null, powder: { position: [2, 0], amount: 10, type: 'gold' } }
+  const placements = [
+    { materialId: 'flower', anchor: [0, 0], turns: 0 },
+    { materialId: 'wind', anchor: [2, 0], turns: 0 },
+    { materialId: 'star', anchor: [2, 1], turns: 0 },
+  ]
+  const draft = { materialIds: ids, ratios: [40, 30, 30], modifierId: ids[0], leaderShape: 'corner', targetTenths: 343,
+    puzzle, placements, rotationPurchased: false }
+  let vite
+  try {
+    vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+    let { default: store } = await vite.ssrLoadModule('/src/lib/store.ts')
+    store.setState({ coins: 99, inventory: { flower: 1, wind: 1, star: 1 } })
+    assert.equal(store.getState().saveCraftDraft(draft).ok, true)
+    assert.equal(store.getState().removeCraftBlockedCell([3, 0]).reason, 'insufficientCoins')
+    assert.equal(store.getState().saveCraftDraft({ ...draft, puzzle: { ...puzzle, openCells: [...puzzle.openCells, [3, 0]] } }).reason, 'invalidSelection')
+    assert.equal(store.getState().saveCraftDraft({ ...draft, glowPaint: { type: 'silver', points: [[300, 400]] } }).ok, true)
+    store.setState({ coins: 150 })
+    const previous = saved.get('spiria.game-state.v1')
+    fail = true
+    assert.equal(store.getState().removeCraftBlockedCell([3, 0]).reason, 'storage')
+    assert.equal(store.getState().coins, 150)
+    assert.equal(store.getState().craftDraft.puzzle.openCells.length, 6)
+    assert.equal(saved.get('spiria.game-state.v1'), previous)
+    fail = false
+    assert.equal(store.getState().removeCraftBlockedCell([3, 0]).ok, true)
+    assert.equal(store.getState().coins, 50)
+    assert.equal(store.getState().removeCraftBlockedCell([3, 0]).reason, 'invalidSelection')
+    assert.equal(store.getState().removeCraftBlockedCell([0, 0]).reason, 'invalidSelection')
+    assert.equal(store.getState().removeCraftBlockedCell([4, 0]).reason, 'invalidSelection')
+    assert.equal(store.getState().removeCraftBlockedCell([3, 1]).reason, 'insufficientCoins')
+    await vite.close()
+    vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+    ;({ default: store } = await vite.ssrLoadModule('/src/lib/store.ts'))
+    assert.equal(store.getState().coins, 50)
+    assert.deepEqual(store.getState().craftDraft.puzzle.openCells.at(-1), [3, 0])
+    assert.equal(store.getState().craftDraft.glowPaint.type, 'silver')
+    const { evaluateCraftBoard, parseCraftRuneBoard, canPlaceOpenRune } = await vite.ssrLoadModule('/src/lib/runeBoard.ts')
+    assert.equal(canPlaceOpenRune({ materialId: 'flower', anchor: [3, 0], turns: 1 }, [], 'flower', 'corner', store.getState().craftDraft.puzzle.openCells, 4), true)
+    const { parseCraftDraft } = await vite.ssrLoadModule('/src/lib/craftDraft.ts')
+    assert.ok(parseCraftDraft({ ...draft, placements: [{ materialId: 'flower', anchor: [1, 0], turns: 1 }] }))
+    store.setState({ coins: 150 })
+    assert.equal(store.getState().removeCraftBlockedCell([3, 1]).ok, true)
+    assert.equal(store.getState().coins, 50)
+    const board = evaluateCraftBoard(store.getState().craftDraft.placements, ids[0], 'corner', store.getState().craftDraft.puzzle)
+    assert.deepEqual(parseCraftRuneBoard(board, ids, ids[0]), board)
+    const result = store.getState().craftItemFromMaterials(ids, draft.ratios, 'data:image/png;base64,aGVsbG8=', 'flower', 343, board, 343, 'classic', undefined, store.getState().craftDraft.glowPaint)
+    assert.equal(result.ok, true)
+    assert.equal(store.getState().craftedItems[result.itemId].glowType, 'silver')
+    assert.equal(store.getState().craftedItems[result.itemId].runeBoard.openCells.length, 8)
+    await vite.close()
+    vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+    ;({ default: store } = await vite.ssrLoadModule('/src/lib/store.ts'))
+    assert.equal(store.getState().craftedItems[result.itemId].runeBoard.openCells.length, 8)
+    assert.equal(store.getState().saveCraftDraft(draft).ok, true)
+    assert.equal(store.getState().saveCraftDraft(null).ok, true)
   } finally {
     if (vite) await vite.close()
     delete globalThis.localStorage

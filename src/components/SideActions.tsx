@@ -1,4 +1,5 @@
 import { motion } from 'framer-motion'
+import type { ReactNode } from 'react'
 import useAppStore from '../lib/store'
 import { useSceneViewportWidth } from '../lib/screenEditor'
 import { DUNGEONS } from '../data/dungeons'
@@ -8,7 +9,7 @@ import { EXPEDITION_SKIP_TRACE_COST } from '../data/progression'
 import { PERSON_IDS, hasUnreadPreferences } from '../data/appraiserRelationships'
 
 type ActionItem = {
-  id: string
+  id: 'expedition' | 'order' | 'bag' | 'book'
   label: string
   icon: string
 }
@@ -20,8 +21,32 @@ const items: ActionItem[] = [
   { id: 'book', label: '도감', icon: 'assets/particle/book_icon.png' },
 ]
 
-export default function SideActions() {
-  const a = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`
+export function SideActionPanel({ compact, children }: { compact: boolean; children: ReactNode }) {
+  return <div className={`rounded-2xl bg-[rgba(10,12,30,0.50)] border border-white/10 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_16px_32px_rgba(0,0,0,0.45)] ${compact ? 'px-2.5 py-3' : 'px-3 py-3.5'}`}>
+    <div className={`flex flex-col items-center ${compact ? 'gap-2.5' : 'gap-3'}`}>{children}</div>
+  </div>
+}
+
+export function SideActionButton({ label, icon, badge, compact, onClick, tutorialTarget }: {
+  label: string; icon: string; badge: boolean; compact: boolean; onClick: () => void; tutorialTarget?: string
+}) {
+  return <motion.button type="button" whileTap={{ scale: 0.96 }}
+    className="group flex flex-col items-center gap-0.5 pointer-events-auto select-none"
+    aria-label={label} data-tutorial-target={tutorialTarget} onClick={onClick}>
+    <span className={`relative rounded-full bg-transparent flex items-center justify-center ${compact ? 'h-[42px] w-[42px]' : 'h-[46px] w-[46px]'}`}>
+      <span aria-hidden className="pointer-events-none absolute -inset-1 rounded-full bg-[radial-gradient(closest-side,rgba(8,10,22,0.95),rgba(8,10,22,0)_70%)] blur-[12px]" />
+      {badge && <span role="img" aria-label="새 알림"
+        className="absolute top-[4px] right-[3px] w-[16px] h-[16px] rounded-full bg-[#DE4E57] flex items-center justify-center shadow-[0_2px_6px_rgba(0,0,0,0.5)] z-10 transform-gpu will-change-transform origin-top animate-[bell7_7s_ease-in-out_infinite]">
+        <span aria-hidden="true" className="text-white text-[10px] font-extrabold leading-none">!</span>
+      </span>}
+      <img src={`${import.meta.env.BASE_URL}${icon}`} alt="" aria-hidden
+        className={`object-contain drop-shadow-[0_0_14px_rgba(8,10,22,0.6)] ${compact ? 'h-8 w-8' : 'h-9 w-9'}`} draggable={false} />
+    </span>
+    <span className={`whitespace-nowrap text-[#ac8a7a] font-semibold leading-none drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)] ${compact ? 'text-[13px]' : 'text-[14px]'}`}>{label}</span>
+  </motion.button>
+}
+
+export default function SideActions({ children }: { children: ReactNode }) {
   const isCompactViewport = useSceneViewportWidth() <= 360
   const setScreen = useAppStore(s => s.setScreen)
   const relationships = useAppStore(s => s.appraiserRelationships)
@@ -54,56 +79,16 @@ export default function SideActions() {
   }
 
   return (
-    <div className="absolute z-10 pointer-events-none" style={{ left: isCompactViewport ? 10 : 13, top: isCompactViewport ? 100 : 109 }}>
-      <div className={`rounded-2xl bg-[rgba(10,12,30,0.50)] border border-white/10 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_16px_32px_rgba(0,0,0,0.45)] ${isCompactViewport ? 'px-2.5 py-3' : 'px-3 py-3.5'}`}>
-        <div className={`flex flex-col items-center ${isCompactViewport ? 'gap-2.5' : 'gap-3'}`}>
+    <div className="absolute z-10 pointer-events-none flex items-end justify-between" style={{ left: isCompactViewport ? 10 : 13, right: isCompactViewport ? 10 : 13, top: isCompactViewport ? 100 : 109 }}>
+      <SideActionPanel compact={isCompactViewport}>
           {items.map((it) => (
-            <motion.button
-              key={it.id}
-              type="button"
-              whileTap={{ scale: 0.96 }}
-              className="group flex flex-col items-center gap-0.5 pointer-events-auto select-none"
-              aria-label={it.label}
-              data-tutorial-target={it.id === 'book' ? 'codex' : undefined}
-              onClick={
-                it.id === 'book'
-                  ? () => setScreen('book')
-                  : it.id === 'expedition'
-                  ? () => setScreen('expedition')
-                  : it.id === 'order'
-                  ? () => setScreen('craft')
-                  : it.id === 'bag'
-                  ? () => setScreen('bag')
-                  : undefined
-              }
-            >
-              <span className={`relative rounded-full bg-transparent flex items-center justify-center ${isCompactViewport ? 'h-[42px] w-[42px]' : 'h-[46px] w-[46px]'}`}>
-                <span
-                  aria-hidden
-                  className="pointer-events-none absolute -inset-1 rounded-full bg-[radial-gradient(closest-side,rgba(8,10,22,0.95),rgba(8,10,22,0)_70%)] blur-[12px]"
-                />
-                {badges[it.id] && (
-                  <span
-                    aria-hidden
-                    className="absolute top-[4px] right-[3px] w-[16px] h-[16px] rounded-full bg-[#DE4E57] flex items-center justify-center shadow-[0_2px_6px_rgba(0,0,0,0.5)] z-10 transform-gpu will-change-transform origin-top animate-[bell7_7s_ease-in-out_infinite]"
-                  >
-                    <span className="text-white text-[10px] font-extrabold leading-none">!</span>
-                  </span>
-                )}
-                <img
-                  src={a(it.icon)}
-                  alt={it.label}
-                  className={`object-contain drop-shadow-[0_0_14px_rgba(8,10,22,0.6)] ${isCompactViewport ? 'h-8 w-8' : 'h-9 w-9'}`}
-                  draggable={false}
-                />
-              </span>
-              <span className={`whitespace-nowrap text-[#ac8a7a] font-semibold leading-none drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)] ${isCompactViewport ? 'text-[13px]' : 'text-[14px]'}`}>
-                {it.label}
-              </span>
-            </motion.button>
+            <SideActionButton key={it.id} label={it.label} icon={it.icon} badge={badges[it.id]}
+              compact={isCompactViewport} tutorialTarget={it.id === 'book' ? 'codex' : undefined}
+              onClick={() => setScreen(it.id === 'order' ? 'craft' : it.id)}
+            />
           ))}
-        </div>
-      </div>
+      </SideActionPanel>
+      {children}
     </div>
   )
 }

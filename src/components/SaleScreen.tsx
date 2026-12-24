@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent } from 'react'
-import { motion, useReducedMotion } from 'framer-motion'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { STONE_FRAMES } from '../data/itemCrafting'
 import type { CraftedItemDef } from '../data/itemCrafting'
-import { BUYERS, TRADE_SETTINGS } from '../data/trade'
+import { BUYERS, getOwnedTradeStones, TRADE_SETTINGS } from '../data/trade'
 import type { AppraisalChoice, BuyerFeature, BuyerId, StoneAppraisal } from '../data/trade'
 import { CRAFTING_MATERIALS } from '../data/items'
-import { getAppraiserClue } from '../data/appraiserRelationships'
+import { APPRAISER_IDS, getAppraiserClue } from '../data/appraiserRelationships'
 import type { PreferenceDiscovery } from '../data/appraiserRelationships'
 import { RUNE_EFFECT_NAMES } from '../lib/runeBoard'
 import { getOrnamentFocus, STONE_ORNAMENTS } from '../data/stoneOrnaments'
@@ -70,6 +70,7 @@ export default function SaleScreen() {
   const appraisals = useAppStore(state => state.stoneAppraisals)
   const auction = useAppStore(state => state.auction)
   const buyerId = useAppStore(state => state.buyerId)
+  const selectAppraiser = useAppStore(state => state.selectAppraiser)
   const relationships = useAppStore(state => state.appraiserRelationships)
   const selectedId = useAppStore(state => state.tradeItemId)
   const setSelectedId = useAppStore(state => state.setTradeItemId)
@@ -78,18 +79,49 @@ export default function SaleScreen() {
   const [ready, setReady] = useState(false)
   const [marketError, setMarketError] = useState('')
   const [expiryError, setExpiryError] = useState('')
+  const [switchError, setSwitchError] = useState('')
   const [preferenceNotice, setPreferenceNotice] = useState<PreferenceNotice | null>(null)
   const [reaction, setReaction] = useState<Reaction>({ expression: 'idle', speech: getAppraiserClue(buyerId, relationships[buyerId]), tone: 'neutral' })
   const [sceneHeight, setSceneHeight] = useState(SCENE_DESIGN_HEIGHT)
+  const [direction, setDirection] = useState(1)
+  const reducedMotion = useReducedMotion()
   const screenRef = useRef<HTMLDivElement>(null)
   const targetRef = useRef<HTMLDivElement>(null)
   const visited = useRef(false)
-  const stones = useMemo(() => Object.entries(craftedItems).filter(([id, item]) =>
-    Boolean(item.liquidSnapshot) && (inventory[id] ?? 0) > 0), [craftedItems, inventory])
+  const stones = useMemo(() => getOwnedTradeStones(craftedItems, inventory), [craftedItems, inventory])
   const reservedId = auction.active?.status === 'pending' ? auction.active.itemId : undefined
   const selected = stones.find(([id]) => id === selectedId && id !== reservedId)
   const displayBuyer = selected ? appraisals[selected[0]]?.buyerId ?? buyerId : buyerId
+  const switchLocked = Boolean(selected && appraisals[selected[0]]?.status === 'pending')
+  const slideVariants = {
+    enter: (step: number) => ({ x: reducedMotion ? '0%' : `${step * 100}%`, opacity: reducedMotion ? 1 : .7 }),
+    center: { x: '0%', opacity: 1 },
+    exit: (step: number) => ({ x: reducedMotion ? '0%' : `${step * -100}%`, opacity: reducedMotion ? 1 : .7 }),
+  }
+  const switchBuyer = (step: number) => {
+    const sound = new Audio(asset('assets/sound/slide.mp3'))
+    sound.volume = 0.8
+    void sound.play().catch((error: unknown) => console.warn('감정사 전환 효과음을 재생하지 못했습니다.', error))
+    const index = APPRAISER_IDS.indexOf(displayBuyer)
+    const next = APPRAISER_IDS[(index + step + APPRAISER_IDS.length) % APPRAISER_IDS.length]
+    const result = selectAppraiser(next)
+    if (!result.ok) {
+      setSwitchError(result.reason === 'locked' ? '진행 중인 감정이 있어요.' : '감정사 선택을 저장하지 못했어요. 다시 시도해 주세요.')
+      return
+    }
+    const unappraised = selected && !appraisals[selected[0]] ? selected[1] : undefined
+    setDirection(step)
+    setSwitchError('')
+    setReaction({ expression: unappraised ? 'focus' : 'idle', speech: getAppraiserClue(next, relationships[next], unappraised), tone: 'neutral' })
+  }
 
+  useEffect(() => {
+    for (const id of APPRAISER_IDS) {
+      const image = new Image()
+      image.onerror = () => console.error('감정사 배경을 불러오지 못했습니다.', BUYERS[id].background)
+      image.src = asset(BUYERS[id].background)
+    }
+  }, [])
   useEffect(() => {
     const screen = screenRef.current
     if (!screen) return
@@ -127,14 +159,29 @@ export default function SaleScreen() {
   }, [appraisals, selectedId])
 
   return <div ref={screenRef} className="sale-screen" style={{ '--sale-scene-height': `${sceneHeight}px` } as CSSProperties}>
-    <img className="sale-background" src={asset('assets/background/sell_back.png')} alt="" draggable={false} data-screen-editor-background />
+    <AnimatePresence initial={false} custom={direction}>
+      <motion.img key={displayBuyer} className="sale-background" src={asset(BUYERS[displayBuyer].background)} alt="" draggable={false}
+        data-screen-editor-background custom={direction} variants={slideVariants} initial="enter" animate="center" exit="exit"
+        transition={{ duration: reducedMotion ? 0 : .35, ease: 'easeInOut' }} />
+    </AnimatePresence>
     <TopBar title="마법석 감정" onBack={returnFromTrade} />
     <main className="sale-layout">
       <section className="sale-meeting" aria-label="감정사">
-        <div className={`sale-appraiser is-${displayBuyer} is-${reaction.expression}`} role="img"
-          aria-label={`${BUYERS[displayBuyer].name} 표정: ${expressionNames[reaction.expression]}`}>
-          <span className="sale-appraiser-portrait" style={{ backgroundImage: `url("${asset(reaction.expression === 'idle'
-            ? BUYERS[displayBuyer].idlePortrait : BUYERS[displayBuyer].portrait)}")` }} />
+        <div className="sale-appraiser-carousel">
+          <button type="button" className="sale-appraiser-arrow" aria-label="이전 감정사" data-suppress-tap-sfx="true" disabled={switchLocked} onClick={() => switchBuyer(-1)}>‹</button>
+          <div className="sale-appraiser-viewport">
+            <AnimatePresence initial={false} custom={direction}>
+              <motion.div key={displayBuyer} className="sale-appraiser-slide" custom={direction} variants={slideVariants}
+                initial="enter" animate="center" exit="exit" transition={{ duration: reducedMotion ? 0 : .35, ease: 'easeInOut' }}>
+                <div className={`sale-appraiser is-${displayBuyer} is-${reaction.expression}`} role="img"
+                  aria-label={`${BUYERS[displayBuyer].name} 표정: ${expressionNames[reaction.expression]}`}>
+                  <span className="sale-appraiser-portrait" style={{ backgroundImage: `url("${asset(reaction.expression === 'idle'
+                    ? BUYERS[displayBuyer].idlePortrait : BUYERS[displayBuyer].portrait)}")` }} />
+                </div>
+              </motion.div>
+            </AnimatePresence>
+          </div>
+          <button type="button" className="sale-appraiser-arrow" aria-label="다음 감정사" data-suppress-tap-sfx="true" disabled={switchLocked} onClick={() => switchBuyer(1)}>›</button>
         </div>
         <div className={`sale-speech is-${reaction.tone}`} role="status">
           <svg className="sale-speech-tail" viewBox="0 0 24 12" aria-hidden="true"><path d="M1 11 L12 1 L23 11" /></svg>
@@ -150,6 +197,7 @@ export default function SaleScreen() {
       </section>
       <section className="sale-counter" aria-label="감정대">
         {marketError && <p className="sale-error" role="alert">{marketError}</p>}
+        {switchError && <p className="sale-error" role="alert">{switchError}</p>}
         {expiryError && <div className="sale-expiry-error">
           <p className="sale-error" role="alert">{expiryError}</p>
           <div className="sale-actions"><button type="button" onClick={finishExpiredAppraisals}>가격표 저장 다시 시도</button></div>
@@ -157,9 +205,9 @@ export default function SaleScreen() {
         <div ref={targetRef} className="trade-stone-target" aria-hidden />
         {selected ? <AppraiseStone key={selected[0]} id={selected[0]} item={selected[1]} ready={ready} onReaction={setReaction}
           onDiscover={discoveries => setPreferenceNotice({ text: `${BUYERS[discoveries[0].buyerId].name}의 취향 발견 · ${discoveries.map(discovery => discovery.label).join(' · ')}` })} />
-          : <div className="sale-counter-empty">
-            <span>{selectedId === reservedId ? '경매가 진행 중인 마법석이에요.' : stones.length ? '✦ 마법석을 올려주세요 ✦' : '감정할 마법석이 없어요'}</span>
-          </div>}
+          : (selectedId === reservedId && reservedId || stones.length > 0) ? <div className="sale-counter-empty">
+            <span>{selectedId === reservedId && reservedId ? '경매가 진행 중인 마법석이에요.' : '✦ 마법석을 올려주세요 ✦'}</span>
+          </div> : null}
         <div className="sale-bottom is-empty">
           <TradeStoneBag items={stones} selectedId={selected?.[0] ?? null} appraisals={appraisals} targetRef={targetRef}
             reservedId={reservedId} onSelect={setSelectedId} />

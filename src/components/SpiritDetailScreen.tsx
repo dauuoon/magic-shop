@@ -17,6 +17,7 @@ import AppraiserAffinityHearts from './AppraiserAffinityHearts'
 import BidderIdleSprite from './BidderIdleSprite'
 import './AppraiserIdleSprite.css'
 import './SpiritDetailScreen.css'
+import { ROWEN } from '../data/rowen'
 
 const appraiserIntroductions: Record<BuyerId, string> = {
   serena: '안녕하세요.\n마법석을 차근차근 살펴보는 감정사 세레나예요.',
@@ -25,7 +26,8 @@ const appraiserIntroductions: Record<BuyerId, string> = {
 
 export default function SpiritDetailScreen() {
   const selectedAppraiserId = useAppStore(state => state.selectedAppraiserId)
-  return selectedAppraiserId
+  const selectedRowen = useAppStore(state => state.selectedRowen)
+  return selectedRowen ? <AppraiserDetailScreen buyer="rowen" /> : selectedAppraiserId
     ? <AppraiserDetailScreen buyer={selectedAppraiserId} />
     : <SpiritDetailContent />
 }
@@ -43,9 +45,9 @@ export function AppraiserDetailScreen({ buyer }: { buyer: PersonId }) {
   const [typedLine, setTypedLine] = useState('')
   const [feedback, setFeedback] = useState('')
   const a = (path: string) => `${import.meta.env.BASE_URL}${path}`
-  const name = isBidderId(buyer) ? getBidder(buyer).name : BUYERS[buyer].name
-  const introduction = isBidderId(buyer) ? BIDDER_PROFILES[buyer].introduction : appraiserIntroductions[buyer]
-  const occupation = isBidderId(buyer) ? '입찰자' : '감정사'
+  const name = buyer === 'rowen' ? ROWEN.name : isBidderId(buyer) ? getBidder(buyer).name : BUYERS[buyer].name
+  const introduction = buyer === 'rowen' ? ROWEN.introduction : isBidderId(buyer) ? BIDDER_PROFILES[buyer].introduction : appraiserIntroductions[buyer]
+  const occupation = buyer === 'rowen' ? ROWEN.occupation : isBidderId(buyer) ? '입찰자' : '감정사'
   const count = conversations.dayKey === todayKey ? conversations.counts[buyer] ?? 0 : 0
   const isTalkLimitReached = count >= APPRAISER_CONVERSATION_DAILY_LIMIT
 
@@ -117,7 +119,14 @@ export function AppraiserDetailScreen({ buyer }: { buyer: PersonId }) {
             transition={{ duration: 3.4, ease: 'easeInOut', repeat: Infinity }}
             style={{ background: 'radial-gradient(circle, rgba(226,181,137,0.35), rgba(226,181,137,0.08) 54%, transparent 74%)' }}
           />
-          {isBidderId(buyer) ? <motion.span
+          {buyer === 'rowen' ? <motion.span
+            role="img"
+            aria-label={`${name} 기본 초상`}
+            className="relative z-10 block h-[180px] w-[180px] drop-shadow-[0_12px_24px_rgba(0,0,0,0.45)]"
+            animate={{ y: [10, 7, 10] }}
+            transition={{ duration: 2.8, ease: 'easeInOut', repeat: Infinity }}
+          ><span aria-hidden="true" className="bidder-idle-sprite h-full w-full" style={{ backgroundImage: `url("${a(ROWEN.portrait)}")` }} /></motion.span>
+            : isBidderId(buyer) ? <motion.span
             role="img"
             aria-label={`${name} 기본 초상`}
             className="relative z-10 block h-[180px] w-[180px] drop-shadow-[0_12px_24px_rgba(0,0,0,0.45)]"
@@ -155,6 +164,7 @@ export function AppraiserDetailScreen({ buyer }: { buyer: PersonId }) {
         </div>
         <section className="mt-5 min-h-[218px] rounded-2xl border border-[#d6b77a66] bg-[#09071188] px-5 py-4 text-left">
           <h2 className="mb-2 text-center text-[16px] font-semibold tracking-wide text-[#e4c18e]">· 발견한 취향 ·</h2>
+          {buyer === 'rowen' ? <p className="py-2 text-center text-[14px] text-white/60">아직 등록된 취향이 없어요.</p> :
           <ul className="m-0 list-none divide-y divide-[#d6b77a33] p-0 text-[14px] leading-relaxed text-white/85">
             {([
               ['material', '좋아하는 재료'], ['frame', '좋아하는 형태'],
@@ -179,7 +189,7 @@ export function AppraiserDetailScreen({ buyer }: { buyer: PersonId }) {
                   </span>)}
               </div>
             </li>)}
-          </ul>
+          </ul>}
         </section>
         {error && <div className="mt-3 text-[12px] text-[#ffb5a8]" role="alert">
           <p>{error}</p>

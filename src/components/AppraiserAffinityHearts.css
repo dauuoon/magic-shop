@@ -27,10 +27,9 @@
   animation: appraiser-heart-pulse 2.8s ease-in-out infinite;
 }
 
-.appraiser-affinity-hearts > span.is-filled {
-  color: #e8bb7e;
-  text-shadow: 0 0 8px #c28a4f88;
-}
+.appraiser-affinity-heart { display: block; width: 1em; height: 1em; overflow: visible; }
+.appraiser-affinity-heart-fill { fill: #e8bb7e; }
+.appraiser-affinity-heart-outline { fill: none; stroke: #d7bc96; stroke-width: 1.5; stroke-linejoin: round; }
 
 @keyframes appraiser-heart-pulse {
   0%, 100% { transform: scale(1); opacity: 0.88; }

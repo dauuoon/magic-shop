@@ -40,6 +40,7 @@ export const TRADE_SETTINGS = {
   defaultMarket: { id: 'starlight', name: '별빛 숲 교역소' },
   bidIncrement: 5,
   maxAutomaticBids: 13,
+  dramaticBidAppraisalRatio: .2,
   gaugeMultiplier: 1.62,
   participants: [
     { id: 'heart', name: '미라', preference: '육각형 틀 수집', kind: 'frame', value: 'classic', baseMultiplier: 0.9, bonusMultiplier: 0.4, portrait: 'mira.png', line: '육각형 틀은 제 컬렉션에 꼭 필요해요.' },
@@ -53,7 +54,12 @@ export const TRADE_SETTINGS = {
   ] satisfies AuctionParticipant[],
 } as const
 export type BidderId = 'heart' | 'glow' | 'epic' | 'ward' | 'square' | 'magic' | 'kian' | 'silas'
-export type PersonId = BuyerId | BidderId
+export type TradePersonId = BuyerId | BidderId
+export type PersonId = TradePersonId | 'rowen'
+
+export function getOwnedTradeStones(craftedItems: Record<string, CraftedItemDef>, inventory: Record<string, number>) {
+  return Object.entries(craftedItems).filter(([id, item]) => Boolean(item.liquidSnapshot) && (inventory[id] ?? 0) > 0)
+}
 
 export function getBidder(id: BidderId) {
   const bidder = TRADE_SETTINGS.participants.find(participant => participant.id === id)
@@ -73,6 +79,7 @@ export type AuctionRecord = {
   opening: number
   gaugeMaximum: number
   bids: AuctionBid[]
+  dramaticBidIndex?: number
   phase: 'live' | 'waiting'
   extraBidOutcome: 'accepted' | 'none' | null
   result: AuctionResult
@@ -115,6 +122,9 @@ export function upgradeAuctionState(state: AuctionState): AuctionState {
       opening: legacy ? Math.round(active.appraisal * .7) : active.opening,
       gaugeMaximum: legacy ? auctionGaugeMaximum(active.appraisal, active.minimum, participants) : active.gaugeMaximum,
       bids: legacy ? active.result.winnerId ? [{ participantId: active.result.winnerId, amount: active.result.price }] : [] : active.bids,
+      ...(!legacy && typeof active.dramaticBidIndex === 'number' && Number.isInteger(active.dramaticBidIndex)
+        && active.dramaticBidIndex >= 0 && active.dramaticBidIndex < active.bids.length
+        ? { dramaticBidIndex: active.dramaticBidIndex } : {}),
       phase: legacy ? 'waiting' : active.phase,
       extraBidOutcome: legacy ? 'none' : active.extraBidOutcome,
       result: active.result,
@@ -146,6 +156,7 @@ export const BUYERS = {
     preferredOrnaments: ['butterfly', 'shell'] as StoneOrnament[],
     preferredPowder: 'starlight' as GlowType,
     portrait: 'assets/character/appraiser_expressions.png', idlePortrait: 'assets/character/appraiser_idle.png',
+    background: 'assets/background/sell_back2.png',
   },
   edwin: {
     name: '에드윈', preferredMaterials: ['soil', 'ether', 'gem'], preferredFrame: 'classic' as StoneFrame,
@@ -153,6 +164,7 @@ export const BUYERS = {
     preferredOrnaments: ['feather', 'vine'] as StoneOrnament[],
     preferredPowder: 'gold' as GlowType,
     portrait: 'assets/character/appraiser2_expressions.png', idlePortrait: 'assets/character/appraiser2_idle.png',
+    background: 'assets/background/sell_back.png',
   },
 } as const
 
@@ -232,7 +244,7 @@ export function auctionGaugeMaximum(appraisal: number, minimum: number, particip
     }))
 }
 
-export const AUCTION_RESERVE_POSITION = 100 / 6
+export const AUCTION_RESERVE_POSITION = 14
 
 export function auctionGaugePosition(amount: number, minimum: number, maximum: number): number {
   const position = amount <= minimum
@@ -264,6 +276,26 @@ export function nextAuctionBid(item: CraftedItemDef, auction: AuctionRecord, amo
         : baseLimit(participant)))
     .sort((a, b) => (lastBids.get(a.id) ?? 0) - (lastBids.get(b.id) ?? 0))[0]
   return bidder ? { participantId: bidder.id, amount: bidAmount(bidder) } : null
+}
+
+export function getUpcomingAuctionBid(item: CraftedItemDef, auction: AuctionRecord, mode: 'automatic' | 'extra'): AuctionBid | null {
+  const last = auction.bids[auction.bids.length - 1]
+  if (mode === 'automatic') {
+    if (auction.bids.length >= TRADE_SETTINGS.maxAutomaticBids) return null
+    return nextAuctionBid(item, auction, last ? last.amount + TRADE_SETTINGS.bidIncrement : auction.opening)
+  }
+  const current = last?.amount ?? 0
+  const amount = current < auction.minimum
+    ? Math.max(last ? current + TRADE_SETTINGS.bidIncrement : auction.opening, auction.minimum)
+    : current + TRADE_SETTINGS.bidIncrement
+  return nextAuctionBid(item, auction, amount, current < auction.minimum)
+}
+
+export function isDramaticAuctionBid(auction: AuctionRecord, bid: AuctionBid, mode: 'automatic' | 'extra'): boolean {
+  const previous = auction.bids[auction.bids.length - 1]
+  const increase = bid.amount - (previous?.amount ?? auction.opening)
+  return increase > 0 && (increase >= auction.appraisal * TRADE_SETTINGS.dramaticBidAppraisalRatio
+    || (mode === 'extra' && Boolean(previous) && bid.participantId !== previous?.participantId))
 }
 
 export function resolveAuction(item: CraftedItemDef, appraisal: number, participants: AuctionParticipant[]): AuctionResult {

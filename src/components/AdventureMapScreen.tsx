@@ -467,6 +467,7 @@ export default function AdventureMapScreen({
   const spiritPlanRef = useRef<ExplorationSpiritPlan | null>(null)
   const eventKindHistoryRef = useRef<ActiveEventState['kind'][]>([])
   const resultGrantLockRef = useRef(false)
+  const auctionTicketRollRef = useRef<0 | 1 | null>(null)
   const skipLockRef = useRef(false)
   const hiddenRewardResultRef = useRef<ExploreResult | null>(null)
   const merchantEncounteredRef = useRef(false)
@@ -941,7 +942,7 @@ export default function AdventureMapScreen({
       gold: EXPEDITION_REWARD_DRAFT.baseGoldMin + Math.floor(Math.random() * (EXPEDITION_REWARD_DRAFT.baseGoldMax - EXPEDITION_REWARD_DRAFT.baseGoldMin + 1)) + baseGold,
       materials: materialTotal,
       mana: Math.random() < EXPEDITION_REWARD_DRAFT.manaSingleDropChancePerExpedition ? 1 : 0,
-      auctionTickets: rollExplorationAuctionTickets(),
+      auctionTickets: 0,
       etcRewards,
       itemRewards,
     }
@@ -983,7 +984,7 @@ export default function AdventureMapScreen({
       gold: profile.gold,
       materials: materialTotal,
       mana,
-      auctionTickets: rollExplorationAuctionTickets(),
+      auctionTickets: 0,
       etcRewards: [],
       itemRewards: materialRewards,
     }
@@ -1248,6 +1249,8 @@ export default function AdventureMapScreen({
     const plannedResult = isHiddenStage
       ? hiddenRewardResultRef.current ?? (hiddenRewardResultRef.current = buildHiddenStageRewardResult(isFirstClear))
       : ensureExplorationRewardPlan().result
+    auctionTicketRollRef.current ??= rollExplorationAuctionTickets()
+    plannedResult.auctionTickets = auctionTicketRollRef.current
     if (plannedResult.auctionTickets > 0) {
       const granted = grantAuctionTicket()
       if (!granted.ok) {
@@ -1521,6 +1524,8 @@ export default function AdventureMapScreen({
     skipLockRef.current = true
     const plan = ensureExplorationRewardPlan()
     const rewards = plan.result
+    auctionTicketRollRef.current ??= rollExplorationAuctionTickets()
+    rewards.auctionTickets = auctionTicketRollRef.current
     const previousLevel = useAppStore.getState().level
     const outcome = completeExpeditionSkip(stage, {
       exp: rewards.exp, gold: rewards.gold, mana: rewards.mana,
@@ -1922,24 +1927,22 @@ export default function AdventureMapScreen({
         className="absolute left-3 right-3 bottom-3 z-[8] select-none pointer-events-auto"
         onPointerDown={(e) => e.stopPropagation()}
       >
-        <div className="rounded-2xl bg-[rgba(10,12,30,0.45)] backdrop-blur-md shadow-[0_10px_32px_rgba(0,0,0,0.35)] px-3.5 py-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-white/90 text-[14px] font-bold">탐색 횟수 ({remaining} / {TOTAL_EXPLORES})</div>
-            {!isHiddenStage && used === 0 && (
-              <button type="button" disabled={traceCount < EXPEDITION_SKIP_TRACE_COST}
-                onClick={() => setShowSkipConfirm(true)}
-                className="rounded-lg border border-[#e4cda1]/45 bg-[#72523c]/80 px-3 py-1 text-[12px] font-bold text-[#f8e4c3] disabled:opacity-50">
-                탐험 스킵 ({Math.floor(traceCount / EXPEDITION_SKIP_TRACE_COST)}회)
-              </button>
-            )}
-          </div>
-          <div className="mt-2.5 flex w-full items-center justify-between">
+        {!isHiddenStage && used === 0 && (
+          <button type="button" disabled={traceCount < EXPEDITION_SKIP_TRACE_COST}
+            onClick={() => setShowSkipConfirm(true)}
+            className="mb-2 ml-auto block rounded-lg border border-[#e4cda1]/45 bg-[#72523c]/80 px-3 py-1 text-[12px] font-bold text-[#f8e4c3] disabled:opacity-50">
+            탐험 스킵 ({Math.floor(traceCount / EXPEDITION_SKIP_TRACE_COST)}회)
+          </button>
+        )}
+        <div className="flex items-center justify-between gap-3 max-[390px]:gap-1 rounded-2xl bg-[rgba(10,12,30,0.45)] backdrop-blur-md shadow-[0_10px_32px_rgba(0,0,0,0.35)] px-3.5 py-3">
+          <div className="shrink-0 whitespace-nowrap text-white/90 text-[14px] max-[390px]:text-[12px] font-bold">탐색 횟수 ({remaining} / {TOTAL_EXPLORES})</div>
+          <div className="flex flex-1 items-center justify-end gap-4">
             {progressTokens.map((filled, i) => (
               <img
                 key={i}
                 src={a(filled ? 'assets/particle/map_gem_on.png' : 'assets/particle/map_gem_off.png')}
                 alt={filled ? 'progress filled' : 'progress empty'}
-                className={`w-[19px] h-[19px] rounded-full object-cover ${filled ? 'opacity-100' : 'opacity-55'}`}
+                className={`w-[19px] h-[19px] max-[390px]:w-[14px] max-[390px]:h-[14px] shrink-0 rounded-full object-cover ${filled ? 'opacity-100' : 'opacity-55'}`}
                 draggable={false}
               />
             ))}

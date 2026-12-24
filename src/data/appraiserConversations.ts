@@ -2,6 +2,7 @@ import { PERSON_IDS } from './appraiserRelationships'
 import type { BuyerId, PersonId } from './trade'
 import type { RelationshipStage } from './appraiserRelationships'
 import { BIDDER_PROFILES, isBidderId } from './bidderProfiles'
+import { ROWEN_CONVERSATION_LINES } from './rowen'
 
 export const APPRAISER_CONVERSATION_DAILY_LIMIT = 3
 export const APPRAISER_CONVERSATION_COST = 10
@@ -54,6 +55,7 @@ export const APPRAISER_CONVERSATION_LINES: Record<BuyerId, Record<RelationshipSt
 }
 
 export function getPersonConversationLines(person: PersonId, stage: RelationshipStage): readonly string[] {
+  if (person === 'rowen') return ROWEN_CONVERSATION_LINES[stage]
   if (!isBidderId(person)) return APPRAISER_CONVERSATION_LINES[person][stage]
   const profile = BIDDER_PROFILES[person]
   return profile.lines.map(line => `${profile.greetings[stage]}\n${line}`)

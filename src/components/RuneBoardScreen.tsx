@@ -4,9 +4,10 @@ import { createPortal } from 'react-dom'
 import { CRAFTING_MATERIALS } from '../data/items'
 import type { CraftRatios } from '../data/itemCrafting'
 import { MATERIAL_COLOR_STOPS } from '../data/materialColors'
-import { canPlaceOpenRune, evaluateCraftBoard, evaluateMarkedBoard, getBoardLeaderShape, RUNE_EFFECT_NAMES, runeCells } from '../lib/runeBoard'
+import { canPlaceOpenRune, evaluateCraftBoard, evaluateMarkedBoard, getBoardLeaderShape, RUNE_EFFECT_NAMES, RUNE_PUZZLE_SETTINGS, runeCells } from '../lib/runeBoard'
 import { STONE_ORNAMENTS } from '../data/stoneOrnaments'
 import { getNewRuneConnections, getRuneConnectionScore } from '../lib/runeConnectionScore'
+import { playCoinSound } from '../lib/coinSound'
 import type { RuneBoard, RuneEffect, RuneLeaderShape, RuneMark, RuneOrnamentMark, RunePowderMark, RunePlacement, RunePoint } from '../lib/runeBoard'
 import RuneBlock from './RuneBlock'
 import RuneSymbol from './RuneSymbol'
@@ -25,6 +26,7 @@ type Props = {
   size?: 3 | 4
   ornament?: RuneOrnamentMark | null
   powder?: RunePowderMark | null
+  onRemoveBlockedCell?: (point: RunePoint) => { ok: true } | { ok: false; reason: 'insufficientCoins' | 'storage' | 'invalidSelection' }
   onPlacementsChange?: (placements: RunePlacement[]) => boolean
   onBack: () => void
   onContinue: (board: RuneBoard) => void
@@ -118,7 +120,7 @@ export function findRuneDropPlacement(
   return best
 }
 
-export default function RuneBoardScreen({ materialIds, ratios, modifierId, leaderShape: selectedShape, openCells, marks, initialBoard, size = 3, ornament, powder, onPlacementsChange, onBack, onContinue }: Props) {
+export default function RuneBoardScreen({ materialIds, ratios, modifierId, leaderShape: selectedShape, openCells, marks, initialBoard, size = 3, ornament, powder, onRemoveBlockedCell, onPlacementsChange, onBack, onContinue }: Props) {
   const leaderShape = initialBoard ? getBoardLeaderShape(initialBoard) ?? selectedShape : selectedShape
   const cellsOf = (piece: RunePlacement) => runeCells(piece, modifierId, leaderShape)
   const [placements, setPlacements] = useState<RunePlacement[]>(initialBoard?.placements ?? [])
@@ -130,9 +132,14 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, leade
   const [connectionFlash, setConnectionFlash] = useState<{ ids: string[]; sequence: number } | null>(null)
   const [selectedEffect, setSelectedEffect] = useState<RuneEffect | null>(initialBoard?.mark?.effect ?? null)
   const [message, setMessage] = useState('')
+  const [blockedSelection, setBlockedSelection] = useState<RunePoint | null>(null)
+  const [removalError, setRemovalError] = useState('')
+  const [removedCells, setRemovedCells] = useState<{ point: RunePoint; id: number }[]>([])
   const moldRef = useRef<HTMLDivElement>(null)
   const placementSoundRef = useRef<HTMLAudioElement | null>(null)
   const connectionSoundRef = useRef<HTMLAudioElement | null>(null)
+  const removalSoundRef = useRef<HTMLAudioElement | null>(null)
+  const removalSequenceRef = useRef(0)
   const connectionSequenceRef = useRef(0)
   const dragRef = useRef<{ id: number; x: number; y: number; moved: boolean; visual: DragVisual | null; onTap: () => void } | null>(null)
   const coveredMarks = marks.filter(mark => placements.some(piece => cellsOf(piece).some(cell => same(cell, mark.position))))
@@ -148,6 +155,14 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, leade
   const complete = materialIds.every(id => placements.some(piece => piece.materialId === id))
     && Boolean(chosenMark) && !dragVisual
 
+  const cancelRemoval = () => {
+    if (blockedSelection) {
+      moldRef.current?.querySelector<HTMLButtonElement>(`[data-x="${blockedSelection[0]}"][data-y="${blockedSelection[1]}"]`)?.focus()
+    }
+    setBlockedSelection(null)
+    setRemovalError('')
+  }
+
   useEffect(() => {
     const sound = new Audio(`${import.meta.env.BASE_URL}assets/sound/thud.mp3`)
     sound.preload = 'auto'
@@ -156,15 +171,22 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, leade
     const connectionSound = new Audio(`${import.meta.env.BASE_URL}assets/sound/shine_0.mp3`)
     connectionSound.preload = 'auto'
     connectionSoundRef.current = connectionSound
+    const removalSound = new Audio(`${import.meta.env.BASE_URL}assets/sound/stone-delete.mp3`)
+    removalSound.preload = 'auto'
+    removalSoundRef.current = removalSound
     return () => {
       placementSoundRef.current = null
       connectionSoundRef.current = null
+      removalSoundRef.current = null
       sound.pause()
       sound.removeAttribute('src')
       sound.load()
       connectionSound.pause()
       connectionSound.removeAttribute('src')
       connectionSound.load()
+      removalSound.pause()
+      removalSound.removeAttribute('src')
+      removalSound.load()
     }
   }, [])
 
@@ -346,20 +368,31 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, leade
                 const highlighted = preview && cellsOf(preview).some(cell => same(cell, point))
                 const valid = preview && canPlaceOpenRune(preview, placements, modifierId, leaderShape, openCells, size)
                 const onTap = () => {
-                  if (piece) {
+                  if (blocked) {
+                    setBlockedSelection(point)
+                    setRemovalError('')
+                    setMessage('')
+                  } else if (piece) {
                     returnToTray(piece)
                   } else if (selected) {
                     place({ materialId: selected, anchor: point, turns: selected === modifierId ? turns : 0 })
                   }
                 }
                 return (
-                  <button key={`${x},${y}`} type="button" data-rune-cell data-x={x} data-y={y} data-suppress-tap-sfx="true" disabled={blocked}
-                    aria-label={`${y + 1}행 ${x + 1}열${blocked ? ' 막힌 칸' : piece ? ` ${nameOf(piece.materialId)}` : ' 빈칸'}${mark ? ` ${RUNE_EFFECT_NAMES[mark.effect]} 각인` : ''}${ornament && same(point, ornament.position) ? ` ${STONE_ORNAMENTS[ornament.kind].name} 장식` : ''}${powder && same(point, powder.position) ? ` 가루 ${powder.amount}%` : ''}`}
+                  <button key={`${x},${y}`} type="button" data-rune-cell data-x={x} data-y={y} data-suppress-tap-sfx="true" disabled={blocked && !onRemoveBlockedCell}
+                    aria-label={`${y + 1}행 ${x + 1}열${blocked ? ` 막힌 칸${onRemoveBlockedCell ? ` 제거 ${RUNE_PUZZLE_SETTINGS.blockedCellCost}골드` : ''}` : piece ? ` ${nameOf(piece.materialId)}` : ' 빈칸'}${mark ? ` ${RUNE_EFFECT_NAMES[mark.effect]} 각인` : ''}${ornament && same(point, ornament.position) ? ` ${STONE_ORNAMENTS[ornament.kind].name} 장식` : ''}${powder && same(point, powder.position) ? ` 가루 ${powder.amount}%` : ''}`}
                     {...pointerHandlers(onTap, piece?.materialId, piece?.turns, piece ? [x - piece.anchor[0], y - piece.anchor[1]] : undefined)}
-                    className={`rune-socket ${blocked ? 'is-blocked' : ''} ${highlighted && valid ? 'is-preview' : ''}`}
-                    style={{ gridColumn: x + 1, gridRow: y + 1 }} />
+                    className={`rune-socket ${blocked ? 'is-blocked' : ''} ${blockedSelection && same(point, blockedSelection) ? 'is-removal-selected' : ''} ${highlighted && valid ? 'is-preview' : ''}`}
+                    style={{ gridColumn: x + 1, gridRow: y + 1 }}>
+                    {blocked && onRemoveBlockedCell && <span className="rune-remove-hint" aria-hidden="true">×</span>}
+                  </button>
                 )
               })}
+              {removedCells.map(({ point: [x, y], id }) => <span key={id} className="rune-removed-cell" aria-hidden="true"
+                style={{
+                  left: `calc(${x} * (var(--rune-cell) + var(--rune-gap)))`,
+                  top: `calc(${y} * (var(--rune-cell) + var(--rune-gap)))`,
+                }} onAnimationEnd={() => setRemovedCells(current => current.filter(cell => cell.id !== id))} />)}
               {placements.map(piece => {
                 const bounds = boundsOf(piece, modifierId, leaderShape)
                 const large = piece.materialId === modifierId
@@ -480,6 +513,7 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, leade
           })}
         </div>
         <div className="rune-footer">
+          {onRemoveBlockedCell && <p className="rune-ornament-status">막힌 칸 터치 · {RUNE_PUZZLE_SETTINGS.blockedCellCost}G 제거</p>}
           {ornament && <p className="rune-ornament-status" role="status">{ornamentCovered
             ? `${STONE_ORNAMENTS[ornament.kind].name} 부착`
             : `${STONE_ORNAMENTS[ornament.kind].name} · 장식 칸을 덮으면 부착됩니다.`}</p>}
@@ -494,6 +528,46 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, leade
           <CraftActionButton disabled={!complete} onClick={() => onContinue(board)}>솥으로 옮기기</CraftActionButton>
         </div>
       </main>
+      {blockedSelection && onRemoveBlockedCell && <div className="rune-removal-overlay" onKeyDown={event => {
+        if (event.key === 'Escape') { event.preventDefault(); cancelRemoval() }
+        if (event.key === 'Tab') {
+          const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')
+          const first = buttons[0]
+          const last = buttons[buttons.length - 1]
+          if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
+          else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
+        }
+      }}>
+        <div className="rune-removal-dialog" role="dialog" aria-modal="true" aria-labelledby="rune-removal-title">
+          <p id="rune-removal-title" className="rune-removal-title">블럭을 제거할까요?</p>
+          <p>{blockedSelection[1] + 1}행 {blockedSelection[0] + 1}열 · <span className="rune-removal-cost" aria-label={`${RUNE_PUZZLE_SETTINGS.blockedCellCost}골드 소모`}>
+            <img src={`${import.meta.env.BASE_URL}assets/particle/money.png`} alt="" draggable={false} />
+            {RUNE_PUZZLE_SETTINGS.blockedCellCost} 소모
+          </span></p>
+          {removalError && <p className="rune-removal-error" role="alert">{removalError}</p>}
+          <div className="rune-removal-actions">
+            <button type="button" autoFocus onClick={cancelRemoval}>취소</button>
+            <button type="button" data-suppress-tap-sfx="true" onClick={() => {
+              const result = onRemoveBlockedCell(blockedSelection)
+              if (!result.ok) {
+                setRemovalError(result.reason === 'insufficientCoins' ? '골드가 부족합니다.' : '블럭을 제거하지 못했습니다. 다시 시도해 주세요.')
+                return
+              }
+              playCoinSound()
+              const id = ++removalSequenceRef.current
+              setRemovedCells(current => [...current, { point: blockedSelection, id }])
+              const sound = removalSoundRef.current
+              if (sound) {
+                sound.currentTime = 0
+                void sound.play().catch((error: unknown) => console.warn('막힌 칸 제거 효과음을 재생하지 못했습니다.', error))
+              }
+              setBlockedSelection(null)
+              setRemovalError('')
+              setMessage('블럭을 제거했습니다.')
+            }}>제거</button>
+          </div>
+        </div>
+      </div>}
       {dragVisual && createPortal(
         <div className="rune-drag-visual" aria-hidden style={{ left: dragVisual.x, top: dragVisual.y }}>
           {(() => {

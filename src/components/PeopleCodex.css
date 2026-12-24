@@ -29,8 +29,18 @@
   transform: translate(-50%, -50%);
 }
 
+.people-codex-bidder.is-rowen {
+  border-color: #c3936680;
+  background: #684332;
+}
+
+.people-codex-bidder.is-rowen .bidder-profile-sprite { --profile-scale: 1.12; --profile-y: 4%; }
+.people-codex .bidder-profile-sprite[data-bidder-id="kian"] { --profile-y: 11%; }
+.people-codex .bidder-profile-sprite[data-bidder-id="silas"] { --profile-y: 20%; --profile-scale: 1.65; }
+.people-codex .bidder-profile-sprite[data-bidder-id="magic"] { --profile-scale: 1.05; }
+
 .people-codex-entry { text-align: center; min-width: 0; }
-.people-codex-hearts { margin-top: 2px; }
+.people-codex-hearts { margin-top: -4px; }
 .people-codex-hearts .appraiser-affinity-hearts { gap: 2px; }
 .people-codex-hearts .appraiser-affinity-hearts > span { font-size: 15px; }
 

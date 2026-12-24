@@ -7,7 +7,9 @@ import useAppStore from '../lib/store'
 import { getRarityByItemId, INVENTORY_RARITY_UI, SPIRIT_RARITY_TOKENS } from '../data/rarity'
 import type { SpiritRarity } from '../types/game'
 import { TRACE_ITEM_BY_STAGE } from '../data/items'
-import { isCraftedItem } from '../data/itemCrafting'
+import { isCraftedItem, STONE_FRAMES } from '../data/itemCrafting'
+import { GLOW_POWDERS } from '../data/glowPowder'
+import { STONE_ORNAMENTS } from '../data/stoneOrnaments'
 import { getAppraisalBonusLabel } from '../data/trade'
 import CraftedItemIcon from './CraftedItemIcon'
 import { REGIONS } from '../data/regions'
@@ -381,30 +383,34 @@ export default function InventoryScreen() {
                   <div className={`text-[17px] font-semibold leading-tight [word-break:keep-all] ${INVENTORY_RARITY_UI[selectedRarity].titleClass}`}>
                     {selectedItem.name} ({selectedCount})
                   </div>
-                  <div className="mt-2 flex items-center gap-2 text-[12px]">
-                    <span className="px-2 py-0.5 rounded-full border border-white/20 bg-white/10 text-white/80">
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px]">
+                    {!(isCraftedItem(selectedItem) && selectedItem.liquidSnapshot) && <span className="px-2 py-0.5 rounded-full border border-white/20 bg-white/10 text-white/80">
                       {selectedCategory}
-                    </span>
+                    </span>}
                     <span className={`px-2 py-0.5 rounded-full border ${INVENTORY_RARITY_UI[selectedRarity].badgeClass}`}>
                       {SPIRIT_RARITY_TOKENS[selectedRarity].ko}
                     </span>
+                    {isCraftedItem(selectedItem) && selectedItem.liquidSnapshot && <>
+                      <span className="px-2 py-0.5 rounded-full border border-white/20 bg-white/10 text-white/80">{STONE_FRAMES[selectedItem.frame ?? 'classic'].name}</span>
+                      {selectedItem.runeBoard && <span className="px-2 py-0.5 rounded-full border border-white/20 bg-white/10 text-white/80">{formatRuneEffects(selectedItem.runeBoard)}</span>}
+                      {selectedItem.glowType && <span className="px-2 py-0.5 rounded-full border border-white/20 bg-white/10 text-white/80">{GLOW_POWDERS[selectedItem.glowType].name} 가루</span>}
+                      {selectedItem.runeBoard?.ornament && <span className="px-2 py-0.5 rounded-full border border-white/20 bg-white/10 text-white/80">{STONE_ORNAMENTS[selectedItem.runeBoard.ornament].name} 장식</span>}
+                    </>}
                   </div>
                   <p className="mt-3 whitespace-pre-line text-[13px] leading-relaxed text-white/80">
                     {selectedDescription}
                   </p>
-                  {isCraftedItem(selectedItem) && selectedItem.runeBoard && <p className="mt-2 text-[12px] text-[#f4d395]">세공 효과 · {formatRuneEffects(selectedItem.runeBoard)}</p>}
+                  {isCraftedItem(selectedItem) && !selectedItem.liquidSnapshot && selectedItem.runeBoard && <p className="mt-2 text-[12px] text-[#f4d395]">세공 효과 · {formatRuneEffects(selectedItem.runeBoard)}</p>}
                   {isCraftedItem(selectedItem) && selectedItem.liquidSnapshot && (() => {
                     const appraisal = stoneAppraisals[selectedItem.id]
-                    return <p className="mt-2 text-[12px] text-[#f4d395]">
-                      {appraisal?.status === 'completed'
-                        ? <>감정가 {appraisal.finalPrice.toLocaleString()}G{appraisal.bonusFeature && <> · {getAppraisalBonusLabel(selectedItem, appraisal)} +{appraisal.bonusAmount}G</>}</>
-                        : '미감정'}
+                    return appraisal?.status === 'completed' && <p className="mt-2 text-[12px] text-[#f4d395]">
+                      감정가 {appraisal.finalPrice.toLocaleString()}G{appraisal.bonusFeature && <> · {getAppraisalBonusLabel(selectedItem, appraisal)} +{appraisal.bonusAmount}G</>}
                     </p>
                   })()}
                   {isCraftedItem(selectedItem) && selectedItem.liquidSnapshot && selectedCount > 0 && (
                     <div className="mt-3 flex flex-wrap items-center gap-2 text-[12px]">
                       <button type="button" className="rounded-full border border-[#d6b88f]/45 bg-[rgba(104,78,44,0.56)] px-3 py-2 font-semibold text-[#f8e4c3]" onClick={() => openTrade('sale', 'bag', selectedItem.id)}>{stoneAppraisals[selectedItem.id]?.status === 'completed' ? '감정 가격표 확인' : '감정하기'}</button>
-                      <button type="button" className="rounded-full border border-[#d6b88f]/45 bg-[rgba(104,78,44,0.56)] px-3 py-2 font-semibold text-[#f8e4c3]" onClick={() => openTrade('auction', 'bag', selectedItem.id)}>경매 출품 · 경매권 1장</button>
+                      <button type="button" className="rounded-full border border-[#d6b88f]/45 bg-[rgba(104,78,44,0.56)] px-3 py-2 font-semibold text-[#f8e4c3]" onClick={() => openTrade('auction', 'bag', selectedItem.id)}>경매 출품</button>
                       <span>경매권 {auctionTickets}장</span>
                     </div>
                   )}

@@ -14,6 +14,7 @@ export const STONE_FRAMES = {
   circle: { name: '다이아몬드', image: 'assets/particle/stone_frame3_pearl_white.png?v=6' },
 } as const
 export type StoneFrame = keyof typeof STONE_FRAMES
+export const SELECTABLE_STONE_FRAMES = ['classic', 'rounded'] as const satisfies readonly StoneFrame[]
 export const isStoneFrame = (value: unknown): value is StoneFrame =>
   typeof value === 'string' && Object.prototype.hasOwnProperty.call(STONE_FRAMES, value)
 

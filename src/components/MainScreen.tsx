@@ -1,20 +1,31 @@
-import { motion } from 'framer-motion'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useState, useRef, useEffect, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
 import useAppStore from '../lib/store'
 import { DEFAULT_SCENE_PROJECT, getEditorProject, getLayerImage, getLayerStyle, resolveSceneAsset, SCENE_ELEMENT_IMPORT_REVISION, subscribeToEditorProject, useSceneDesignWidth, useSceneViewportWidth } from '../lib/screenEditor'
 import type { SceneLayer, ScenePage, SceneProject } from '../lib/screenEditor'
 import SoftGlow from './SoftGlow'
-import SideActions from './SideActions'
+import SideActions, { SideActionButton, SideActionPanel } from './SideActions'
 import ParticlesCanvas from './ParticlesCanvas'
 import UserProfile from './UserProfile'
 import useRandomWiggle from '../lib/useRandomWiggle'
-import { BUYERS } from '../data/trade'
+import { getOwnedTradeStones } from '../data/trade'
+import RowenVisit from './RowenVisit'
+import AnimatedNumber from './AnimatedNumber'
+import { playCoinSound } from '../lib/coinSound'
+import Mailbox, { playMailboxSound } from './Mailbox'
+import { localDay } from '../data/mail'
 
 export default function MainScreen() {
   const a = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`
   const setScreen = useAppStore(s => s.setScreen)
   const openTrade = useAppStore(s => s.openTrade)
-  const buyerId = useAppStore(s => s.buyerId)
+  const inventory = useAppStore(s => s.inventory)
+  const craftedItems = useAppStore(s => s.craftedItems)
+  const appraisals = useAppStore(s => s.stoneAppraisals)
+  const seenAuctionItemIds = useAppStore(s => s.seenAuctionItemIds)
+  const rowenRequest = useAppStore(s => s.rowen.request)
+  const mail = useAppStore(s => s.mail)
   const setProgress = useAppStore(s => s.setProgress)
   const coins = useAppStore(s => s.coins)
   const mana = useAppStore(s => s.mana)
@@ -25,6 +36,14 @@ export default function MainScreen() {
   const sceneDesignWidth = useSceneDesignWidth()
   const isCompactViewport = viewportWidth <= 360
   const [menuOpen, setMenuOpen] = useState(false)
+  const [rowenVisitOpen, setRowenVisitOpen] = useState(false)
+  const [rowenEntry, setRowenEntry] = useState<'menu' | 'event'>('menu')
+  const [mailOpen, setMailOpen] = useState(false)
+  const [mailDay, setMailDay] = useState(() => localDay())
+  const [rowenCoinGain, setRowenCoinGain] = useState<{ id: number; from: number; to: number; x: number; y: number; targetX: number; targetY: number } | null>(null)
+  const coinTargetRef = useRef<HTMLImageElement>(null)
+  const coinSequence = useRef(0)
+  const reducedMotion = useReducedMotion()
   const [customPageId, setCustomPageId] = useState<string | null>(null)
   const [pressedLayerId, setPressedLayerId] = useState<string | null>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
@@ -35,6 +54,11 @@ export default function MainScreen() {
   const activeCustomPageId = customPageId === '__game_main__' ? null : customPageId ?? (!mainPage ? sceneProject.startPageId : null)
   const currentCustomPage = activeCustomPageId ? sceneProject.pages.find(page => page.id === activeCustomPageId) : undefined
   const mainBackground = mainPage ? mainPage.background : 'assets/background/main_back_em.png'
+  const stones = getOwnedTradeStones(craftedItems, inventory)
+  const hasUnappraisedStone = stones.some(([id]) => appraisals[id]?.status !== 'completed')
+  const hasUnseenAuctionStone = stones.some(([id]) => !seenAuctionItemIds.includes(id))
+  const hasUnreadMail = mail.letters.some(letter => !letter.read && letter.arrivalDay <= mailDay)
+  const hasArrivedMail = mail.letters.some(letter => letter.arrivalDay <= mailDay)
   const getMainLayer = (id: string) => {
     const savedLayer = mainPage?.layers.find(layer => layer.id === id)
     if (savedLayer) return savedLayer
@@ -60,6 +84,17 @@ export default function MainScreen() {
     const id = setInterval(() => recomputeMana(), 1000)
     return () => clearInterval(id)
   }, [recomputeMana])
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setMailDay(localDay()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
+    if (!rowenCoinGain) return
+    const timer = window.setTimeout(() => setRowenCoinGain(null), 1500)
+    return () => window.clearTimeout(timer)
+  }, [rowenCoinGain])
 
   if (currentCustomPage) {
     return <RuntimeScenePage page={currentCustomPage} project={sceneProject} onNavigate={id => setCustomPageId(id === 'main' ? null : id)} onReturn={() => setCustomPageId(mainPage ? null : '__game_main__')} />
@@ -98,8 +133,14 @@ export default function MainScreen() {
         </div>
       </div>
 
-      {/* left vertical actions */}
-      <SideActions />
+      {/* side actions */}
+      <SideActions>
+        <SideActionPanel compact={isCompactViewport}>
+          <SideActionButton label="우편" icon="assets/particle/post_icon.png" badge={Boolean(rowenRequest) || hasUnreadMail} compact={isCompactViewport} onClick={() => { setMailDay(localDay()); setRowenEntry('menu'); setRowenVisitOpen(true) }} />
+          <SideActionButton label="감정" icon="assets/particle/magnific_icon.png" badge={hasUnappraisedStone} compact={isCompactViewport} onClick={() => openTrade('sale', 'main')} />
+          <SideActionButton label="경매" icon="assets/particle/auction_icon.png" badge={hasUnseenAuctionStone} compact={isCompactViewport} onClick={() => openTrade('auction', 'main')} />
+        </SideActionPanel>
+      </SideActions>
 
       {/* right-side single settings icon */}
       <div className="absolute right-[13px] top-[109px] z-20 pointer-events-auto">
@@ -164,7 +205,7 @@ export default function MainScreen() {
       <div className="absolute inset-0 bg-black/20" />
 
       {/* Top-right currency badges (coin + mana), no plus button */}
-      <div className="absolute z-10 flex items-center gap-2" style={{ top: isCompactViewport ? 28 : 32, right: isCompactViewport ? 14 : 17 }}>
+      <div className={`absolute ${rowenVisitOpen ? 'z-[75]' : 'z-10'} flex items-center gap-2`} style={{ top: isCompactViewport ? 28 : 32, right: isCompactViewport ? 14 : 17 }}>
         <motion.button
           type="button"
           whileTap={{ scale: 0.96 }}
@@ -173,9 +214,11 @@ export default function MainScreen() {
         >
           <span className="relative inline-flex w-5 h-5 items-center justify-center">
             <span aria-hidden className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(closest-side,rgba(255,214,99,0.55),rgba(255,214,99,0)_70%)] blur-[6px]" />
-            <img src={a('assets/particle/money.png')} alt="coin" className="relative w-5 h-5 drop-shadow-[0_0_8px_rgba(227,189,135,0.35)]" />
+            <img ref={coinTargetRef} src={a('assets/particle/money.png')} alt="coin" className="relative w-5 h-5 drop-shadow-[0_0_8px_rgba(227,189,135,0.35)]" />
           </span>
-          <span className={`text-white/90 font-semibold tabular-nums ${isCompactViewport ? 'text-[12px]' : 'text-[14px]'}`}>{coins.toLocaleString()}</span>
+          <span className={`text-white/90 font-semibold tabular-nums ${isCompactViewport ? 'text-[12px]' : 'text-[14px]'}`}>{rowenCoinGain?.to === coins
+            ? <AnimatedNumber key={rowenCoinGain.id} initialValue={rowenCoinGain.from} value={coins} duration={.8} reducedMotion={reducedMotion} />
+            : coins.toLocaleString()}</span>
         </motion.button>
 
         <motion.button
@@ -331,23 +374,36 @@ export default function MainScreen() {
             <img src={resolveSceneAsset(getLayerImage(layer))} alt={layer.name} draggable={false} className="h-full w-full" style={{ objectFit: layer.imageFit ?? 'contain' }} />
           </motion.button>
         ))}
-        <div className="absolute left-1/2 top-[385px] z-[10] flex -translate-x-1/2 gap-2">
-          {(['sale', 'auction'] as const).map(mode => (
-            <motion.button key={mode} type="button" whileTap={{ scale: 0.96 }} onClick={() => openTrade(mode, 'main')}
-              className="h-[58px] w-[105px] rounded-md border border-[#d6b88f]/55 bg-[rgba(17,21,28,0.82)] text-[15px] font-semibold text-[#f2dfbd] shadow-[0_8px_24px_rgba(0,0,0,0.35)] backdrop-blur-sm">
-              {mode === 'sale' ? <span className="flex flex-col items-center justify-center gap-0.5">
-                <span>감정하기</span>
-                <span className="flex items-center gap-1 text-[10px] leading-none">
-                  <span aria-hidden className="h-[18px] w-[18px] rounded-full border border-[#d6b88f]/70"
-                    style={{ backgroundImage: `url("${a(BUYERS[buyerId].portrait)}")`, backgroundSize: '300% 200%', backgroundPosition: '0 0' }} />
-                  {BUYERS[buyerId].name}
-                </span>
-              </span> : '경매하기'}
-            </motion.button>
-          ))}
-        </div>
       </div>
-
+      <AnimatePresence>
+        {mailOpen && <Mailbox key="mailbox" onClose={() => setMailOpen(false)} onOpenRowen={() => { setMailOpen(false); setRowenEntry('event'); setRowenVisitOpen(true) }} />}
+      </AnimatePresence>
+      <RowenVisit open={rowenVisitOpen} setOpen={setRowenVisitOpen} entry={rowenEntry} hasArrivedMail={hasArrivedMail} hasUnreadMail={hasUnreadMail}
+        onAutoVisit={() => { setRowenEntry('event'); setRowenVisitOpen(true) }}
+        onOpenMailbox={() => { playMailboxSound('paper'); setRowenVisitOpen(false); setMailDay(localDay()); setMailOpen(true) }}
+        onReward={(from, source) => {
+        const to = useAppStore.getState().coins
+        if (to <= from) return
+        playCoinSound()
+        const start = source?.getBoundingClientRect()
+        const end = coinTargetRef.current?.getBoundingClientRect()
+        if (!start || !end) {
+          console.warn('로웬 보상 연출의 위치를 찾지 못했습니다.')
+          return
+        }
+        setRowenCoinGain({ id: ++coinSequence.current, from, to,
+          x: start.left + start.width / 2, y: start.top + start.height / 2,
+          targetX: end.left + end.width / 2, targetY: end.top + end.height / 2 })
+      }} />
+      {rowenCoinGain && !reducedMotion && createPortal(<div aria-hidden="true" className="pointer-events-none fixed inset-0 z-[9999]">
+        {Array.from({ length: 7 }, (_, index) => <motion.img key={`${rowenCoinGain.id}-${index}`}
+          src={a('assets/particle/money.png')} alt="" draggable={false} className="absolute left-0 top-0 h-[22px] w-[22px]"
+          initial={{ x: rowenCoinGain.x - 11, y: rowenCoinGain.y - 11, scale: .6, opacity: 0 }}
+          animate={{ x: [rowenCoinGain.x - 11, rowenCoinGain.x + (index % 3 - 1) * 16, rowenCoinGain.targetX - 11],
+            y: [rowenCoinGain.y - 11, rowenCoinGain.y + 24 + index % 2 * 12, rowenCoinGain.targetY - 11],
+            scale: [.6, 1, .65], opacity: [0, 1, 1, 0] }}
+          transition={{ duration: .65, delay: index * .055, ease: 'easeIn' }} />)}
+      </div>, document.body)}
     </div>
   )
 }

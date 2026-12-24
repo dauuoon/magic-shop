@@ -13,8 +13,7 @@ import type { GlowType } from './glowPowder'
 
 export const APPRAISER_RELATIONSHIP_SETTINGS = {
   discoveryAffinity: 5,
-  conversationAffinity: 0.25,
-  bidderConversationAffinity: 0.1,
+  conversationAffinity: 0.1,
   stages: [
     { id: 'firstMeeting', name: '만나지 못함', minimum: 0, hearts: 0 },
     { id: 'awkward', name: '어색함', minimum: 10, hearts: 1 },
@@ -40,7 +39,8 @@ export type AppraiserPreference = { id: string; label: string; detail: string } 
 )
 export type PreferenceDiscovery = { buyerId: BuyerId; preferenceId: string; label: string }
 export const APPRAISER_IDS: readonly BuyerId[] = ['serena', 'edwin']
-export const PERSON_IDS: readonly PersonId[] = [...APPRAISER_IDS, ...BIDDER_IDS]
+export const OTHER_PERSON_IDS = ['rowen'] as const
+export const PERSON_IDS: readonly PersonId[] = [...APPRAISER_IDS, ...BIDDER_IDS, ...OTHER_PERSON_IDS]
 
 export function getRelationshipStage(affinity: number) {
   return [...APPRAISER_RELATIONSHIP_SETTINGS.stages].reverse().find(stage => affinity >= stage.minimum)
@@ -48,18 +48,23 @@ export function getRelationshipStage(affinity: number) {
 }
 
 export function getAppraiserHeartCount(affinity: number): number {
-  return getRelationshipStage(affinity).hearts
+  return Math.floor(Math.min(100, Math.max(0, affinity)) * 3 / 100)
+}
+
+export function getAppraiserHeartFill(affinity: number, index: number): number {
+  return Math.min(100, Math.max(0, Math.min(100, Math.max(0, affinity)) * 3 - index * 100))
 }
 
 export function createAppraiserRelationships(): AppraiserRelationships {
   const empty = (): AppraiserRelationship => ({ affinity: 0, stage: 'firstMeeting', discoveredPreferenceIds: [], seenPreferenceIds: [] })
   return {
     serena: empty(), edwin: empty(), heart: empty(), glow: empty(), epic: empty(),
-    ward: empty(), square: empty(), magic: empty(), kian: empty(), silas: empty(),
+    ward: empty(), square: empty(), magic: empty(), kian: empty(), silas: empty(), rowen: empty(),
   }
 }
 
 export function getPersonPreferences(person: PersonId): AppraiserPreference[] {
+  if (person === 'rowen') return []
   const preferences = isBidderId(person) ? BIDDER_PROFILES[person] : BUYERS[person]
   return [
     ...preferences.preferredMaterials.map(value => {

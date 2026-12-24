@@ -48,6 +48,36 @@ async function withStore(seed, run, legacyExchange) {
   }
 }
 
+test('auction notification acknowledgement persists available stones, handles failures, and detects newly owned stones', async () => {
+  await withStore({
+    inventory: { [id(1)]: 1, [id(2)]: 0, [id(3)]: 1 },
+    craftedItems: { [id(1)]: stone(id(1)), [id(2)]: stone(id(2)), [id(3)]: stone(id(3), { liquidSnapshot: undefined }) },
+  }, async ({ store, vite, reload, fail, saved }) => {
+    const { getOwnedTradeStones } = await vite.ssrLoadModule('/src/data/trade.ts')
+    const unseen = () => getOwnedTradeStones(store.getState().craftedItems, store.getState().inventory)
+      .filter(([itemId]) => !store.getState().seenAuctionItemIds.includes(itemId)).map(([itemId]) => itemId)
+    assert.deepEqual(unseen(), [id(1)])
+    const before = saved.get(key)
+    fail(true)
+    assert.deepEqual(store.getState().acknowledgeAuctionNotifications(), { ok: false, reason: 'storage' })
+    assert.deepEqual(store.getState().seenAuctionItemIds, [])
+    assert.equal(saved.get(key), before)
+    fail(false)
+    assert.deepEqual(store.getState().acknowledgeAuctionNotifications(), { ok: true })
+    assert.deepEqual(unseen(), [])
+    const restored = (await reload()).store
+    assert.deepEqual(restored.getState().seenAuctionItemIds, [id(1)])
+    assert.equal(restored.getState().inventory[id(1)], 1)
+    store.setState(state => ({ inventory: { ...state.inventory, [id(2)]: 1 } }))
+    assert.deepEqual(unseen(), [id(2)])
+    assert.deepEqual(store.getState().acknowledgeAuctionNotifications(), { ok: true })
+    assert.deepEqual(unseen(), [])
+    store.getState().resetGameData()
+    assert.deepEqual(store.getState().seenAuctionItemIds, [])
+    assert.deepEqual((await reload()).store.getState().seenAuctionItemIds, [])
+  })
+})
+
 test('appraisal shows rarity prefixes, the base price and no direct sale or haggling', async () => {
   await withStore({
     inventory: { [id(1)]: 1 }, craftedItems: { [id(1)]: stone(id(1), {
@@ -66,6 +96,45 @@ test('appraisal shows rarity prefixes, the base price and no direct sale or hagg
     assert.match(html, /미감정/)
     assert.doesNotMatch(html, /현재 매입가|에 판매|가격 흥정|수락 확률|type="range"|sale-hotspot-/)
     assert.doesNotMatch(html, /sale-page-arrow|sale-page-number/)
+  })
+})
+
+test('switching appraisers preserves appraisal ownership and survives reload or storage failure', async () => {
+  await withStore({
+    inventory: { [id(1)]: 1, [id(2)]: 1, [id(3)]: 1 },
+    craftedItems: { [id(1)]: stone(id(1)), [id(2)]: stone(id(2)), [id(3)]: stone(id(3)) },
+    stoneAppraisals: {
+      [id(1)]: { status: 'pending', buyerId: 'edwin', durationMs: 10000, deadline: null },
+      [id(3)]: completed(),
+    },
+  }, async ({ store, reload, fail }) => {
+    store.getState().setTradeItemId(id(1))
+    assert.deepEqual(store.getState().selectAppraiser('serena'), { ok: false, reason: 'locked' })
+    assert.equal(store.getState().buyerId, 'edwin')
+    assert.equal(store.getState().tradeItemId, id(1))
+
+    store.getState().setTradeItemId(id(2))
+    fail(true)
+    assert.deepEqual(store.getState().selectAppraiser('serena'), { ok: false, reason: 'storage' })
+    assert.equal(store.getState().buyerId, 'edwin')
+    assert.equal(store.getState().tradeItemId, id(2))
+    fail(false)
+    assert.deepEqual(store.getState().selectAppraiser('serena'), { ok: true })
+    assert.equal(store.getState().tradeItemId, id(2))
+    assert.equal((await reload()).store.getState().buyerId, 'serena')
+    assert.deepEqual(store.getState().startStoneAppraisal(id(2)), { ok: true })
+    assert.equal(store.getState().stoneAppraisals[id(2)].buyerId, 'serena')
+    assert.deepEqual(store.getState().selectAppraiser('edwin'), { ok: false, reason: 'locked' })
+
+    store.getState().setTradeItemId(id(3))
+    assert.deepEqual(store.getState().selectAppraiser('edwin'), { ok: true })
+    assert.equal(store.getState().tradeItemId, null)
+    assert.equal(store.getState().stoneAppraisals[id(3)].buyerId, 'edwin')
+    assert.equal(store.getState().stoneAppraisals[id(1)].buyerId, 'edwin')
+    assert.equal((await reload()).store.getState().buyerId, 'edwin')
+    store.setState(state => ({ tradeItemId: id(1), inventory: { ...state.inventory, [id(1)]: 0 } }))
+    assert.deepEqual(store.getState().selectAppraiser('serena'), { ok: true })
+    assert.equal(store.getState().buyerId, 'serena')
   })
 })
 
@@ -229,17 +298,98 @@ test('appraisal and auction share the same base-price card and plain parenthesiz
   })
 })
 
-test('exploration tickets drop once with a 50 percent chance rather than once per exploration step', async () => {
+test('exploration tickets use the draft 3 percent chance', async () => {
   await withStore({}, async ({ vite }) => {
     const { rollExplorationAuctionTickets } = await vite.ssrLoadModule('/src/data/drops.ts')
     assert.equal(rollExplorationAuctionTickets(0), 1)
-    assert.equal(rollExplorationAuctionTickets(.499999), 1)
-    assert.equal(rollExplorationAuctionTickets(.5), 0)
+    assert.equal(rollExplorationAuctionTickets(.029999), 1)
+    assert.equal(rollExplorationAuctionTickets(.03), 0)
     assert.equal(rollExplorationAuctionTickets(.999999), 0)
     const rewards = Array.from({ length: 2000 }, (_, index) => rollExplorationAuctionTickets((index + .5) / 2000))
-    assert.equal(rewards.reduce((sum, count) => sum + count, 0), 1000)
+    assert.equal(rewards.reduce((sum, count) => sum + count, 0), 60)
   })
 })
+
+  test('barter commits mixed items and the prize once, or changes nothing when saving fails', async () => {
+    const day = new Date()
+    const localDay = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
+    const offer = { id: 'auction-ticket', kind: 'auctionTicket', amount: 1, requiredValue: 160, weight: 1 }
+    await withStore({
+      coins: 777, inventory: { soil: 8, [id(1)]: 1 },
+      craftedItems: { [id(1)]: stone(id(1)) }, stoneAppraisals: { [id(1)]: completed(80) },
+      barter: { day: localDay, offer, completed: false, refreshTickets: 0 },
+    }, async ({ store, reload, fail, saved }) => {
+      const before = saved.get(key)
+      fail(true)
+      assert.deepEqual(store.getState().completeBarter(offer.id, { soil: 8, [id(1)]: 1 }), { ok: false, reason: 'storage' })
+      assert.equal(saved.get(key), before)
+      assert.equal(store.getState().inventory.soil, 8)
+      assert.equal(store.getState().auction.tickets, 0)
+      fail(false)
+      assert.deepEqual(store.getState().completeBarter(offer.id, { soil: 8, [id(1)]: 1 }), { ok: true })
+      assert.deepEqual(store.getState().completeBarter(offer.id, { soil: 8, [id(1)]: 1 }), { ok: false, reason: 'completed' })
+      const restored = (await reload()).store.getState()
+      assert.equal(restored.inventory.soil, 0)
+      assert.equal(restored.inventory[id(1)], 0)
+      assert.equal(restored.auction.tickets, 1)
+      assert.equal(restored.coins, 777)
+      assert.equal(restored.barter.completed, true)
+    })
+  })
+
+  test('barter accepts materials or stones, values appraisals, and rejects reserved stones', async () => {
+    await withStore({
+      inventory: { soil: 30, [id(1)]: 1, [id(2)]: 1 },
+      craftedItems: { [id(1)]: stone(id(1)), [id(2)]: stone(id(2)) },
+      stoneAppraisals: { [id(2)]: { status: 'pending', buyerId: 'edwin', durationMs: 10000, deadline: null } },
+    }, async ({ store, vite }) => {
+      const { getBarterItemValue, BARTER_OFFERS } = await vite.ssrLoadModule('/src/data/barter.ts')
+      const { localDay } = await vite.ssrLoadModule('/src/data/mail.ts')
+      const state = store.getState()
+      assert.equal(getBarterItemValue(id(1), state.craftedItems, state.stoneAppraisals, state.auction), 80)
+      assert.equal(getBarterItemValue(id(2), state.craftedItems, state.stoneAppraisals, state.auction), null)
+      assert.equal(getBarterItemValue(id(1), state.craftedItems, { [id(1)]: completed(125) }, state.auction), 125)
+      assert.equal(getBarterItemValue(id(1), state.craftedItems, {}, { ...state.auction, active: { status: 'pending', itemId: id(1) } }), null)
+      const offer = BARTER_OFFERS.find(entry => entry.id === 'refresh-ticket')
+      store.setState({ barter: { day: localDay(), offer, completed: false, refreshTickets: 0 } })
+      assert.equal(store.getState().completeBarter(offer.id, { [id(2)]: 1 }).reason, 'invalid')
+      assert.equal(store.getState().completeBarter(offer.id, { [id(1)]: 1 }).ok, true)
+      store.setState({ barter: { day: localDay(), offer, completed: false, refreshTickets: 1 } })
+      assert.equal(store.getState().completeBarter(offer.id, { soil: 8 }).ok, true)
+      assert.equal(store.getState().barter.refreshTickets, 2)
+      const materialOffer = BARTER_OFFERS.find(entry => entry.id === 'material-flower')
+      store.setState({ barter: { day: localDay(), offer: materialOffer, completed: false, refreshTickets: 2 } })
+      const flowersBefore = store.getState().inventory.flower ?? 0
+      assert.equal(store.getState().completeBarter(materialOffer.id, { soil: 5 }).ok, true)
+      assert.equal(store.getState().inventory.flower, flowersBefore + 4)
+    })
+  })
+
+  test('barter persists daily offers and atomically refreshes without repeating the prior offer', async () => {
+    await withStore({ inventory: { soil: 10 } }, async ({ store, reload, fail, vite }) => {
+      const { BARTER_OFFERS, pickBarterOffer } = await vite.ssrLoadModule('/src/data/barter.ts')
+      const { localDay } = await vite.ssrLoadModule('/src/data/mail.ts')
+      assert.equal(store.getState().ensureBarter().ok, true)
+      const first = store.getState().barter
+      assert.deepEqual((await reload()).store.getState().barter, first)
+      const ticketOffer = BARTER_OFFERS.find(offer => offer.kind === 'refreshTicket')
+      assert.notEqual(pickBarterOffer(ticketOffer, () => 0).kind, 'refreshTicket')
+      store.setState({ barter: { ...first, offer: ticketOffer, refreshTickets: 1 } })
+      fail(true)
+      assert.equal(store.getState().refreshBarter(ticketOffer.id).reason, 'storage')
+      assert.equal(store.getState().barter.refreshTickets, 1)
+      fail(false)
+      assert.equal(store.getState().refreshBarter(ticketOffer.id).ok, true)
+      assert.equal(store.getState().barter.refreshTickets, 0)
+      assert.notEqual(store.getState().barter.offer.kind, 'refreshTicket')
+      assert.equal(store.getState().inventory.soil, 10)
+      assert.deepEqual((await reload()).store.getState().barter, store.getState().barter)
+      store.setState({ barter: { ...store.getState().barter, day: '2000-01-01', completed: true } })
+      assert.equal(store.getState().ensureBarter().ok, true)
+      assert.equal(store.getState().barter.day, localDay())
+      assert.equal(store.getState().barter.completed, false)
+    })
+  })
 
 test('ticket rewards persist without altering an active auction and failed saves can be retried', async () => {
   await withStore({
@@ -291,12 +441,12 @@ test('Max refills exactly ten tickets atomically without replacing an active auc
   })
 })
 
-test('gauge display reserves its first sixth for amounts up to the reserve and shares one bounded scale', async () => {
+test('gauge display places the reserve at 14 percent and shares one bounded scale', async () => {
   await withStore({}, async ({ vite }) => {
     const { auctionGaugePosition } = await vite.ssrLoadModule('/src/data/trade.ts')
     for (const [minimum, maximum] of [[100, 162], [260, 422], [120, 240]]) {
-      for (const [amount, expected] of [[0, 0], [minimum / 2, 100 / 12], [minimum, 100 / 6],
-        [(minimum + maximum) / 2, (100 / 6 + 100) / 2], [maximum, 100], [maximum + 100, 100]]) {
+      for (const [amount, expected] of [[0, 0], [minimum / 2, 7], [minimum, 14],
+        [(minimum + maximum) / 2, 57], [maximum, 100], [maximum + 100, 100]]) {
         assert.ok(Math.abs(auctionGaugePosition(amount, minimum, maximum) - expected) < 1e-10)
       }
     }
@@ -541,6 +691,99 @@ test('excitable participants and used jumps survive reload and failed saves', as
     assert.ok(restored.getState().auction.active.gaugeMaximum >= 140)
   })
 })
+
+test('every appraisal-relative jump or last-call leader change gets a dramatic preview', async () => {
+  await withStore({}, async ({ vite }) => {
+    const { isDramaticAuctionBid, TRADE_SETTINGS } = await vite.ssrLoadModule('/src/data/trade.ts')
+    const auction = { appraisal: 200, opening: 140, bids: [{ participantId: 'heart', amount: 200 }] }
+    assert.equal(TRADE_SETTINGS.dramaticBidAppraisalRatio, .2)
+    assert.equal(isDramaticAuctionBid(auction, { participantId: 'glow', amount: 239 }, 'automatic'), false)
+    assert.equal(isDramaticAuctionBid(auction, { participantId: 'glow', amount: 240 }, 'automatic'), true)
+    assert.equal(isDramaticAuctionBid(auction, { participantId: 'glow', amount: 205 }, 'extra'), true)
+    assert.equal(isDramaticAuctionBid(auction, { participantId: 'heart', amount: 205 }, 'extra'), false)
+    assert.equal(isDramaticAuctionBid({ ...auction, bids: [] }, { participantId: 'glow', amount: 180 }, 'automatic'), true)
+    assert.equal(isDramaticAuctionBid({ ...auction, bids: [] }, { participantId: 'glow', amount: 140 }, 'automatic'), false)
+    assert.equal(isDramaticAuctionBid({ ...auction, dramaticBidIndex: 0 }, { participantId: 'glow', amount: 240 }, 'extra'), true)
+  })
+})
+
+test('dramatic bids save atomically and reject stale predictions', async () => {
+  await withStore({
+    inventory: { [id(1)]: 1 }, craftedItems: { [id(1)]: stone(id(1)) },
+    stoneAppraisals: { [id(1)]: completed(100) }, auction: auctionState(1),
+  }, async ({ store, vite, reload, fail }) => {
+    const { getUpcomingAuctionBid, isDramaticAuctionBid } = await vite.ssrLoadModule('/src/data/trade.ts')
+    const random = Math.random
+    try { Math.random = () => 0; assert.equal(store.getState().startAuction(id(1)).ok, true) }
+    finally { Math.random = random }
+    for (let i = 0; i < 3; i++) assert.equal(store.getState().advanceAuction().ok, true)
+    const active = store.getState().auction.active
+    const bid = getUpcomingAuctionBid(store.getState().craftedItems[id(1)], active, 'automatic')
+    assert.equal(isDramaticAuctionBid(active, bid, 'automatic'), true)
+    assert.equal(store.getState().advanceAuction({ ...bid, amount: bid.amount + 1 }).reason, 'invalidPhase')
+    fail(true)
+    assert.equal(store.getState().advanceAuction(bid).reason, 'storage')
+    assert.deepEqual(store.getState().auction.active, active)
+    fail(false)
+    assert.equal(store.getState().advanceAuction(bid).ok, true)
+    assert.equal(store.getState().auction.active.dramaticBidIndex, 3)
+    assert.deepEqual(store.getState().auction.active.bids[3], bid)
+    const restored = (await reload()).store.getState().auction.active
+    assert.equal(restored.dramaticBidIndex, 3)
+    assert.equal(isDramaticAuctionBid(restored, { participantId: 'heart', amount: bid.amount + 100 }, 'extra'), true)
+  })
+})
+
+test('a last-call leader change saves before settlement and preserves the winning price', async () => {
+  await withStore({
+    inventory: { [id(1)]: 1 }, craftedItems: { [id(1)]: stone(id(1)) },
+    stoneAppraisals: { [id(1)]: completed(100) }, auction: auctionState(1),
+  }, async ({ store, vite, reload }) => {
+    const { getUpcomingAuctionBid, isDramaticAuctionBid } = await vite.ssrLoadModule('/src/data/trade.ts')
+    assert.equal(store.getState().startAuction(id(1)).ok, true)
+    const auction = store.getState().auction
+    store.setState({ auction: { ...auction, active: { ...auction.active, phase: 'waiting',
+      bids: [{ participantId: 'heart', amount: 100 }],
+      participants: [{ id: 'glow', name: '룬', preference: '', kind: 'frame', value: 'rounded', baseMultiplier: 2, bonusMultiplier: 0 }],
+    } } })
+    const active = store.getState().auction.active
+    const bid = getUpcomingAuctionBid(store.getState().craftedItems[id(1)], active, 'extra')
+    assert.deepEqual(bid, { participantId: 'glow', amount: 105 })
+    assert.equal(isDramaticAuctionBid(active, bid, 'extra'), true)
+    assert.equal(store.getState().callAuctionBid(bid).ok, true)
+    assert.equal(store.getState().auction.active.dramaticBidIndex, 1)
+    const restored = (await reload()).store
+    assert.equal(restored.getState().settleAuction().ok, true)
+    assert.deepEqual(restored.getState().auction.active.result, { winnerId: 'glow', price: 105 })
+  })
+})
+
+test('multiple large bidders in one auction each receive a dramatic preview', async () => {
+  await withStore({
+    inventory: { [id(1)]: 1 }, craftedItems: { [id(1)]: stone(id(1)) },
+    stoneAppraisals: { [id(1)]: completed(100) }, auction: auctionState(1),
+  }, async ({ store, vite, reload }) => {
+    const { getUpcomingAuctionBid, isDramaticAuctionBid } = await vite.ssrLoadModule('/src/data/trade.ts')
+    assert.equal(store.getState().startAuction(id(1)).ok, true)
+    const auction = store.getState().auction
+    store.setState({ auction: { ...auction, active: { ...auction.active,
+      bids: [{ participantId: 'seed', amount: 100 }],
+      participants: ['heart', 'glow'].map(id => ({ id, name: id, preference: '', kind: 'frame', value: 'rounded',
+        baseMultiplier: 2, bonusMultiplier: 0, guaranteedBid: true, excitable: true })),
+    } } })
+    for (const [index, participantId] of [[1, 'heart'], [2, 'glow']]) {
+      const active = store.getState().auction.active
+      const bid = getUpcomingAuctionBid(store.getState().craftedItems[id(1)], active, 'automatic')
+      assert.equal(bid.participantId, participantId)
+      assert.equal(isDramaticAuctionBid(active, bid, 'automatic'), true)
+      assert.equal(store.getState().advanceAuction(bid).ok, true)
+      assert.equal(store.getState().auction.active.dramaticBidIndex, index)
+    }
+    const restored = (await reload()).store.getState().auction.active
+    assert.deepEqual(restored.bids.map(bid => bid.amount), [100, 130, 160])
+  })
+})
+
 test('matching, different and deadline-boundary choices finalize independent immutable price tags', async () => {
   const originalNow = Date.now
   let now = originalNow()
@@ -647,7 +890,7 @@ test('preference update resets old relationships once without changing existing 
     assert.equal(JSON.parse(saved.get(key)).appraiserRelationshipsVersion, 2)
     assert.equal(store.getState().talkToAppraiser('serena').ok, true)
     const restored = (await reload()).store
-    assert.equal(restored.getState().appraiserRelationships.serena.affinity, 0.25)
+    assert.equal(restored.getState().appraiserRelationships.serena.affinity, 0.1)
     assert.deepEqual(restored.getState().stoneAppraisals[id(1)], completed())
   })
 })
@@ -760,6 +1003,11 @@ test('relationship clues reveal only discovered preferences and reflect the actu
       await vite.ssrLoadModule('/src/data/appraiserRelationships.ts')
     const fresh = createAppraiserRelationships()
     assert.equal(getAppraiserHeartCount(0), 0)
+    assert.equal(getAppraiserHeartCount(33.25), 0)
+    assert.equal(getAppraiserHeartCount(100 / 3), 1)
+    assert.equal(getAppraiserHeartCount(50), 1)
+    assert.equal(getAppraiserHeartCount(200 / 3), 2)
+    assert.equal(getAppraiserHeartCount(100), 3)
     const square = stone('square', { frame: 'rounded' })
     const hex = stone('hex', { frame: 'classic' })
     assert.match(getAppraiserClue('edwin', fresh.edwin, hex), /틀의 마감/)
@@ -767,7 +1015,6 @@ test('relationship clues reveal only discovered preferences and reflect the actu
       const record = { ...fresh.edwin, affinity: stage.minimum, stage: stage.id }
       assert.equal(getRelationshipStage(stage.minimum).id, stage.id)
       assert.notEqual(getRelationshipStage(stage.minimum - 1).id, stage.id)
-      assert.equal(getAppraiserHeartCount(stage.minimum), stage.hearts)
       assert.doesNotMatch(getAppraiserClue('edwin', record, hex), /육각형|좋아|찾던/)
       assert.doesNotMatch(getAppraiserClue('serena', record, { ...square, runeBoard: { effects: ['glow', 'stable'] } }), /광채|안정|좋아|찾던/)
       const edwinKnown = { ...record, discoveredPreferenceIds: ['frame:classic'] }
@@ -820,7 +1067,7 @@ test('people codex lists appraisers and flags only their unread records', async 
     assert.match(html, /grid-cols-3/)
     assert.equal((html.match(/assets\/codex\/card_common\.png/g) ?? []).length, 2)
     assert.doesNotMatch(html, /card_common_auction\.png/)
-    assert.equal((html.match(/aria-label="호감도 1 \/ 3"/g) ?? []).length, 2)
+    assert.equal((html.match(/aria-label="호감도 0 \/ 3, 10%"/g) ?? []).length, 2)
     assert.doesNotMatch(html, /appraiser-affinity-percent/)
     assert.match(html, /appraiser-idle-sprite is-serena/)
     assert.match(html, /appraiser-idle-sprite is-edwin/)
@@ -836,11 +1083,12 @@ test('people codex opens on all people and retains its filter when returning fro
     store.getState().setScreen('main')
     store.getState().setScreen('book')
     const html = renderToStaticMarkup(React.createElement(BookScreen))
-    assert.match(html, /aria-pressed="true"[^>]*>전체\(10\)/)
+    assert.match(html, /aria-pressed="true"[^>]*>전체\(11\)/)
     assert.match(html, /aria-pressed="false"[^>]*>감정사\(2\)/)
     assert.match(html, /aria-pressed="false"[^>]*>입찰자\(8\)/)
     assert.equal((html.match(/assets\/codex\/card_common\.png/g) ?? []).length, 2)
     assert.equal((html.match(/assets\/codex\/card_common_auction\.png/g) ?? []).length, 8)
+    assert.equal((html.match(/assets\/codex\/card_common_etc\.png/g) ?? []).length, 1)
     assert.match(html, /세레나 상세/)
     assert.match(html, /에드윈 상세/)
     assert.match(html, /미라 상세/)
@@ -933,8 +1181,7 @@ test('appraiser codex detail uses idle portrait and heart relationship status', 
     const html = renderToStaticMarkup(React.createElement(AppraiserDetailScreen, { buyer: 'edwin' }))
     assert.match(html, /appraiser2_idle\.png/)
     assert.match(html, /appraiser-idle-sprite is-edwin/)
-    assert.match(html, /호감도 1 \/ 3/)
-    assert.match(html, /호감도 1 \/ 3, 10%/)
+    assert.match(html, /호감도 0 \/ 3, 10%/)
     assert.match(html, /aria-label="직업: 감정사">감정사/)
     assert.match(html, /말풍선 소통 \(0\/3\)/)
     assert.match(html, /관계 단계: 어색함/)
@@ -966,6 +1213,12 @@ test('affinity percentage reflects the saved score and is capped at 100 for disp
     assert.match(fractional, /호감도 0 \/ 3, 0\.25%/)
     const maximum = renderToStaticMarkup(React.createElement(AppraiserAffinityHearts, { affinity: 105 }))
     assert.match(maximum, /호감도 3 \/ 3, 100%/)
+    const partial = renderToStaticMarkup(React.createElement(AppraiserAffinityHearts, { affinity: 21 }))
+    assert.match(partial, /호감도 0 \/ 3, 21%/)
+    assert.match(partial, /clip-path:inset\(0 37% 0 0\)/)
+    const half = renderToStaticMarkup(React.createElement(AppraiserAffinityHearts, { affinity: 50 }))
+    assert.match(half, /호감도 1 \/ 3, 50%/)
+    assert.match(half, /clip-path:inset\(0 50% 0 0\)/)
   })
 })
 
@@ -988,7 +1241,7 @@ test('codex reveals each preference with its icon while keeping the remaining sl
 
 test('conversation uses each appraiser relationship stage without repeating today’s line index', async () => {
   await withStore({ appraiserRelationships: {
-    serena: { affinity: 9.75, stage: 'firstMeeting', discoveredPreferenceIds: [], seenPreferenceIds: [] },
+    serena: { affinity: 9.9, stage: 'firstMeeting', discoveredPreferenceIds: [], seenPreferenceIds: [] },
     edwin: { affinity: 20, stage: 'familiar', discoveredPreferenceIds: [], seenPreferenceIds: [] },
   } }, async ({ store, vite, reload }) => {
     const { APPRAISER_CONVERSATION_LINES } = await vite.ssrLoadModule('/src/data/appraiserConversations.ts')
@@ -1002,8 +1255,8 @@ test('conversation uses each appraiser relationship stage without repeating toda
     const restored = (await reload()).store
     assert.deepEqual(restored.getState().appraiserConversations.usedLines.serena, [0, 1])
     assert.deepEqual(restored.getState().appraiserConversations.usedLines.edwin, [0])
-    assert.equal(restored.getState().appraiserRelationships.serena.affinity, 10.25)
-    assert.equal(restored.getState().appraiserRelationships.edwin.affinity, 20.25)
+    assert.equal(restored.getState().appraiserRelationships.serena.affinity, 10.1)
+    assert.equal(restored.getState().appraiserRelationships.edwin.affinity, 20.1)
   })
 })
 
@@ -1021,8 +1274,8 @@ test('person conversations cost 10 gold, keep separate daily limits, and persist
     assert.equal(new Set([first.line, second.line, third.line]).size, 3)
     assert.deepEqual(talk('serena'), { ok: false, reason: 'limit' })
     assert.equal(talk('edwin').remaining, 2)
-    assert.equal(store.getState().appraiserRelationships.serena.affinity, 0.75)
-    assert.equal(store.getState().appraiserRelationships.edwin.affinity, 0.25)
+    assert.equal(store.getState().appraiserRelationships.serena.affinity, 0.3)
+    assert.equal(store.getState().appraiserRelationships.edwin.affinity, 0.1)
     const beforeFailure = store.getState()
     fail(true)
     assert.deepEqual(talk('edwin'), { ok: false, reason: 'storage' })
@@ -1034,8 +1287,8 @@ test('person conversations cost 10 gold, keep separate daily limits, and persist
     const restored = (await reload()).store
     assert.equal(restored.getState().appraiserConversations.counts.serena, 3)
     assert.equal(restored.getState().appraiserConversations.counts.edwin, 1)
-    assert.equal(restored.getState().appraiserRelationships.serena.affinity, 0.75)
-    assert.equal(restored.getState().appraiserRelationships.edwin.affinity, 0.25)
+    assert.equal(restored.getState().appraiserRelationships.serena.affinity, 0.3)
+    assert.equal(restored.getState().appraiserRelationships.edwin.affinity, 0.1)
     assert.deepEqual(restored.getState().talkToAppraiser('serena'), { ok: false, reason: 'limit' })
     assert.equal(restored.getState().coins, 60)
     assert.equal(restored.getState().mana, 2)
@@ -1074,7 +1327,7 @@ test('a conversation requires the full cost and does not change anything when fu
 
 test('a conversation increases only that appraiser affinity and updates the relationship stage', async () => {
   await withStore({ appraiserRelationships: {
-    serena: { affinity: 9.75, stage: 'firstMeeting', discoveredPreferenceIds: [], seenPreferenceIds: [] },
+    serena: { affinity: 9.9, stage: 'firstMeeting', discoveredPreferenceIds: [], seenPreferenceIds: [] },
     edwin: { affinity: 20, stage: 'familiar', discoveredPreferenceIds: [], seenPreferenceIds: [] },
   } }, async ({ store, reload, fail }) => {
     const before = structuredClone(store.getState().appraiserRelationships)
@@ -1375,7 +1628,7 @@ test('unified auctions require one ticket and lock the opening and reserve to th
     assert.doesNotMatch(live, /sale-price-breakdown|sale-offer-label|auction-gauge-labels|시작가/)
     assert.match(live, /입찰자별 호가와 낙찰 기준선/)
     assert.match(live, /낙찰 기준/)
-    assert.match(live, /class="auction-threshold" style="left:16\.666666666666668%"/)
+    assert.match(live, /class="auction-threshold" style="left:14%"/)
     assert.equal(store.getState().settleAuction().ok, true)
     store.getInitialState().auction = store.getState().auction
     const settled = renderToStaticMarkup(React.createElement(Screen))
@@ -1409,10 +1662,9 @@ test('exchange migrates legacy stock to two-item packs, six hours and a ticket w
       assert.equal(restored.getState().inventory.soil, 8)
       const { default: Screen } = await vite.ssrLoadModule('/src/components/ExchangeScreen.tsx')
       const html = renderToStaticMarkup(React.createElement(Screen))
-      assert.ok(html.indexOf('재료 교환') < html.indexOf('기타 교환'))
-      assert.match(html, /경매권 1장 100골드에 교환/)
-      assert.match(html, /다음 교체까지 \(6시간\)/)
-      assert.doesNotMatch(html, /상품당 1회 교환|6시간 주기/)
+      assert.match(html, /오늘의 물물교환/)
+      assert.match(html, /내 가방/)
+      assert.doesNotMatch(html, /골드에 교환|다음 교체까지 \(6시간\)/)
     }, legacy)
   }
 })

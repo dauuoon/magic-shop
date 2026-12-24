@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent } from 'react'
-import { createCraftedItem, getCraftNamePreview, STONE_FRAMES } from '../data/itemCrafting'
+import { createCraftedItem, getCraftNamePreview, SELECTABLE_STONE_FRAMES, STONE_FRAMES } from '../data/itemCrafting'
 import type { CraftRatios, StoneFrame } from '../data/itemCrafting'
 import { MATERIAL_COLOR_STOPS } from '../data/materialColors'
 import { CRAFT_LIQUID_SIZE, CraftLiquid, getMixTenths } from '../lib/craftLiquid'
@@ -40,8 +40,6 @@ type StirMotion = {
   pointerY: number
   quadrant: StirrerQuadrant
 }
-
-const SELECTABLE_FRAMES = ['classic', 'rounded'] as const
 
 const BUBBLES = [
   { x: -0.46, y: -0.22, size: 0.05, duration: 4800, offset: 0 },
@@ -97,7 +95,7 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, run
   const finishLockRef = useRef(false)
   const [isStirring, setIsStirring] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
-  const [frame, setFrame] = useState<(typeof SELECTABLE_FRAMES)[number]>('classic')
+  const [frame, setFrame] = useState<(typeof SELECTABLE_STONE_FRAMES)[number]>('classic')
   const [framePreview, setFramePreview] = useState<{ liquidSnapshot: string; mixTenths: number } | null>(null)
   const [frameStep, setFrameStep] = useState<'frame' | 'powder' | 'ornament'>('frame')
   const [ornamentPosition, setOrnamentPosition] = useState<OrnamentPosition>()
@@ -774,7 +772,7 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, run
                 </div>}
               {frameStep === 'frame' && <>
               <div className="frame-picker-options" aria-label="틀 모양">
-              {SELECTABLE_FRAMES.map((option) => (
+              {SELECTABLE_STONE_FRAMES.map((option) => (
                 <button key={option} type="button" aria-label={`${STONE_FRAMES[option].name} 틀`} aria-pressed={frame === option} autoFocus={frame === option}
                   onClick={() => setFrame(option)} className="frame-picker-option">
                   <CraftedItemIcon materialIds={materialIds} modifierMaterialId={runeBoard?.leaderId ?? materialIds[0]}

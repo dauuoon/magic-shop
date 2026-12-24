@@ -106,7 +106,8 @@ body:has(.craft-stir-screen) .dev-remote-editor {
   background: linear-gradient(145deg, #170d23, #1d1029);
   box-shadow: inset 0 4px 8px #09051299;
 }
-.rune-socket.is-blocked { cursor: not-allowed; }
+.rune-socket.is-blocked { cursor: pointer; }
+.rune-socket.is-blocked:disabled { cursor: not-allowed; }
 .rune-socket.is-blocked::before {
   background: linear-gradient(145deg, #553d63, #2c203c);
 }
@@ -114,6 +115,26 @@ body:has(.craft-stir-screen) .dev-remote-editor {
   background: linear-gradient(135deg, #684e70 0%, #493450 50%, #30223d 100%);
   box-shadow: inset 0 2px 3px #aa8eb044, inset 0 -3px 5px #1a1127aa;
 }
+.rune-socket.is-removal-selected::before { background: #e6bb6f; }
+.rune-remove-hint { position: absolute; z-index: 1; top: 5%; right: 9%; display: grid; place-items: center; width: clamp(17px, 30%, 23px); aspect-ratio: 1; color: #d7c3f3; font-size: 18px; font-weight: 700; line-height: 1; text-shadow: 0 1px 3px #24152e; pointer-events: none; }
+.rune-socket.is-blocked:not(:disabled):hover .rune-remove-hint, .rune-socket.is-removal-selected .rune-remove-hint { color: #eee2ff; text-shadow: 0 0 7px #c5a5ed; }
+.rune-removed-cell { position: absolute; z-index: 4; width: var(--rune-cell); height: var(--rune-cell); pointer-events: none; animation: rune-cell-remove 480ms ease-in forwards; }
+.rune-removed-cell::before, .rune-removed-cell::after { content: ''; position: absolute; clip-path: polygon(var(--rune-cut) 0, calc(100% - var(--rune-cut)) 0, 100% var(--rune-cut), 100% calc(100% - var(--rune-cut)), calc(100% - var(--rune-cut)) 100%, var(--rune-cut) 100%, 0 calc(100% - var(--rune-cut)), 0 var(--rune-cut)); }
+.rune-removed-cell::before { inset: 5%; background: linear-gradient(145deg, #553d63, #2c203c); }
+.rune-removed-cell::after { inset: calc(5% + var(--rune-border)); background: linear-gradient(135deg, #684e70 0%, #493450 50%, #30223d 100%); box-shadow: inset 0 2px 3px #aa8eb044, inset 0 -3px 5px #1a1127aa; }
+@keyframes rune-cell-remove { 0% { opacity: 1; transform: scale(1); } 25% { opacity: 1; transform: scale(1.05); } 100% { opacity: 0; transform: scale(.1) rotate(-8deg); } }
+.rune-removal-overlay { position: fixed; z-index: 50; inset: 0; display: flex; align-items: center; justify-content: center; padding: 20px; background: #000b; }
+.rune-removal-dialog { width: min(100%, 340px); padding: 20px; border: 1px solid #e4cda166; border-radius: 12px; background: #2b1c31; color: #efd8ab; text-align: center; box-shadow: 0 12px 32px #0008; }
+.rune-removal-dialog p { margin: 0; font-size: 14px; }
+.rune-removal-dialog .rune-removal-title { margin-bottom: 8px; font-size: 18px; font-weight: 700; }
+.rune-removal-cost { display: inline-flex; align-items: center; gap: 3px; vertical-align: middle; }
+.rune-removal-cost img { width: 18px; height: 18px; object-fit: contain; }
+.rune-removal-dialog .rune-removal-error { margin-top: 8px; color: #ffc1c1; }
+.rune-removal-actions { display: flex; justify-content: center; gap: 12px; margin-top: 16px; }
+.rune-removal-actions button { min-width: 76px; padding: 8px 16px; border: 1px solid #a68a72; border-radius: 8px; background: #50394e; color: #fff0d3; font-weight: 700; }
+.rune-removal-actions button:last-child { background: #775744; }
+.rune-removal-actions button:focus-visible { outline: 3px solid #ffe4ad; outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .rune-removed-cell { animation-duration: 1ms; } }
 
 .rune-mark {
   position: absolute;
