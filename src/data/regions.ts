@@ -1,4 +1,5 @@
 import type { RegionDef } from '../types/game'
+import { EXPEDITION_REWARD_DRAFT } from './drops'
 
 export const REGIONS: readonly RegionDef[] = [
   {
@@ -7,7 +8,7 @@ export const REGIONS: readonly RegionDef[] = [
     unlockLevel: 1,
     recommendedLevel: 1,
     manaCost: 1,
-    exploreSteps: 10,
+    exploreSteps: EXPEDITION_REWARD_DRAFT.exploreSteps,
     traceItemId: 'forest_trace',
     traceName: '숲의 잔향',
     hiddenStageRequiredAmount: 10,
@@ -117,7 +118,7 @@ export const REGIONS: readonly RegionDef[] = [
     unlockLevel: 5,
     recommendedLevel: 5,
     manaCost: 1,
-    exploreSteps: 10,
+    exploreSteps: EXPEDITION_REWARD_DRAFT.exploreSteps,
     traceItemId: 'wind_trace',
     traceName: '바람의 메아리',
     hiddenStageRequiredAmount: 10,
@@ -227,7 +228,7 @@ export const REGIONS: readonly RegionDef[] = [
     unlockLevel: 10,
     recommendedLevel: 10,
     manaCost: 1,
-    exploreSteps: 10,
+    exploreSteps: EXPEDITION_REWARD_DRAFT.exploreSteps,
     traceItemId: 'lake_trace',
     traceName: '설원의 기억',
     hiddenStageRequiredAmount: 10,
@@ -337,7 +338,7 @@ export const REGIONS: readonly RegionDef[] = [
     unlockLevel: 15,
     recommendedLevel: 15,
     manaCost: 1,
-    exploreSteps: 10,
+    exploreSteps: EXPEDITION_REWARD_DRAFT.exploreSteps,
     traceItemId: 'ruins_trace',
     traceName: '화염의 잔재',
     hiddenStageRequiredAmount: 10,
@@ -447,7 +448,7 @@ export const REGIONS: readonly RegionDef[] = [
     unlockLevel: 20,
     recommendedLevel: 20,
     manaCost: 1,
-    exploreSteps: 10,
+    exploreSteps: EXPEDITION_REWARD_DRAFT.exploreSteps,
     traceItemId: 'final_trace',
     traceName: '어둠의 흔적',
     hiddenStageRequiredAmount: 10,

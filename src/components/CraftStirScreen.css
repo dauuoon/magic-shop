@@ -82,6 +82,30 @@
   margin: 8px auto 14px;
 }
 
+.stone-powder-help { margin: 4px 0 0; color: #ead4ea; font-size: 12px; }
+.stone-powder-preview { position: relative; margin-bottom: 4px; }
+.stone-powder-surface { position: absolute; inset: 0; z-index: 4; touch-action: none; }
+.stone-powder-surface.is-paintable { cursor: none; }
+.stone-powder-brush { position: absolute; z-index: 5; width: 20px; height: 20px; border: 1.5px solid; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; box-shadow: 0 0 3px #24152e; }
+.stone-powder-choices { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; margin: 0 auto 8px; }
+.stone-powder-choice {
+  display: flex; flex-direction: column; align-items: center; min-width: 0; min-height: 48px;
+  padding: 1px 2px 3px; border: 1px solid #6c4a71; border-radius: 8px; background: #261b3b99;
+  color: #f3dacd; font-size: 11px;
+}
+.stone-powder-choice[aria-pressed="true"] { border-color: #ffe4c1; box-shadow: 0 0 6px #f4cba755; }
+.stone-powder-choice[aria-pressed="false"] { opacity: .5; }
+.stone-powder-sample { display: block; width: min(42px, 100%); height: 30px; }
+.stone-powder-amount { display: flex; align-items: center; gap: 10px; margin: 0 auto 8px; max-width: 290px; }
+.stone-powder-meter-wrap { flex: 1; color: #ead4ea; font-size: 11px; text-align: left; }
+.stone-powder-meter { height: 7px; overflow: hidden; border-radius: 8px; background: #59455d; }
+.stone-powder-meter span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #ac9be3, #f8d7a4); }
+.stone-powder-clear { display: grid; place-items: center; width: 38px; height: 38px; padding: 7px; color: #f3dacd; border: 1px solid #aa91b5; border-radius: 6px; background: #261b3b; }
+.stone-powder-clear svg { width: 100%; height: 100%; }
+.stone-powder-clear:disabled { opacity: .4; }
+.stone-powder-message { margin: 4px 0; color: #ffb9b9; font-size: 12px; }
+.stone-powder-choice:focus-visible, .stone-powder-clear:focus-visible { outline: 3px solid #ffe4ad; outline-offset: 2px; }
+
 .frame-picker-options {
   display: flex;
   justify-content: center;

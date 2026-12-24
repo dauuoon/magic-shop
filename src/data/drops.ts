@@ -12,7 +12,7 @@ export const EXPEDITION_REWARD_DRAFT = {
   manaRewardMin: 0,
   manaRewardMax: 1,
   resultRevealDelayMs: 700,
-  exploreSteps: 10,
+  exploreSteps: 5,
   baseExpMin: 15,
   baseExpMax: 25,
   baseGoldMin: 10,

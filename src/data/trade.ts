@@ -7,6 +7,9 @@ import { STONE_ORNAMENTS } from './stoneOrnaments'
 import type { StoneOrnament } from './stoneOrnaments'
 import { RUNE_EFFECT_NAMES } from '../lib/runeBoard'
 import { CRAFTING_MATERIALS } from './items'
+import { BIDDER_PROFILES, isBidderId } from './bidderProfiles'
+import { GLOW_POWDERS } from './glowPowder'
+import type { GlowType } from './glowPowder'
 
 export type AuctionParticipant = {
   id: string
@@ -18,11 +21,17 @@ export type AuctionParticipant = {
   bonusMultiplier: number
   portrait?: string
   line?: string
+  excitable?: boolean
+  guaranteedBid?: boolean
 }
 
 export const TRADE_SETTINGS = {
   rarityPrices: { common: 80, rare: 120, epic: 170, legendary: 240 } satisfies Record<SpiritRarity, number>,
   connectionPrice: 5,
+  ornamentPrice: 10,
+  powderPrice: 10,
+  excitableChance: .3,
+  excitableJump: .3,
   appraisalDurationMs: 8000,
   appraisalZoomMs: 320,
   appraisalFeatureBonus: 15,
@@ -118,9 +127,11 @@ export function upgradeAuctionState(state: AuctionState): AuctionState {
 
 export function getAppraisal(item: CraftedItemDef): number {
   return TRADE_SETTINGS.rarityPrices[item.rarity ?? 'common'] + (item.connectionScore ?? 0) * TRADE_SETTINGS.connectionPrice
+    + (item.runeBoard?.ornament ? TRADE_SETTINGS.ornamentPrice : 0)
+    + (item.glowType ? TRADE_SETTINGS.powderPrice : 0)
 }
 
-export type BuyerFeature = 'frame' | 'engraving' | 'ornament' | 'material'
+export type BuyerFeature = 'frame' | 'engraving' | 'ornament' | 'material' | 'powder'
 export type AppraisalChoice = Exclude<BuyerFeature, 'material'> | { feature: 'material'; materialId: string }
 export type BuyerId = 'serena' | 'edwin'
 export type StoneAppraisal =
@@ -133,12 +144,14 @@ export const BUYERS = {
     name: '세레나', preferredMaterials: ['flower', 'water', 'star'], preferredFrame: 'rounded' as StoneFrame,
     preferredEffect: 'glow' as RuneEffect, preferredEffects: ['glow', 'stable'] as RuneEffect[],
     preferredOrnaments: ['butterfly', 'shell'] as StoneOrnament[],
+    preferredPowder: 'starlight' as GlowType,
     portrait: 'assets/character/appraiser_expressions.png', idlePortrait: 'assets/character/appraiser_idle.png',
   },
   edwin: {
     name: '에드윈', preferredMaterials: ['soil', 'ether', 'gem'], preferredFrame: 'classic' as StoneFrame,
     preferredEffect: 'ward' as RuneEffect, preferredEffects: ['ward', 'stable'] as RuneEffect[],
     preferredOrnaments: ['feather', 'vine'] as StoneOrnament[],
+    preferredPowder: 'gold' as GlowType,
     portrait: 'assets/character/appraiser2_expressions.png', idlePortrait: 'assets/character/appraiser2_idle.png',
   },
 } as const
@@ -153,6 +166,7 @@ export function buyerFeatureMatches(item: CraftedItemDef, feature: AppraisalChoi
     && preferences.preferredMaterials.some(id => id === feature.materialId)
   if (feature === 'frame') return (item.frame ?? 'classic') === preferences.preferredFrame
   if (feature === 'engraving') return item.runeBoard?.effects.some(effect => preferences.preferredEffects.includes(effect)) ?? false
+  if (feature === 'powder') return item.glowType === preferences.preferredPowder
   return item.runeBoard?.ornament ? preferences.preferredOrnaments.includes(item.runeBoard.ornament) : false
 }
 
@@ -163,6 +177,7 @@ export function getAppraisalBonusLabel(item: CraftedItemDef, appraisal: StoneApp
     return material ? `${material.name} 재료 감정 보너스` : '재료 감정 보너스'
   }
   if (appraisal.bonusFeature === 'frame') return `${STONE_FRAMES[item.frame ?? 'classic'].name} 틀 감정 보너스`
+  if (appraisal.bonusFeature === 'powder') return item.glowType ? `${GLOW_POWDERS[item.glowType].name} 가루 감정 보너스` : '가루 감정 보너스'
   if (appraisal.bonusFeature === 'engraving') {
     const effect = item.runeBoard?.effects.find(value => BUYERS[appraisal.buyerId].preferredEffects.includes(value))
     return effect ? `${RUNE_EFFECT_NAMES[effect]} 각인 감정 보너스` : '각인 감정 보너스'
@@ -170,8 +185,21 @@ export function getAppraisalBonusLabel(item: CraftedItemDef, appraisal: StoneApp
   return item.runeBoard?.ornament ? `${STONE_ORNAMENTS[item.runeBoard.ornament].name} 장식 감정 보너스` : '장식 감정 보너스'
 }
 
-export function getAuctionParticipants(): AuctionParticipant[] {
-  return TRADE_SETTINGS.participants.map(participant => ({ ...participant }))
+export function getBidderPreferenceMatchCount(item: CraftedItemDef, bidderId: BidderId): number {
+  const profile = BIDDER_PROFILES[bidderId]
+  return Number(item.craftedMaterialIds.some(id => profile.preferredMaterials.some(preferred => preferred === id)))
+    + Number((item.frame ?? 'classic') === profile.preferredFrame)
+    + Number(item.runeBoard?.effects.some(effect => profile.preferredEffects.some(preferred => preferred === effect)) ?? false)
+    + Number(item.runeBoard?.ornament ? profile.preferredOrnaments.some(preferred => preferred === item.runeBoard?.ornament) : false)
+    + Number(item.glowType === profile.preferredPowder)
+}
+
+export function getAuctionParticipants(item?: CraftedItemDef, random = Math.random): AuctionParticipant[] {
+  return TRADE_SETTINGS.participants.map(participant => {
+    const matches = item && isBidderId(participant.id) ? getBidderPreferenceMatchCount(item, participant.id) : 0
+    return { ...participant, ...(matches >= 1 ? { guaranteedBid: true } : {}),
+      ...(matches >= 2 && random() < TRADE_SETTINGS.excitableChance ? { excitable: true } : {}) }
+  })
 }
 
 export function createCompletedAppraisal(item: CraftedItemDef, buyerId: BuyerId, feature: AppraisalChoice | null): Extract<StoneAppraisal, { status: 'completed' }> {
@@ -194,8 +222,14 @@ export function participantMatches(item: CraftedItemDef, participant: AuctionPar
 }
 
 export function auctionGaugeMaximum(appraisal: number, minimum: number, participants: AuctionParticipant[]): number {
+  const guaranteed = participants.filter(participant => participant.guaranteedBid)
+  const jump = Math.max(TRADE_SETTINGS.bidIncrement, Math.round(appraisal * TRADE_SETTINGS.excitableJump))
   return Math.max(Math.ceil(appraisal * TRADE_SETTINGS.gaugeMultiplier), minimum + 15,
-    ...participants.map(participant => Math.round(appraisal * (participant.baseMultiplier + participant.bonusMultiplier))))
+    appraisal + guaranteed.reduce((total, participant) => total + (participant.excitable ? jump : TRADE_SETTINGS.bidIncrement), 0),
+    ...participants.map(participant => {
+      const maximum = Math.round(appraisal * (participant.baseMultiplier + participant.bonusMultiplier))
+      return participant.excitable ? Math.max(maximum, appraisal) + Math.max(TRADE_SETTINGS.bidIncrement, Math.round(appraisal * TRADE_SETTINGS.excitableJump)) : maximum
+    }))
 }
 
 export const AUCTION_RESERVE_POSITION = 100 / 6
@@ -207,17 +241,45 @@ export function auctionGaugePosition(amount: number, minimum: number, maximum: n
   return Math.max(0, Math.min(100, position))
 }
 
+export function hasPendingGuaranteedBidders(auction: AuctionRecord): boolean {
+  return auction.participants.some(participant => participant.guaranteedBid
+    && !auction.bids.some(bid => bid.participantId === participant.id))
+}
+
 export function nextAuctionBid(item: CraftedItemDef, auction: AuctionRecord, amount: number, allowLeader = false): AuctionBid | null {
   const leader = auction.bids[auction.bids.length - 1]?.participantId
   const lastBids = new Map(auction.bids.map(bid => [bid.participantId, bid.amount]))
+  const jump = Math.max(TRADE_SETTINGS.bidIncrement, Math.round(auction.appraisal * TRADE_SETTINGS.excitableJump))
+  const baseLimit = (participant: AuctionParticipant) => Math.round(auction.appraisal
+    * (participant.baseMultiplier + (participantMatches(item, participant) ? participant.bonusMultiplier : 0)))
+  const bidAmount = (participant: AuctionParticipant) => participant.excitable && !lastBids.has(participant.id)
+    ? auction.bids.length ? Math.max(amount, auction.bids[auction.bids.length - 1].amount + jump) : amount + jump
+    : amount
+  const guaranteed = auction.participants.find(participant => participant.guaranteedBid && !lastBids.has(participant.id))
+  if (guaranteed) return { participantId: guaranteed.id, amount: bidAmount(guaranteed) }
   const bidder = auction.participants
     .filter(participant => (allowLeader || participant.id !== leader)
-      && amount <= Math.round(auction.appraisal * (participant.baseMultiplier + (participantMatches(item, participant) ? participant.bonusMultiplier : 0))))
+      && bidAmount(participant) <= (participant.excitable
+        ? Math.max(baseLimit(participant), auction.appraisal) + jump
+        : baseLimit(participant)))
     .sort((a, b) => (lastBids.get(a.id) ?? 0) - (lastBids.get(b.id) ?? 0))[0]
-  return bidder ? { participantId: bidder.id, amount } : null
+  return bidder ? { participantId: bidder.id, amount: bidAmount(bidder) } : null
 }
 
 export function resolveAuction(item: CraftedItemDef, appraisal: number, participants: AuctionParticipant[]): AuctionResult {
+  if (participants.some(participant => participant.excitable || participant.guaranteedBid)) {
+    const auction: AuctionRecord = { version: 4, itemId: item.id, minimum: appraisal, appraisal, participants,
+      opening: appraisal, gaugeMaximum: auctionGaugeMaximum(appraisal, appraisal, participants), bids: [], phase: 'live',
+      extraBidOutcome: null, result: { winnerId: null, price: 0 }, status: 'pending', ticketUsed: true }
+    while (auction.bids.length < TRADE_SETTINGS.maxAutomaticBids) {
+      const last = auction.bids[auction.bids.length - 1]
+      const bid = nextAuctionBid(item, auction, last ? last.amount + TRADE_SETTINGS.bidIncrement : appraisal)
+      if (!bid) break
+      auction.bids.push(bid)
+    }
+    const last = auction.bids[auction.bids.length - 1]
+    return last ? { winnerId: last.participantId, price: last.amount } : { winnerId: null, price: 0 }
+  }
   const opening = appraisal
   const bidders = participants
     .map(participant => ({

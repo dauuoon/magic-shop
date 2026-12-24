@@ -12,8 +12,8 @@ import { getAppraisalBonusLabel } from '../data/trade'
 import CraftedItemIcon from './CraftedItemIcon'
 import { REGIONS } from '../data/regions'
 import { formatRuneEffects } from '../lib/runeBoard'
+import { EXPEDITION_SKIP_TRACE_COST } from '../data/progression'
 
-const HIDDEN_TRACE_REQUIRED = 10
 const INVENTORY_ICON_SCALE_BY_FILE: Record<string, number> = {
   'it_flower.png': 0.95,
   'it_leaf.png': 1.16,
@@ -51,7 +51,6 @@ export default function InventoryScreen() {
   const auctionTickets = useAppStore(s => s.auction.tickets)
   const stoneAppraisals = useAppStore(s => s.stoneAppraisals)
   const setScreen = useAppStore(s => s.setScreen)
-  const requestHiddenStageJump = useAppStore(s => s.requestHiddenStageJump)
   const seenOwnedItemIds = useAppStore(s => s.seenOwnedItemIds)
   const acknowledgeBagNotifications = useAppStore(s => s.acknowledgeBagNotifications)
   const filters = ['마법석', '재료', '기타'] as const
@@ -155,17 +154,6 @@ export default function InventoryScreen() {
     } as const
   }, [])
   const selectedTraceStage = selectedItem ? traceStageByItemId[selectedItem.id as keyof typeof traceStageByItemId] ?? null : null
-  const canGoHiddenPlace = Boolean(selectedTraceStage && selectedCount >= HIDDEN_TRACE_REQUIRED)
-
-  const moveToHiddenStageFromTrace = () => {
-    if (!selectedTraceStage) return
-    if (selectedCount < HIDDEN_TRACE_REQUIRED) return
-
-    requestHiddenStageJump(selectedTraceStage)
-    setSelectedItemId(null)
-    setScreen('expedition')
-  }
-
   const moveToExpeditionFromHint = () => {
     setSelectedItemId(null)
     setScreen('expedition')
@@ -276,6 +264,8 @@ export default function InventoryScreen() {
                         frame={it.frame}
                         ornamentPosition={it.ornamentPosition}
                         runeBoard={it.runeBoard}
+                        glowType={it.glowType}
+                        glowPoints={it.glowPoints}
                         animateReveal
                         className={`pointer-events-none ${it.liquidSnapshot ? 'h-[68%] w-[68%]' : 'h-[81%] w-[81%]'} select-none`}
                       />
@@ -373,6 +363,9 @@ export default function InventoryScreen() {
                     frame={selectedItem.frame}
                     ornamentPosition={selectedItem.ornamentPosition}
                     runeBoard={selectedItem.runeBoard}
+                    glowType={selectedItem.glowType}
+                    glowPoints={selectedItem.glowPoints}
+                    animateGlow
                     animateReveal
                     className={`${selectedItem.liquidSnapshot ? 'h-[52px] w-[52px]' : 'h-[64px] w-[64px]'} shrink-0`}
                   />
@@ -432,15 +425,9 @@ export default function InventoryScreen() {
                       <span className="text-white">에서 높은 확률로 볼 수 있다.</span>
                     </div>
                   )}
-                  {canGoHiddenPlace && (
-                    <button
-                      type="button"
-                      onClick={moveToHiddenStageFromTrace}
-                      className="mt-2 inline-flex h-8 items-center justify-center rounded-full border border-[#e4cda1]/45 bg-[rgba(132,99,56,0.6)] px-3 text-[12px] font-semibold text-[#f8e4c3]"
-                    >
-                      숨겨진 장소가기
-                    </button>
-                  )}
+                  {selectedTraceStage && <p className="mt-2 text-[12px] text-[#f2d8ab]">
+                    해당 지역 탐험 스킵 {Math.floor(selectedCount / EXPEDITION_SKIP_TRACE_COST)}회 · {selectedCount % EXPEDITION_SKIP_TRACE_COST}/{EXPEDITION_SKIP_TRACE_COST}개
+                  </p>}
                 </div>
               </div>
             </motion.div>

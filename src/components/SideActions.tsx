@@ -4,6 +4,7 @@ import { useSceneViewportWidth } from '../lib/screenEditor'
 import { DUNGEONS } from '../data/dungeons'
 import { ITEMS, TRACE_ITEM_BY_STAGE } from '../data/items'
 import { REGIONS } from '../data/regions'
+import { EXPEDITION_SKIP_TRACE_COST } from '../data/progression'
 import { PERSON_IDS, hasUnreadPreferences } from '../data/appraiserRelationships'
 
 type ActionItem = {
@@ -37,19 +38,19 @@ export default function SideActions() {
   const seenOwnedItemIdSet = new Set(seenOwnedItemIds)
   const hasNewOwnedItemType = ownedItemIds.some((id) => !seenOwnedItemIdSet.has(id))
   const unlockedStageCount = DUNGEONS.reduce((count, dungeon) => count + (level >= dungeon.unlockLv ? 1 : 0), 0)
-  const hasHiddenReadyStage = ([1, 2, 3, 4, 5] as const).some((stage) => {
+  const hasSkipReadyStage = ([1, 2, 3, 4, 5] as const).some((stage) => {
     const region = REGIONS[stage - 1]
     if (!region) return false
     if (level < region.unlockLevel) return false
     const traceItemId = TRACE_ITEM_BY_STAGE[stage]
-    return (inventory[traceItemId] ?? 0) >= region.hiddenStageRequiredAmount
+    return (inventory[traceItemId] ?? 0) >= EXPEDITION_SKIP_TRACE_COST
   })
 
   const badges: Record<string, boolean> = {
     order: true,
     book: PERSON_IDS.some(id => hasUnreadPreferences(relationships[id])),
     bag: hasNewOwnedItemType || ownedItemTypeCount > seenOwnedItemTypeCount,
-    expedition: unlockedStageCount > seenUnlockedStageCount || hasHiddenReadyStage,
+    expedition: unlockedStageCount > seenUnlockedStageCount || hasSkipReadyStage,
   }
 
   return (

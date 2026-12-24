@@ -14,6 +14,7 @@ import { createRunePuzzle, evaluateCraftBoard } from '../lib/runeBoard'
 import { rollMagicStoneTarget } from '../data/magicStoneBalance'
 import type { RuneBoard, RuneLeaderShape, RunePuzzle } from '../lib/runeBoard'
 import type { OrnamentPosition } from '../data/stoneOrnaments'
+import type { GlowPaint } from '../data/glowPowder'
 
 type CraftSlots = [string | null, string | null, string | null]
 
@@ -90,14 +91,14 @@ export default function CraftScreen() {
     }
   }
 
-  const finishCraft = (liquidSnapshot: string, mixTenths: number, frame: StoneFrame, ornamentPosition?: OrnamentPosition) => {
+  const finishCraft = (liquidSnapshot: string, mixTenths: number, frame: StoneFrame, ornamentPosition: OrnamentPosition | undefined, glowPaint: GlowPaint | null) => {
     if (craftLockRef.current || !canCraft) return { ok: false, reason: 'invalidSelection' }
     const [first, second, third] = selectedSlots
     if (!first || !second || !third || !modifierId || !runeBoard || targetTenths === null) return { ok: false, reason: 'invalidSelection' }
     craftLockRef.current = true
     setIsCraftPending(true)
     const materialIds: [string, string, string] = [first, second, third]
-    const result = craftItemFromMaterials(materialIds, ratios, liquidSnapshot, modifierId, mixTenths, runeBoard, targetTenths, frame, ornamentPosition)
+    const result = craftItemFromMaterials(materialIds, ratios, liquidSnapshot, modifierId, mixTenths, runeBoard, targetTenths, frame, ornamentPosition, glowPaint)
     if (!result.ok) {
       craftLockRef.current = false
       setIsCraftPending(false)
@@ -123,12 +124,15 @@ export default function CraftScreen() {
     const [first, second, third] = selectedSlots
     if (first && second && third && modifierId && leaderShape && runePuzzle) return <RuneBoardScreen
       materialIds={[first, second, third]} ratios={ratios} modifierId={modifierId} leaderShape={leaderShape}
-      openCells={runePuzzle.openCells} marks={runePuzzle.marks} size={runePuzzle.size} ornament={runePuzzle.ornament}
+      openCells={runePuzzle.openCells} marks={runePuzzle.marks} size={runePuzzle.size} ornament={runePuzzle.ornament} powder={runePuzzle.powder}
       initialBoard={draft ? evaluateCraftBoard(draft.placements, modifierId, leaderShape, runePuzzle) : runeBoard}
       onPlacementsChange={placements => {
         const current = useAppStore.getState().craftDraft
         if (!current) { console.error('진행 중인 세공판을 찾지 못했습니다.'); return false }
-        return saveCraftDraft({ ...current, placements }).ok
+        const board = evaluateCraftBoard(placements, current.modifierId, current.leaderShape, current.puzzle)
+        const glowPaint = 'powder' in current.puzzle && (current.glowPaint?.points.length ?? 0) > (board.powderAmount ?? 0)
+          ? null : current.glowPaint
+        return saveCraftDraft({ ...current, placements, glowPaint }).ok
       }}
       onBack={() => setStage('materials')}
       onContinue={board => { setRuneBoard(board); setStage('stir') }} />
@@ -143,6 +147,12 @@ export default function CraftScreen() {
           ratios={ratios}
           targetTenths={targetTenths}
           runeBoard={runeBoard ?? undefined}
+          initialGlowPaint={draft?.glowPaint ?? null}
+          onGlowPaintChange={glowPaint => {
+            const current = useAppStore.getState().craftDraft
+            if (!current) { console.error('진행 중인 세공판을 찾지 못했습니다.'); return false }
+            return saveCraftDraft({ ...current, glowPaint }).ok
+          }}
           onBack={() => setStage('board')}
           onFinish={finishCraft}
         />
@@ -302,6 +312,7 @@ export default function CraftScreen() {
               const result = saveCraftDraft({
                 materialIds: [first, second, third], ratios, modifierId, leaderShape: shape, puzzle,
                 placements: useAppStore.getState().craftDraft?.placements ?? [], targetTenths: target,
+                glowPaint: useAppStore.getState().craftDraft?.glowPaint ?? null,
               })
               if (!result.ok) {
                 setCraftError('세공판을 저장하지 못했습니다. 다시 시도해 주세요.')

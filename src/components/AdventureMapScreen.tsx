@@ -10,6 +10,7 @@ import SoftGlow from './SoftGlow'
 import { ITEMS, MATERIAL_ITEM_IDS, TRACE_ITEM_BY_STAGE } from '../data/items'
 import { EXPEDITION_REWARD_DRAFT, rollExplorationAuctionTickets } from '../data/drops'
 import { HIDDEN_STAGE_BALANCE } from '../data/hiddenStage'
+import { EXPEDITION_SKIP_TRACE_COST } from '../data/progression'
 import { getRarityByItemId, RESULT_RARITY_UI, SPIRIT_RARITY_TOKENS } from '../data/rarity'
 import type { SpiritRarity } from '../types/game'
 
@@ -425,12 +426,16 @@ export default function AdventureMapScreen({
   const hiddenStageFirstClearByRegion = useAppStore((s) => s.hiddenStageFirstClearByRegion)
   const markHiddenStageFirstClear = useAppStore((s) => s.markHiddenStageFirstClear)
   const markExplorationDiscovery = useAppStore((s) => s.markExplorationDiscovery)
+  const completeExpeditionSkip = useAppStore((s) => s.completeExpeditionSkip)
+  const traceCount = useAppStore((s) => s.inventory[TRACE_ITEM_BY_STAGE[stage]] ?? 0)
   const explorationProgress = useAppStore((s) => s.explorationProgressByStage[stage])
   const explorationProgressByStage = useAppStore((s) => s.explorationProgressByStage)
   const a = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`
 
   const [used, setUsed] = useState(0)
   const [showExitConfirm, setShowExitConfirm] = useState(false)
+  const [showSkipConfirm, setShowSkipConfirm] = useState(false)
+  const [skipError, setSkipError] = useState('')
   const [showResult, setShowResult] = useState(false)
   const [result, setResult] = useState<ExploreResult | null>(null)
   const [rewardError, setRewardError] = useState('')
@@ -462,6 +467,7 @@ export default function AdventureMapScreen({
   const spiritPlanRef = useRef<ExplorationSpiritPlan | null>(null)
   const eventKindHistoryRef = useRef<ActiveEventState['kind'][]>([])
   const resultGrantLockRef = useRef(false)
+  const skipLockRef = useRef(false)
   const hiddenRewardResultRef = useRef<ExploreResult | null>(null)
   const merchantEncounteredRef = useRef(false)
 
@@ -1510,8 +1516,47 @@ export default function AdventureMapScreen({
     handleEventInteraction('click')
   }, [activeEvent, handleEventInteraction, treasureChestOpened])
 
+  const completeSkip = () => {
+    if (skipLockRef.current || resultGrantLockRef.current || used !== 0 || isHiddenStage) return
+    skipLockRef.current = true
+    const plan = ensureExplorationRewardPlan()
+    const rewards = plan.result
+    const previousLevel = useAppStore.getState().level
+    const outcome = completeExpeditionSkip(stage, {
+      exp: rewards.exp, gold: rewards.gold, mana: rewards.mana,
+      auctionTickets: rewards.auctionTickets, items: rewards.itemRewards,
+    })
+    if (!outcome.ok) {
+      skipLockRef.current = false
+      setSkipError(outcome.reason === 'storage'
+        ? '탐험 스킵을 저장하지 못했어요. 다시 시도해 주세요.'
+        : outcome.reason === 'insufficientTraces'
+          ? '해당 지역의 흔적이 부족해요.'
+          : '탐험 스킵을 완료할 수 없어요. 탐험 화면으로 돌아가 다시 시도해 주세요.')
+      return
+    }
+    resultGrantLockRef.current = true
+    for (const item of plan.items) {
+      if (item.category === '재료') {
+        for (const count of item.countsByStep) {
+          if (count <= 0) continue
+          markExplorationDiscovery(stage, 'material')
+          if (item.id === 'gem' || item.id === 'gold') markExplorationDiscovery(stage, 'treasure')
+        }
+      } else if (item.id.includes('trace') && item.count > 0) {
+        markExplorationDiscovery(stage, 'regional')
+      }
+    }
+    setShowLevelUpBadge(useAppStore.getState().level > previousLevel)
+    setSkipError('')
+    setShowSkipConfirm(false)
+    setUsed(TOTAL_EXPLORES)
+    setResult(buildResultFromPlan(plan))
+    setShowResult(true)
+  }
+
   const onExploreTap = useCallback(() => {
-    if (showExitConfirm || showResult) return
+    if (showExitConfirm || showResult || showSkipConfirm) return
 
     if (activeEvent && !activeEvent.resolved) {
       if (activeEvent.kind === 'regional') {
@@ -1606,7 +1651,7 @@ export default function AdventureMapScreen({
         finalizeExploreResult()
       }
     }
-  }, [activeEvent, remaining, showExitConfirm, showResult, a, footstepSrc, bgControls, circleControls, buildEventState, ensureSpiritPlan, finalizeExploreResult, handleEventInteraction, showFloatingRewardToasts, used, applyExploreStepRewards, stage, triggerRegionalPressFeedback, handleTreasureTap])
+  }, [activeEvent, remaining, showExitConfirm, showResult, showSkipConfirm, a, footstepSrc, bgControls, circleControls, buildEventState, ensureSpiritPlan, finalizeExploreResult, handleEventInteraction, showFloatingRewardToasts, used, applyExploreStepRewards, stage, triggerRegionalPressFeedback, handleTreasureTap])
 
   const progressTokens = useMemo(
     () => Array.from({ length: TOTAL_EXPLORES }, (_, i) => i < remaining),
@@ -1878,7 +1923,16 @@ export default function AdventureMapScreen({
         onPointerDown={(e) => e.stopPropagation()}
       >
         <div className="rounded-2xl bg-[rgba(10,12,30,0.45)] backdrop-blur-md shadow-[0_10px_32px_rgba(0,0,0,0.35)] px-3.5 py-3">
-          <div className="text-white/90 text-[14px] font-bold">탐색 횟수 ({remaining} / {TOTAL_EXPLORES})</div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-white/90 text-[14px] font-bold">탐색 횟수 ({remaining} / {TOTAL_EXPLORES})</div>
+            {!isHiddenStage && used === 0 && (
+              <button type="button" disabled={traceCount < EXPEDITION_SKIP_TRACE_COST}
+                onClick={() => setShowSkipConfirm(true)}
+                className="rounded-lg border border-[#e4cda1]/45 bg-[#72523c]/80 px-3 py-1 text-[12px] font-bold text-[#f8e4c3] disabled:opacity-50">
+                탐험 스킵 ({Math.floor(traceCount / EXPEDITION_SKIP_TRACE_COST)}회)
+              </button>
+            )}
+          </div>
           <div className="mt-2.5 flex w-full items-center justify-between">
             {progressTokens.map((filled, i) => (
               <img
@@ -2446,6 +2500,20 @@ export default function AdventureMapScreen({
           <button type="button" className="mt-3 rounded-lg bg-[#775744] px-4 py-2 font-bold" onClick={finalizeExploreResult}>보상 저장 다시 시도</button>
         </div>
       </div>}
+
+      {showSkipConfirm && (
+        <div className="absolute inset-0 z-[40] flex items-center justify-center bg-black/70 px-5">
+          <div role="dialog" aria-modal="true" aria-label="탐험 스킵 확인" className="w-full max-w-[340px] rounded-xl border border-[#e4cda1]/40 bg-[#2b1c31] p-5 text-center text-[#efd8ab]">
+            <p className="text-lg font-bold">탐험을 스킵할까요?</p>
+            <p className="mt-2 text-sm">이 지역의 흔적 {EXPEDITION_SKIP_TRACE_COST}개를 사용해 탐험을 완료하고 보상을 받습니다.</p>
+            {skipError && <p role="alert" className="mt-2 text-sm text-red-300">{skipError}</p>}
+            <div className="mt-4 flex justify-center gap-3">
+              <button type="button" className="rounded-lg bg-slate-600 px-4 py-2 font-bold" onClick={() => { setSkipError(''); setShowSkipConfirm(false) }}>취소</button>
+              <button type="button" className="rounded-lg bg-[#775744] px-4 py-2 font-bold" onClick={completeSkip}>{skipError ? '다시 시도' : '스킵하기'}</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showExitConfirm && (
         <ExitConfirmModal

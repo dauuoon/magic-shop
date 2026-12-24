@@ -10,6 +10,7 @@ import { getAppraiserClue } from '../data/appraiserRelationships'
 import type { PreferenceDiscovery } from '../data/appraiserRelationships'
 import { RUNE_EFFECT_NAMES } from '../lib/runeBoard'
 import { getOrnamentFocus, STONE_ORNAMENTS } from '../data/stoneOrnaments'
+import { GLOW_POWDERS, LEGACY_GLOW_POINTS } from '../data/glowPowder'
 import { SCENE_DESIGN_HEIGHT } from '../lib/screenEditor'
 import useAppStore from '../lib/store'
 import StoneAppraisalCard, { EngravingIcon, FramePreferenceIcon } from './StoneAppraisalCard'
@@ -27,7 +28,7 @@ const expressionNames: Record<Expression, string> = {
   idle: '기본', focus: '감정 집중', interest: '흥미', accepted: '감정 성공', rejected: '감정 완료',
 }
 
-export function getInspectedFeature(x: number, y: number, hasEngraving: boolean, ornament?: { x: number; y: number }): Exclude<BuyerFeature, 'material'> | null {
+export function getInspectedFeature(x: number, y: number, hasEngraving: boolean, ornament?: { x: number; y: number }): Exclude<BuyerFeature, 'material' | 'powder'> | null {
   if (ornament && Math.hypot(x - ornament.x, y - ornament.y) <= .14) return 'ornament'
   const distance = Math.hypot(x - .5, y - .5)
   if (distance <= .24) return hasEngraving ? 'engraving' : null
@@ -187,7 +188,8 @@ function AppraiseStone({ id, item, ready, onReaction, onDiscover }: {
   const [error, setError] = useState('')
   const [retry, setRetry] = useState<'clock' | 'timeout' | AppraisalChoice | null>(null)
   const [lens, setLens] = useState({ x: 1.05, y: .8 })
-  const [visibleFeature, setVisibleFeature] = useState<Exclude<BuyerFeature, 'material'> | null>(null)
+  const [visibleFeature, setVisibleFeature] = useState<Exclude<BuyerFeature, 'material' | 'powder'> | null>(null)
+  const [visiblePowder, setVisiblePowder] = useState(false)
   const stoneRef = useRef<HTMLDivElement>(null)
   const lensDrag = useRef<{ pointerId: number; x: number; y: number; lensX: number; lensY: number } | null>(null)
   const chosen = useRef(false)
@@ -200,6 +202,7 @@ function AppraiseStone({ id, item, ready, onReaction, onDiscover }: {
   const ornament = item.runeBoard?.ornament ? STONE_ORNAMENTS[item.runeBoard.ornament] : null
   const canChoose = record?.status === 'pending' && deadline !== null && remaining > 0 && !chosen.current
   const showMaterials = visibleFeature !== 'ornament' && Math.hypot(lens.x - .5, lens.y - .5) <= .24
+  const hasChoices = Boolean(visibleFeature || showMaterials || visiblePowder)
 
   useEffect(() => {
     if (!record || record.status === 'pending') onReaction({ expression: 'focus', speech: getAppraiserClue(buyer, relationship, item), tone: 'neutral' })
@@ -273,6 +276,11 @@ function AppraiseStone({ id, item, ready, onReaction, onDiscover }: {
       y: (iconBounds.top + iconBounds.height * focus.y - stoneBounds.top) / stoneBounds.height,
     } : undefined
     setVisibleFeature(getInspectedFeature(position.x, position.y, Boolean(engravingNames), ornamentPoint))
+    setVisiblePowder(Boolean(item.glowType && stoneBounds?.width && stoneBounds.height && iconBounds
+      && (item.glowPoints ?? LEGACY_GLOW_POINTS).some(([x, y]) => Math.hypot(
+        position.x - (iconBounds.left + iconBounds.width * x / 1000 - stoneBounds.left) / stoneBounds.width,
+        position.y - (iconBounds.top + iconBounds.height * y / 1000 - stoneBounds.top) / stoneBounds.height,
+      ) <= .14)))
   }
   const dragLens = (event: PointerEvent<HTMLButtonElement>) => {
     const drag = lensDrag.current
@@ -286,7 +294,7 @@ function AppraiseStone({ id, item, ready, onReaction, onDiscover }: {
 
   return <>
     <div ref={stoneRef} className={`sale-placed-stone ${inspecting ? 'is-inspecting' : ''}`}>
-      <div className="sale-stone-landing"><TradeStoneIcon item={item} className="h-full w-full" /></div>
+      <div className="sale-stone-landing"><TradeStoneIcon item={item} animateGlow className="h-full w-full" /></div>
       {record?.status === 'completed' && record.outcome === 'matched' && highlightedFeature
         && <span className={`sale-feature-glow is-${highlightedFeature}`} aria-hidden />}
       {record?.status === 'completed' && revealed && <StonePriceTag appraisal={record} rarity={item.rarity ?? 'common'} />}
@@ -317,16 +325,23 @@ function AppraiseStone({ id, item, ready, onReaction, onDiscover }: {
         <img src={asset('assets/particle/magnific-point.png')} alt="" draggable={false} />
       </motion.button>}
       {record?.status === 'pending' && deadline !== null && <div id={`sale-inspection-${id}`} className="sale-inspection" role="group" aria-label="보석 특징 짚기">
-        {(visibleFeature || showMaterials) && <div className={`sale-feature-choices ${lens.y < .35 ? 'is-below' : ''}`}
-          style={{ left: `${lens.x * 100}%`, top: `${lens.y * 100}%` }}>
+        {hasChoices && <div className="sale-feature-choices">
+          {(visibleFeature || visiblePowder) && <div className="sale-primary-choices">
           {visibleFeature && <button type="button" className="sale-feature-choice"
             aria-label={visibleFeature === 'frame' ? `${frameName} 틀 보여주기`
               : visibleFeature === 'ornament' ? `${ornament?.name} 장식 보여주기` : `${engravingNames} 각인 보여주기`}
             disabled={!canChoose} data-suppress-tap-sfx="true" onClick={() => finish(visibleFeature)}>
-            {visibleFeature === 'frame' ? <span className="sale-feature-icon"><FramePreferenceIcon frame={item.frame ?? 'classic'} /></span>
+            {visibleFeature === 'frame' ? <><span className="sale-feature-icon"><FramePreferenceIcon frame={item.frame ?? 'classic'} /></span>{frameName} 틀</>
               : visibleFeature === 'ornament' && ornament ? <><span className="sale-feature-icon"><img src={asset(ornament.image)} alt="" /></span>{ornament.name}</>
                 : `${engravingNames} 각인`}
           </button>}
+          {visiblePowder && item.glowType && <button type="button" className="sale-feature-choice"
+            aria-label={`${GLOW_POWDERS[item.glowType].name} 가루 보여주기`} disabled={!canChoose}
+            data-suppress-tap-sfx="true" onClick={() => finish('powder')}>
+            <span className="sale-powder-icon" style={{ color: GLOW_POWDERS[item.glowType].color }} aria-hidden>✦</span>
+            {GLOW_POWDERS[item.glowType].name} 가루
+          </button>}
+          </div>}
           {showMaterials && <div className="sale-material-choices" aria-label="재료 어필">
             {item.craftedMaterialIds.map(materialId => {
               const material = CRAFTING_MATERIALS.find(entry => entry.id === materialId)
@@ -341,7 +356,7 @@ function AppraiseStone({ id, item, ready, onReaction, onDiscover }: {
         </div>}
       </div>}
     </div>
-    <div className="sale-offer">
+    <div className={`sale-offer ${canChoose && hasChoices ? 'is-choosing' : ''}`}>
       <StoneAppraisalCard item={item} appraisal={record} revealed={revealed} />
     </div>
     <div className={`sale-appraisal-controls ${record?.status === 'completed' && revealed ? 'is-completed' : ''}`}>

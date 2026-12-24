@@ -9,6 +9,10 @@ import type { RuneBoard } from '../lib/runeBoard'
 import StoneEngraving from './StoneEngraving'
 import { getOrnamentPlacement, ORNAMENT_SIZE, STONE_ORNAMENTS } from '../data/stoneOrnaments'
 import type { OrnamentPosition } from '../data/stoneOrnaments'
+import { GLOW_POWDERS, STONE_SURFACE_POLYGONS } from '../data/glowPowder'
+import { LEGACY_GLOW_POINTS } from '../data/glowPowder'
+import type { GlowPoint, GlowType } from '../data/glowPowder'
+import StoneGlitter from './StoneGlitter'
 import './CraftedItemIcon.css'
 
 type Props = {
@@ -20,9 +24,13 @@ type Props = {
   ornamentPosition?: OrnamentPosition
   className?: string
   animateReveal?: boolean
+  glowType?: GlowType | null
+  glowPoints?: readonly GlowPoint[]
+  animateGlow?: boolean
+  showPaintGuide?: boolean
 }
 
-export default function CraftedItemIcon({ materialIds, modifierMaterialId, liquidSnapshot, frame = 'classic', runeBoard, ornamentPosition, className = '', animateReveal = false }: Props) {
+export default function CraftedItemIcon({ materialIds, modifierMaterialId, liquidSnapshot, frame = 'classic', runeBoard, ornamentPosition, className = '', animateReveal = false, glowType = null, glowPoints, animateGlow = false, showPaintGuide = false }: Props) {
   const gradientPrefix = useId().replace(/:/g, '')
   const [loadedFrame, setLoadedFrame] = useState<string | null>(null)
   const modifierMaterial = CRAFTING_MATERIALS.find((material) => material.id === modifierMaterialId)
@@ -42,7 +50,7 @@ export default function CraftedItemIcon({ materialIds, modifierMaterialId, liqui
   const effectDescription = runeBoard?.effects.length ? `${description}, 세공 효과: ${formatRuneEffects(runeBoard)}` : description
 
   return (
-    <div role="img" aria-label={`${effectDescription}${ornament ? `, 장식: ${STONE_ORNAMENTS[ornament].name}` : ''}`} className={`relative crafted-item-icon stone-frame-${frame} ${liquidSnapshot ? 'scale-90' : ''} ${className}`} style={stoneStyle}>
+    <div role="img" aria-label={`${effectDescription}${glowType ? `, ${GLOW_POWDERS[glowType].name} 광채` : ''}${ornament ? `, 장식: ${STONE_ORNAMENTS[ornament].name}` : ''}`} className={`relative crafted-item-icon stone-frame-${frame} ${liquidSnapshot ? 'scale-90' : ''} ${className}`} style={stoneStyle}>
       {liquidSnapshot ? (
         <>
           <span aria-hidden className="stone-color stone-base" />
@@ -105,6 +113,12 @@ export default function CraftedItemIcon({ materialIds, modifierMaterialId, liqui
         </>
       )}
       {runeBoard && <StoneEngraving effects={runeBoard.effects} />}
+      {glowType && <StoneGlitter type={glowType} points={glowPoints ?? LEGACY_GLOW_POINTS} animated={animateGlow} />}
+      {showPaintGuide && <svg viewBox="0 0 1000 1000" className="stone-paint-guide" aria-hidden="true">
+        {frame === 'rounded'
+          ? <rect x="75" y="75" width="850" height="850" rx="230" />
+          : <polygon points={STONE_SURFACE_POLYGONS[frame].map(point => point.join(',')).join(' ')} />}
+      </svg>}
       {ornament && placement && <img className={`stone-ornament stone-ornament-${ornament}`}
         style={{ left: `${placement.x * 100}%`, top: `${placement.y * 100}%`, width: `${ORNAMENT_SIZE * 100}%`, height: `${ORNAMENT_SIZE * 100}%`, '--ornament-angle': `${placement.angle}deg`, '--ornament-flip-x': placement.flipX ? -1 : 1 } as CSSProperties}
         src={`${import.meta.env.BASE_URL}${STONE_ORNAMENTS[ornament].image}`} alt="" aria-hidden draggable={false}

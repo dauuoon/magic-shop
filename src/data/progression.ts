@@ -1,6 +1,7 @@
 import type { HiddenStageReward, RegionTrace } from '../types/game'
 
 export const HIDDEN_STAGE_TRACE_REQUIRED_AMOUNT = 10 as const
+export const EXPEDITION_SKIP_TRACE_COST = 5 as const
 
 export const REGION_TRACES: readonly RegionTrace[] = [
   {

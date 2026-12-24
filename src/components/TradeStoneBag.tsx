@@ -16,9 +16,9 @@ type Drag = { id: string | null; pointerId: number; startX: number; startY: numb
 type Visual = { id: string; x: number; y: number; size: number }
 type Flight = Visual & { targetX: number; targetY: number; targetSize: number }
 
-export function TradeStoneIcon({ item, className }: { item: CraftedItemDef; className: string }) {
+export function TradeStoneIcon({ item, className, animateGlow = false }: { item: CraftedItemDef; className: string; animateGlow?: boolean }) {
   return <CraftedItemIcon materialIds={item.craftedMaterialIds} modifierMaterialId={item.modifierMaterialId}
-    liquidSnapshot={item.liquidSnapshot} frame={item.frame} runeBoard={item.runeBoard} ornamentPosition={item.ornamentPosition} className={className} />
+    liquidSnapshot={item.liquidSnapshot} frame={item.frame} runeBoard={item.runeBoard} glowType={item.glowType} glowPoints={item.glowPoints} animateGlow={animateGlow} ornamentPosition={item.ornamentPosition} className={className} />
 }
 
 export function StonePriceTag({ appraisal, inBag = false, rarity }: {

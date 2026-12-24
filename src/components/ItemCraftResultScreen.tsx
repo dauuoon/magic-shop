@@ -114,6 +114,9 @@ export default function ItemCraftResultScreen() {
                   frame={item.frame}
                   ornamentPosition={item.ornamentPosition}
                   runeBoard={item.runeBoard}
+                  glowType={item.glowType}
+                  glowPoints={item.glowPoints}
+                  animateGlow
                   animateReveal
                   className="h-[144px] w-[144px]"
                 />

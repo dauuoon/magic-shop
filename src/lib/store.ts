@@ -1,9 +1,9 @@
 import { create } from 'zustand'
 import { DUNGEONS } from '../data/dungeons'
-import { ITEMS } from '../data/items'
+import { ITEMS, TRACE_ITEM_BY_STAGE } from '../data/items'
 import { CRAFTING_MATERIALS } from '../data/items'
 import { createCraftedItem, isStoneFrame, isValidCraftRatios, isValidLiquidSnapshot, RUNE_REROLL_UNLOCK_COST } from '../data/itemCrafting'
-import { auctionGaugeMaximum, createAuctionState, createCompletedAppraisal, getAuctionParticipants, nextAuctionBid, TRADE_SETTINGS, upgradeAuctionState } from '../data/trade'
+import { auctionGaugeMaximum, createAuctionState, createCompletedAppraisal, getAuctionParticipants, hasPendingGuaranteedBidders, nextAuctionBid, TRADE_SETTINGS, upgradeAuctionState } from '../data/trade'
 import type { AppraisalChoice, AuctionState, BuyerId, PersonId, StoneAppraisal } from '../data/trade'
 import { getRuneConnectionScore } from './runeConnectionScore'
 import { getMagicStoneHintMask, getMagicStoneRarity, isMagicStoneTarget, MAGIC_STONE_TARGETS } from '../data/magicStoneBalance'
@@ -14,6 +14,7 @@ import { EXP_TO_NEXT } from '../data/levels'
 import { getLevelUpRewardsForLevel } from '../data/economy'
 import { getLevelTitle } from '../data/levelTitles'
 import { REGIONS } from '../data/regions'
+import { EXPEDITION_SKIP_TRACE_COST } from '../data/progression'
 import { SPIRITS } from '../data/spirits'
 import { clearSpiritSummonHistory } from './spiritSummonHistory'
 import { PROFILE_NICKNAME_STORAGE_KEY } from './profile'
@@ -23,6 +24,8 @@ import { parseCraftDraft } from './craftDraft'
 import type { CraftDraft } from './craftDraft'
 import { isOrnamentPosition } from '../data/stoneOrnaments'
 import type { OrnamentPosition } from '../data/stoneOrnaments'
+import { isGlowType, LEGACY_GLOW_POINTS, parseGlowPaint } from '../data/glowPowder'
+import type { GlowPaint } from '../data/glowPowder'
 import { APPRAISER_RELATIONSHIP_SETTINGS, createAppraiserRelationships, discoverAppraiserPreference, discoverBidderPreferences, getRelationshipStage, hasUnreadPreferences, parseAppraiserRelationships } from '../data/appraiserRelationships'
 import type { AppraiserRelationships, PreferenceDiscovery } from '../data/appraiserRelationships'
 import { APPRAISER_CONVERSATION_COST, APPRAISER_CONVERSATION_DAILY_LIMIT, getPersonConversationLines, emptyAppraiserConversations, parseAppraiserConversations } from '../data/appraiserConversations'
@@ -97,6 +100,14 @@ type TradeActionResult = { ok: true; discoveries?: PreferenceDiscovery[]; bidder
 type RuneUnlockResult =
   | { ok: true }
   | { ok: false; reason: 'alreadyUnlocked' | 'insufficientCoins' | 'storage' }
+
+type ExpeditionSkipReward = {
+  exp: number
+  gold: number
+  mana: number
+  auctionTickets: number
+  items: Array<{ id: string; count: number }>
+}
 
 type PersistedGameState = {
   level: number
@@ -195,6 +206,8 @@ type AppState = {
   gainExp: (delta: number) => PendingLevelUp | null
   explorationProgressByStage: ExplorationProgressByStage
   markExplorationDiscovery: (stage: 1 | 2 | 3 | 4 | 5, kind: 'material' | 'spirit' | 'regional' | 'treasure' | 'merchant') => void
+  completeExpeditionSkip: (stage: 1 | 2 | 3 | 4 | 5, rewards: ExpeditionSkipReward) =>
+    { ok: true } | { ok: false; reason: 'insufficientTraces' | 'invalidPhase' | 'invalidRewards' | 'storage' }
   mana: number
   maxMana: number
   manaRegenMs: number
@@ -235,7 +248,7 @@ type AppState = {
   setItemCount: (id: string, count: number) => void
   addItem: (id: string, delta?: number) => void
   consumeItem: (id: string, delta?: number) => void
-  craftItemFromMaterials: (materialIds: [string, string, string], ratios: CraftRatios, liquidSnapshot: string, modifierId: string, mixTenths: number, runeBoard: RuneBoard, targetTenths: number, frame?: StoneFrame, ornamentPosition?: OrnamentPosition) => ItemCraftResult
+  craftItemFromMaterials: (materialIds: [string, string, string], ratios: CraftRatios, liquidSnapshot: string, modifierId: string, mixTenths: number, runeBoard: RuneBoard, targetTenths: number, frame?: StoneFrame, ornamentPosition?: OrnamentPosition, glowPaint?: GlowPaint | null) => ItemCraftResult
   coins: number
   addCoins: (delta?: number) => void
   spendCoins: (delta?: number) => number
@@ -323,6 +336,8 @@ const sanitizeCraftedItems = (value: unknown): Record<string, CraftedItemDef> =>
       || !CRAFTING_MATERIALS.some((material) => material.id === modifierMaterialId)
     ) return items
     const runeBoard = parseCraftRuneBoard(item.runeBoard, craftedMaterialIds, modifierMaterialId)
+    const glowPaint = isGlowType(item.glowType)
+      ? parseGlowPaint({ type: item.glowType, points: item.glowPoints ?? LEGACY_GLOW_POINTS }) : null
     items[id] = {
       id,
       name: item.name,
@@ -341,6 +356,8 @@ const sanitizeCraftedItems = (value: unknown): Record<string, CraftedItemDef> =>
       ...(isStoneFrame(item.frame) ? { frame: item.frame } : {}),
       ...(item.connectionScore === 0 || item.connectionScore === 1 || item.connectionScore === 2 ? { connectionScore: item.connectionScore } : {}),
       ...(runeBoard ? { runeBoard } : {}),
+      glowType: glowPaint?.type ?? null,
+      ...(glowPaint ? { glowPoints: glowPaint.points } : {}),
       ...(runeBoard?.ornament && isOrnamentPosition(item.ornamentPosition) ? { ornamentPosition: item.ornamentPosition } : {}),
     }
     return items
@@ -362,7 +379,8 @@ const sanitizeStoneAppraisals = (value: unknown, items: Record<string, CraftedIt
     } else if (record.status === 'completed' && isAmount(record.basePrice) && record.basePrice > 0
       && isAmount(record.finalPrice) && isAmount(record.bonusAmount)
       && record.finalPrice === record.basePrice + record.bonusAmount
-      && (record.bonusFeature === null || record.bonusFeature === 'frame' || record.bonusFeature === 'engraving' || record.bonusFeature === 'ornament' || record.bonusFeature === 'material')
+      && (record.bonusFeature === null || record.bonusFeature === 'frame' || record.bonusFeature === 'engraving' || record.bonusFeature === 'ornament' || record.bonusFeature === 'material' || record.bonusFeature === 'powder')
+      && (record.bonusFeature !== 'powder' || Boolean(items[id].glowType))
       && (record.bonusFeature !== 'material' || typeof record.bonusMaterialId === 'string'
         && items[id].craftedMaterialIds.includes(record.bonusMaterialId))
       && (record.outcome === 'matched' || record.outcome === 'different' || record.outcome === 'timeout')
@@ -1114,6 +1132,35 @@ const useAppStore = create<AppState>((set, get) => ({
       },
     }
   }),
+  completeExpeditionSkip: (stage, rewards) => {
+    const state = get()
+    const trace = TRACE_ITEM_BY_STAGE[stage]
+    if (state.screen !== `map${stage}` || state.activeHiddenStage !== null) return { ok: false, reason: 'invalidPhase' }
+    if ((state.inventory[trace] ?? 0) < EXPEDITION_SKIP_TRACE_COST) return { ok: false, reason: 'insufficientTraces' }
+    const isAmount = (value: number) => Number.isSafeInteger(value) && value >= 0
+    if (![rewards.exp, rewards.gold, rewards.mana, rewards.auctionTickets].every(isAmount)
+      || rewards.auctionTickets > 1 || rewards.mana > 1
+      || rewards.items.some(item => !isAmount(item.count) || !ITEMS.some(def => def.id === item.id))) {
+      return { ok: false, reason: 'invalidRewards' }
+    }
+    const inventory = { ...state.inventory, [trace]: state.inventory[trace] - EXPEDITION_SKIP_TRACE_COST }
+    for (const item of rewards.items) inventory[item.id] = (inventory[item.id] ?? 0) + item.count
+    const experience = calculateExperienceGain(state, rewards.exp)
+    const mana = Math.min(state.maxMana, state.mana + rewards.mana)
+    const manaUpdatedAt = mana >= state.maxMana ? null : state.manaUpdatedAt
+    const auction = { ...state.auction, tickets: state.auction.tickets + rewards.auctionTickets }
+    const next = { inventory, coins: state.coins + rewards.gold, mana, manaUpdatedAt,
+      level: experience.level, expInLevel: experience.expInLevel, pendingLevelUp: experience.pendingLevelUp, auction }
+    try {
+      saveTradeState({ ...state, ...next }, auction, next.coins, inventory, state.stoneAppraisals, state.exchange,
+        state.appraiserConversations, next.pendingLevelUp)
+    } catch (error) {
+      console.error('탐험 스킵 보상을 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set(next)
+    return { ok: true }
+  },
   gainExp: (delta) => {
     const amount = Math.max(0, Math.floor(delta))
     if (amount <= 0) return null
@@ -1329,7 +1376,8 @@ const useAppStore = create<AppState>((set, get) => ({
       usedLines: { ...current.usedLines, [buyer]: [...new Set([...used, lineIndex])] },
     }
     const relationship = state.appraiserRelationships[buyer]
-    const affinity = Math.min(Number.MAX_SAFE_INTEGER, relationship.affinity + APPRAISER_RELATIONSHIP_SETTINGS.conversationAffinity)
+    const increase = isBidderId(buyer) ? APPRAISER_RELATIONSHIP_SETTINGS.bidderConversationAffinity : APPRAISER_RELATIONSHIP_SETTINGS.conversationAffinity
+    const affinity = Math.min(Number.MAX_SAFE_INTEGER, Number((relationship.affinity + increase).toFixed(2)))
     const appraiserRelationships = {
       ...state.appraiserRelationships,
       [buyer]: { ...relationship, affinity, stage: getRelationshipStage(affinity).id },
@@ -1610,11 +1658,12 @@ const useAppStore = create<AppState>((set, get) => ({
     if (state.auction.active?.status === 'pending' && state.auction.active.itemId === itemId) return { ok: false, reason: 'locked' }
     if (record?.status === 'completed') return { ok: false, reason: 'alreadyAppraised' }
     if (!record || record.deadline === null) return { ok: false, reason: 'invalidPhase' }
-    if ((feature !== null && feature !== 'frame' && feature !== 'engraving' && feature !== 'ornament'
+    if ((feature !== null && feature !== 'frame' && feature !== 'engraving' && feature !== 'ornament' && feature !== 'powder'
       && (typeof feature !== 'object' || feature.feature !== 'material' || typeof feature.materialId !== 'string'
         || !item.craftedMaterialIds.includes(feature.materialId)))
       || (feature === 'engraving' && !item.runeBoard?.effects.length)
-      || (feature === 'ornament' && !item.runeBoard?.ornament)) return { ok: false, reason: 'invalidFeature' }
+      || (feature === 'ornament' && !item.runeBoard?.ornament)
+      || (feature === 'powder' && !item.glowType)) return { ok: false, reason: 'invalidFeature' }
     const timedOut = Date.now() >= record.deadline
     if (!timedOut && feature === null) return { ok: false, reason: 'invalidPhase' }
     const completed = createCompletedAppraisal(item, record.buyerId, timedOut ? null : feature)
@@ -1686,7 +1735,7 @@ const useAppStore = create<AppState>((set, get) => ({
     if (record?.status !== 'completed') return { ok: false, reason: 'notAppraised' }
     if (state.auction.tickets < 1) return { ok: false, reason: 'noTicket' }
     const appraisal = record.finalPrice
-    const participants = getAuctionParticipants()
+    const participants = getAuctionParticipants(item)
     const auction: AuctionState = {
       ...state.auction,
       tickets: state.auction.tickets - 1,
@@ -1755,6 +1804,7 @@ const useAppStore = create<AppState>((set, get) => ({
     const active = state.auction.active
     if (!active) return { ok: false, reason: 'noAuction' }
     if (active.status === 'settled') return { ok: true }
+    if (hasPendingGuaranteedBidders(active)) return { ok: false, reason: 'invalidPhase' }
     if (!state.craftedItems[active.itemId]?.liquidSnapshot || (state.inventory[active.itemId] ?? 0) < 1) return { ok: false, reason: 'notOwned' }
     const lastBid = active.bids[active.bids.length - 1]
     const result = active.legacyResult ?? {
@@ -1839,13 +1889,15 @@ const useAppStore = create<AppState>((set, get) => ({
       manaUpdatedAt: get().manaUpdatedAt,
     })
   },
-  craftItemFromMaterials: (materialIds, ratios, liquidSnapshot, modifierId, mixTenths, runeBoard, targetTenths, frame = 'classic', ornamentPosition) => {
+  craftItemFromMaterials: (materialIds, ratios, liquidSnapshot, modifierId, mixTenths, runeBoard, targetTenths, frame = 'classic', ornamentPosition, glowPaint = null) => {
     const distinctMaterials = new Set(materialIds)
     const parsedBoard = runeBoard ? parseCraftRuneBoard(runeBoard, materialIds, modifierId) : null
     if (materialIds.length !== 3 || distinctMaterials.size !== 3 || !isValidCraftRatios(ratios) || materialIds.some((id) => !CRAFTING_MATERIALS.some((material) => material.id === id))
       || !isValidLiquidSnapshot(liquidSnapshot) || !isStoneFrame(frame) || !Number.isInteger(mixTenths) || mixTenths < 0 || mixTenths > 1000 || !isMagicStoneTarget(targetTenths)
       || (parsedBoard?.version !== 3 && parsedBoard?.version !== 4 && parsedBoard?.version !== 5 && parsedBoard?.version !== 6)
       || (ornamentPosition !== undefined && (!isOrnamentPosition(ornamentPosition) || !parsedBoard?.ornament))
+      || (glowPaint !== null && !parseGlowPaint(glowPaint))
+      || (glowPaint !== null && parsedBoard && 'powderMark' in parsedBoard && glowPaint.points.length > (parsedBoard.powderAmount ?? 0))
       || !Object.prototype.hasOwnProperty.call(MAGIC_STONE_TARGETS, modifierId)) {
       return { ok: false, reason: 'invalidSelection' }
     }
@@ -1854,9 +1906,11 @@ const useAppStore = create<AppState>((set, get) => ({
     const draft = state.craftDraft
     if (draft && (materialIds.some((id, index) => id !== draft.materialIds[index])
       || ratios.some((ratio, index) => ratio !== draft.ratios[index]) || targetTenths !== draft.targetTenths
-      || JSON.stringify(parsedBoard) !== JSON.stringify(evaluateCraftBoard(draft.placements, draft.modifierId, draft.leaderShape, draft.puzzle)))) {
+      || JSON.stringify(parsedBoard) !== JSON.stringify(evaluateCraftBoard(draft.placements, draft.modifierId, draft.leaderShape, draft.puzzle))
+      || JSON.stringify(draft.glowPaint ?? null) !== JSON.stringify(glowPaint))) {
       return { ok: false, reason: 'invalidSelection' }
     }
+    if (!draft && glowPaint !== null) return { ok: false, reason: 'invalidSelection' }
     if (materialIds.some((id) => (state.inventory[id] ?? 0) < 1)) {
       return { ok: false, reason: 'insufficientMaterials' }
     }
@@ -1867,7 +1921,9 @@ const useAppStore = create<AppState>((set, get) => ({
     while (state.craftedItems[`${recipeItem.id}_${sequence}`] || state.inventory[`${recipeItem.id}_${sequence}`]) sequence += 1
     const targetMixTenths = targetTenths
     const rarity = getMagicStoneRarity(mixTenths, targetMixTenths, state.level)
-    const craftedItem = { ...recipeItem, id: `${recipeItem.id}_${sequence}`, liquidSnapshot, frame, mixTenths, targetMixTenths, rarity, connectionScore: getRuneConnectionScore(parsedBoard), ...(parsedBoard ? { runeBoard: parsedBoard } : {}), ...(ornamentPosition ? { ornamentPosition } : {}) }
+    const craftedItem = { ...recipeItem, id: `${recipeItem.id}_${sequence}`, liquidSnapshot, frame, mixTenths, targetMixTenths, rarity,
+      glowType: glowPaint?.type ?? null, ...(glowPaint ? { glowPoints: glowPaint.points } : {}),
+      connectionScore: getRuneConnectionScore(parsedBoard), ...(parsedBoard ? { runeBoard: parsedBoard } : {}), ...(ornamentPosition ? { ornamentPosition } : {}) }
     const nextCraftedItems = { ...state.craftedItems, [craftedItem.id]: craftedItem }
     const previousHint = state.magicStoneHints[modifierId]
     const nextHints = targetMixTenths === MAGIC_STONE_TARGETS[modifierId] ? {

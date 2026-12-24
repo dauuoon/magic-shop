@@ -142,6 +142,9 @@ body:has(.craft-stir-screen) .dev-remote-editor {
 .rune-ornament.is-covered img { opacity: 1; }
 .rune-ornament.is-blooming { animation: rune-ornament-bloom 650ms ease-out; }
 .rune-ornament-status { min-height: 20px; margin: 0; color: #ffe4ad; font-size: 12px; text-align: center; }
+.rune-powder { position: absolute; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; width: var(--rune-cell); height: var(--rune-cell); pointer-events: none; opacity: .5; color: #e2d4ff; font-size: 11px; font-weight: 700; text-shadow: 0 1px 3px #24152e; }
+.rune-powder.is-covered { opacity: 1; color: #fff; }
+.rune-powder-image { width: 70%; height: 45%; }
 @keyframes rune-ornament-bloom { 0% { filter: brightness(1.9); } 100% { filter: brightness(1); } }
 @media (prefers-reduced-motion: reduce) { .rune-ornament.is-blooming { animation: none; } }
 

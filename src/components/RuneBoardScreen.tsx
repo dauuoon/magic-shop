@@ -7,7 +7,7 @@ import { MATERIAL_COLOR_STOPS } from '../data/materialColors'
 import { canPlaceOpenRune, evaluateCraftBoard, evaluateMarkedBoard, getBoardLeaderShape, RUNE_EFFECT_NAMES, runeCells } from '../lib/runeBoard'
 import { STONE_ORNAMENTS } from '../data/stoneOrnaments'
 import { getNewRuneConnections, getRuneConnectionScore } from '../lib/runeConnectionScore'
-import type { RuneBoard, RuneEffect, RuneLeaderShape, RuneMark, RuneOrnamentMark, RunePlacement, RunePoint } from '../lib/runeBoard'
+import type { RuneBoard, RuneEffect, RuneLeaderShape, RuneMark, RuneOrnamentMark, RunePowderMark, RunePlacement, RunePoint } from '../lib/runeBoard'
 import RuneBlock from './RuneBlock'
 import RuneSymbol from './RuneSymbol'
 import CraftActionButton from './CraftActionButton'
@@ -24,6 +24,7 @@ type Props = {
   initialBoard: RuneBoard | null
   size?: 3 | 4
   ornament?: RuneOrnamentMark | null
+  powder?: RunePowderMark | null
   onPlacementsChange?: (placements: RunePlacement[]) => boolean
   onBack: () => void
   onContinue: (board: RuneBoard) => void
@@ -117,7 +118,7 @@ export function findRuneDropPlacement(
   return best
 }
 
-export default function RuneBoardScreen({ materialIds, ratios, modifierId, leaderShape: selectedShape, openCells, marks, initialBoard, size = 3, ornament, onPlacementsChange, onBack, onContinue }: Props) {
+export default function RuneBoardScreen({ materialIds, ratios, modifierId, leaderShape: selectedShape, openCells, marks, initialBoard, size = 3, ornament, powder, onPlacementsChange, onBack, onContinue }: Props) {
   const leaderShape = initialBoard ? getBoardLeaderShape(initialBoard) ?? selectedShape : selectedShape
   const cellsOf = (piece: RunePlacement) => runeCells(piece, modifierId, leaderShape)
   const [placements, setPlacements] = useState<RunePlacement[]>(initialBoard?.placements ?? [])
@@ -137,11 +138,13 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, leade
   const coveredMarks = marks.filter(mark => placements.some(piece => cellsOf(piece).some(cell => same(cell, mark.position))))
   const chosenMark = coveredMarks.length === 1 ? coveredMarks[0] : coveredMarks.find(mark => mark.effect === selectedEffect)
   const board = ornament !== undefined
-    ? evaluateCraftBoard(placements, modifierId, leaderShape, { size, openCells, marks: [marks[0]], ornament })
+    ? evaluateCraftBoard(placements, modifierId, leaderShape, { size, openCells, marks: [marks[0]], ornament, ...(powder !== undefined ? { powder } : {}) })
     : evaluateMarkedBoard(placements, modifierId, chosenMark ?? marks[0], leaderShape, openCells)
   const ornamentPiece = ornament && placements.find(piece => cellsOf(piece).some(cell => same(cell, ornament.position)))
   const ornamentCovered = Boolean(ornamentPiece && dragVisual?.materialId !== ornamentPiece.materialId)
   const ornamentBlooming = ornamentCovered && landing && ornamentPiece?.materialId === landing.id
+  const powderPiece = powder && placements.find(piece => cellsOf(piece).some(cell => same(cell, powder.position)))
+  const powderCovered = Boolean(powderPiece && dragVisual?.materialId !== powderPiece.materialId)
   const complete = materialIds.every(id => placements.some(piece => piece.materialId === id))
     && Boolean(chosenMark) && !dragVisual
 
@@ -351,7 +354,7 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, leade
                 }
                 return (
                   <button key={`${x},${y}`} type="button" data-rune-cell data-x={x} data-y={y} data-suppress-tap-sfx="true" disabled={blocked}
-                    aria-label={`${y + 1}행 ${x + 1}열${blocked ? ' 막힌 칸' : piece ? ` ${nameOf(piece.materialId)}` : ' 빈칸'}${mark ? ` ${RUNE_EFFECT_NAMES[mark.effect]} 각인` : ''}${ornament && same(point, ornament.position) ? ` ${STONE_ORNAMENTS[ornament.kind].name} 장식` : ''}`}
+                    aria-label={`${y + 1}행 ${x + 1}열${blocked ? ' 막힌 칸' : piece ? ` ${nameOf(piece.materialId)}` : ' 빈칸'}${mark ? ` ${RUNE_EFFECT_NAMES[mark.effect]} 각인` : ''}${ornament && same(point, ornament.position) ? ` ${STONE_ORNAMENTS[ornament.kind].name} 장식` : ''}${powder && same(point, powder.position) ? ` 가루 ${powder.amount}%` : ''}`}
                     {...pointerHandlers(onTap, piece?.materialId, piece?.turns, piece ? [x - piece.anchor[0], y - piece.anchor[1]] : undefined)}
                     className={`rune-socket ${blocked ? 'is-blocked' : ''} ${highlighted && valid ? 'is-preview' : ''}`}
                     style={{ gridColumn: x + 1, gridRow: y + 1 }} />
@@ -408,6 +411,18 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, leade
                 }}>
                 <img src={`${import.meta.env.BASE_URL}${STONE_ORNAMENTS[ornament.kind].image}`} alt="" draggable={false}
                   onError={() => console.error('세공 장식 이미지를 불러오지 못했습니다.', ornament.kind)} />
+              </span>}
+              {powder && <span data-rune-powder={powder.amount}
+                className={`rune-powder ${powderCovered ? 'is-covered' : ''}`} aria-hidden style={{
+                  left: `calc(${powder.position[0]} * (var(--rune-cell) + var(--rune-gap)))`,
+                  top: `calc(${powder.position[1]} * (var(--rune-cell) + var(--rune-gap)))`,
+                }}>
+                <svg className="rune-powder-image" viewBox="0 0 48 32" fill="currentColor">
+                  <path d="M22 5 24.5 13 32 15.5 24.5 18 22 26 19.5 18 12 15.5 19.5 13Z" />
+                  <path d="M36 5 37.2 9 41 10.2 37.2 11.4 36 15.4 34.8 11.4 31 10.2 34.8 9Z" />
+                  <path d="M9 17 10.1 20.3 13.5 21.5 10.1 22.7 9 26 7.9 22.7 4.5 21.5 7.9 20.3Z" />
+                </svg>
+                <span>{powder.amount}%</span>
               </span>}
               {placements.flatMap(piece => {
                 const cells = cellsOf(piece)
@@ -468,6 +483,9 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, leade
           {ornament && <p className="rune-ornament-status" role="status">{ornamentCovered
             ? `${STONE_ORNAMENTS[ornament.kind].name} 부착`
             : `${STONE_ORNAMENTS[ornament.kind].name} · 장식 칸을 덮으면 부착됩니다.`}</p>}
+          {powder && <p className="rune-ornament-status" role="status">{powderCovered
+            ? `가루 ${powder.amount}% 획득`
+            : `가루 ${powder.amount}% · 가루 칸을 덮으면 획득합니다.`}</p>}
           <p className="rune-message" role="status">{message || (chosenMark
             ? `${RUNE_EFFECT_NAMES[chosenMark.effect]} 각인이 적용됩니다.`
             : coveredMarks.length > 1 ? '남길 각인 하나를 선택해 주세요.'

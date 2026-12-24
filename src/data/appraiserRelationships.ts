@@ -8,10 +8,13 @@ import { CRAFTING_MATERIALS } from './items'
 import { STONE_ORNAMENTS } from './stoneOrnaments'
 import type { StoneOrnament } from './stoneOrnaments'
 import { BIDDER_IDS, BIDDER_PROFILES, isBidderId } from './bidderProfiles'
+import { GLOW_POWDERS } from './glowPowder'
+import type { GlowType } from './glowPowder'
 
 export const APPRAISER_RELATIONSHIP_SETTINGS = {
   discoveryAffinity: 5,
   conversationAffinity: 0.25,
+  bidderConversationAffinity: 0.1,
   stages: [
     { id: 'firstMeeting', name: '만나지 못함', minimum: 0, hearts: 0 },
     { id: 'awkward', name: '어색함', minimum: 10, hearts: 1 },
@@ -33,6 +36,7 @@ export type AppraiserPreference = { id: string; label: string; detail: string } 
   | { feature: 'frame'; value: StoneFrame }
   | { feature: 'engraving'; value: RuneEffect }
   | { feature: 'ornament'; value: StoneOrnament }
+  | { feature: 'powder'; value: GlowType }
 )
 export type PreferenceDiscovery = { buyerId: BuyerId; preferenceId: string; label: string }
 export const APPRAISER_IDS: readonly BuyerId[] = ['serena', 'edwin']
@@ -73,6 +77,8 @@ export function getPersonPreferences(person: PersonId): AppraiserPreference[] {
       id: `ornament:${value}`, feature: 'ornament' as const, value,
       label: `${STONE_ORNAMENTS[value].name} 장식`, detail: STONE_ORNAMENTS[value].name,
     })),
+    { id: `powder:${preferences.preferredPowder}`, feature: 'powder' as const, value: preferences.preferredPowder,
+      label: `${GLOW_POWDERS[preferences.preferredPowder].name} 가루`, detail: GLOW_POWDERS[preferences.preferredPowder].name },
   ]
 }
 
@@ -91,6 +97,7 @@ export function discoverBidderPreferences(records: AppraiserRelationships, bidde
     if (preference.feature === 'material') return item.craftedMaterialIds.includes(preference.value)
     if (preference.feature === 'frame') return (item.frame ?? 'classic') === preference.value
     if (preference.feature === 'engraving') return item.runeBoard?.effects.includes(preference.value) ?? false
+    if (preference.feature === 'powder') return item.glowType === preference.value
     return item.runeBoard?.ornament === preference.value
   })
   if (!matches.length) return { records, discoveries: [] }
@@ -116,6 +123,7 @@ export function discoverAppraiserPreference(records: AppraiserRelationships, buy
     if (preference.feature !== feature) return false
     if (feature === 'frame') return (item.frame ?? 'classic') === preference.value
     if (feature === 'engraving') return item.runeBoard?.effects.some(effect => effect === preference.value) ?? false
+    if (feature === 'powder') return item.glowType === preference.value
     return item.runeBoard?.ornament === preference.value
   })
   if (!matches.length) return { records, discoveries: [] }

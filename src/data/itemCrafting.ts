@@ -2,6 +2,7 @@ import { CRAFTING_MATERIALS } from './items'
 import type { ItemDef, SpiritRarity } from '../types/game'
 import type { RuneBoard } from '../lib/runeBoard'
 import type { OrnamentPosition } from './stoneOrnaments'
+import type { GlowPoint, GlowType } from './glowPowder'
 
 export type CraftRatios = [number, number, number]
 export const INITIAL_CRAFT_RATIOS: CraftRatios = [40, 30, 30]
@@ -50,6 +51,8 @@ export type CraftedItemDef = ItemDef & {
   mixTenths?: number
   targetMixTenths?: number
   runeBoard?: RuneBoard
+  glowType?: GlowType | null
+  glowPoints?: GlowPoint[]
   connectionScore?: 0 | 1 | 2
 }
 

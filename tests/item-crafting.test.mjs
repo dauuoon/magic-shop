@@ -330,6 +330,160 @@ test('discovered target digits accumulate and survive item removal and reload', 
   }
 })
 
+test('powder marks grant only the covered amount and persist with the craft draft', async () => {
+  const saved = new Map()
+  globalThis.localStorage = {
+    getItem: key => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, String(value)),
+    removeItem: key => saved.delete(key),
+  }
+  let vite
+  try {
+    vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+    const { createRunePuzzle, evaluateCraftBoard, parseCraftRuneBoard, parseRunePuzzle } = await vite.ssrLoadModule('/src/lib/runeBoard.ts')
+    let { default: store } = await vite.ssrLoadModule('/src/lib/store.ts')
+    for (const [roll, amount] of [[0, 10], [.25, 30], [.5, 60], [.75, 90]]) {
+      const randoms = [.9, 0, 0, 0, 0, 0, 0, .1, 0, roll]
+      const generated = createRunePuzzle('corner', () => randoms.shift() ?? 0)
+      assert.equal(generated.powder.amount, amount)
+      assert.deepEqual(parseRunePuzzle(generated, 'corner'), generated)
+      assert.notDeepEqual(generated.powder.position, generated.marks[0].position)
+    }
+    const absentRandoms = [.9, 0, 0, 0, 0, 0, 0, .5]
+    assert.equal(createRunePuzzle('corner', () => absentRandoms.shift() ?? 0).powder, null)
+    const both = createRunePuzzle('corner', () => 0)
+    assert.ok(both.ornament && both.powder)
+    assert.notDeepEqual(both.powder.position, both.ornament.position)
+    assert.deepEqual(parseRunePuzzle(both, 'corner'), both)
+    const ids = ['flower', 'wind', 'star']
+    const puzzle = { size: 3, openCells: [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1]],
+      marks: [{ position: [0, 1], effect: 'ward' }], ornament: null, powder: { position: [2, 0], amount: 10 } }
+    const placements = [
+      { materialId: 'flower', anchor: [0, 0], turns: 0 },
+      { materialId: 'wind', anchor: [2, 0], turns: 0 },
+      { materialId: 'star', anchor: [2, 1], turns: 0 },
+    ]
+    const board = evaluateCraftBoard(placements, 'flower', 'corner', puzzle)
+    const uncovered = evaluateCraftBoard(placements.map(p => p.materialId === 'wind' ? { ...p, anchor: [1, 0] } : p), 'flower', 'corner', puzzle)
+    assert.equal(board.powderAmount, 10)
+    assert.equal(uncovered.powderAmount, undefined)
+    assert.deepEqual(parseCraftRuneBoard(board, ids, 'flower'), board)
+    assert.equal(parseRunePuzzle({ ...puzzle, powder: { position: [0, 1], amount: 10 } }, 'corner'), null)
+    assert.equal(parseRunePuzzle({ ...puzzle, powder: { position: [2, 0], amount: 100 } }, 'corner'), null)
+    const draft = { materialIds: ids, ratios: [40, 30, 30], modifierId: ids[0], leaderShape: 'corner', targetTenths: 343, puzzle, placements }
+    const paint = { type: 'gold', points: Array.from({ length: 10 }, (_, i) => [300 + i, 400]) }
+    store.setState({ inventory: { flower: 1, wind: 1, star: 1 } })
+    assert.equal(store.getState().saveCraftDraft({ ...draft, glowPaint: paint }).ok, true)
+    assert.equal(store.getState().saveCraftDraft({ ...draft, glowPaint: { ...paint, points: [...paint.points, [400, 400]] } }).reason, 'invalidSelection')
+    assert.equal(store.getState().saveCraftDraft({ ...draft, placements: uncovered.placements, glowPaint: paint }).reason, 'invalidSelection')
+    await vite.close()
+    vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+    ;({ default: store } = await vite.ssrLoadModule('/src/lib/store.ts'))
+    assert.deepEqual(store.getState().craftDraft.glowPaint, paint)
+    assert.deepEqual(store.getState().craftDraft.puzzle.powder, puzzle.powder)
+    const overflow = { ...paint, points: [...paint.points, [400, 400]] }
+    assert.equal(store.getState().craftItemFromMaterials(ids, draft.ratios, 'data:image/png;base64,aGVsbG8=', 'flower', 343, board, 343, 'classic', undefined, overflow).reason, 'invalidSelection')
+    assert.deepEqual(ids.map(id => store.getState().inventory[id]), [1, 1, 1])
+    const result = store.getState().craftItemFromMaterials(ids, draft.ratios, 'data:image/png;base64,aGVsbG8=', 'flower', 343, board, 343, 'classic', undefined, paint)
+    assert.equal(result.ok, true)
+    assert.equal(store.getState().craftedItems[result.itemId].glowType, 'gold')
+  } finally {
+    if (vite) await vite.close()
+    delete globalThis.localStorage
+  }
+})
+
+test('painted glitter paths persist independently of the marked block and remain cosmetic', async () => {
+  const saved = new Map()
+  let fail = false
+  globalThis.localStorage = {
+    getItem: key => saved.get(key) ?? null,
+    setItem: (key, value) => { if (fail) throw new Error('storage unavailable'); saved.set(key, String(value)) },
+    removeItem: key => saved.delete(key),
+  }
+  const ids = ['flower', 'wind', 'star']
+  const puzzle = { size: 3, openCells: [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1]],
+    marks: [{ position: [0, 1], effect: 'ward' }], ornament: null }
+  const placements = [
+    { materialId: 'flower', anchor: [0, 0], turns: 0 },
+    { materialId: 'wind', anchor: [2, 0], turns: 0 },
+    { materialId: 'star', anchor: [2, 1], turns: 0 },
+  ]
+  const draft = { materialIds: ids, ratios: [40, 30, 30], modifierId: ids[0], leaderShape: 'corner', targetTenths: 343, puzzle, placements }
+  let vite
+  try {
+    vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+    let { default: store } = await vite.ssrLoadModule('/src/lib/store.ts')
+    const { evaluateCraftBoard } = await vite.ssrLoadModule('/src/lib/runeBoard.ts')
+    const { isStoneSurface, parseGlowPaint, MAX_GLOW_POINTS } = await vite.ssrLoadModule('/src/data/glowPowder.ts')
+    const { parseCraftDraft } = await vite.ssrLoadModule('/src/lib/craftDraft.ts')
+    const board = evaluateCraftBoard(placements, 'flower', 'corner', puzzle)
+    store.setState({ inventory: { flower: 6, wind: 6, star: 6 } })
+    const created = []
+    const types = ['starlight', 'silver', 'gold', 'ripple', 'ember']
+    for (const type of types) {
+      const paint = { type, points: [[300, 400], [350, 420], [400, 440]] }
+      assert.equal(store.getState().saveCraftDraft({ ...draft, glowPaint: paint }).ok, true)
+      assert.deepEqual(store.getState().craftDraft.glowPaint, paint)
+      fail = true
+      assert.equal(store.getState().saveCraftDraft({ ...draft, glowPaint: null }).reason, 'storage')
+      assert.deepEqual(store.getState().craftDraft.glowPaint, paint)
+      fail = false
+      const craft = glow => store.getState().craftItemFromMaterials(ids, draft.ratios, 'data:image/png;base64,aGVsbG8=', 'flower', 343, board, 343, 'classic', undefined, glow)
+      assert.equal(craft(null).reason, 'invalidSelection')
+      fail = true
+      assert.equal(craft(paint).reason, 'storage')
+      assert.deepEqual(store.getState().craftDraft.glowPaint, paint)
+      fail = false
+      const result = craft(paint)
+      assert.equal(result.ok, true)
+      created.push(result.itemId)
+      assert.equal(store.getState().craftedItems[result.itemId].glowType, type)
+      assert.deepEqual(store.getState().craftedItems[result.itemId].glowPoints, paint.points)
+    }
+    assert.equal(parseGlowPaint({ type: 'ember', points: Array(MAX_GLOW_POINTS + 1).fill([500, 500]) }), null)
+    assert.equal(parseGlowPaint({ type: 'ember', points: [[-1, 500]] }), null)
+    assert.equal(isStoneSurface(.5, .5, 'classic'), true)
+    assert.equal(isStoneSurface(0, 0, 'classic'), false)
+    assert.equal(isStoneSurface(.5, .05, 'classic'), true)
+    assert.equal(isStoneSurface(.1, .2, 'classic'), false)
+    assert.equal(isStoneSurface(.5, .5, 'rounded'), true)
+    assert.equal(isStoneSurface(.08, .08, 'rounded'), false)
+    assert.equal(isStoneSurface(.5, .075, 'rounded'), true)
+    assert.equal(isStoneSurface(.5, .08, 'circle'), true)
+    assert.equal(isStoneSurface(.1, .1, 'circle'), false)
+    const { default: StoneGlitter } = await vite.ssrLoadModule('/src/components/StoneGlitter.tsx')
+    const glitter = renderToStaticMarkup(React.createElement(StoneGlitter, { type: 'starlight', points: [[500, 500]], animated: true }))
+    assert.equal((glitter.match(/<circle /g) ?? []).length, 6)
+    assert.doesNotMatch(glitter, /<path /)
+    assert.equal(parseCraftDraft({ ...draft, powderCoating: { type: 'ripple', materialId: 'wind' } }).glowPaint.type, 'ripple')
+    assert.equal(store.getState().saveCraftDraft(draft).ok, true)
+    const withoutPowder = store.getState().craftItemFromMaterials(ids, draft.ratios, 'data:image/png;base64,aGVsbG8=', 'flower', 343, board, 343)
+    assert.equal(withoutPowder.ok, true)
+    assert.equal(store.getState().craftedItems[withoutPowder.itemId].glowType, null)
+    await vite.close()
+    vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+    ;({ default: store } = await vite.ssrLoadModule('/src/lib/store.ts'))
+    assert.deepEqual(created.map(id => store.getState().craftedItems[id].glowType), types)
+    for (const id of created) assert.deepEqual(store.getState().craftedItems[id].glowPoints, [[300, 400], [350, 420], [400, 440]])
+    assert.equal(store.getState().craftedItems[withoutPowder.itemId].glowType, null)
+    const { TradeStoneIcon } = await vite.ssrLoadModule('/src/components/TradeStoneBag.tsx')
+    for (const id of created) {
+      const item = store.getState().craftedItems[id]
+      const html = renderToStaticMarkup(React.createElement(TradeStoneIcon, { item, className: '' }))
+      assert.match(html, /stone-glitter/)
+      assert.equal((html.match(/class="stone-glitter-cluster"/g) ?? []).length, 3)
+      assert.doesNotMatch(html, /stone-engraving-glow/)
+    }
+    const { getAppraisal } = await vite.ssrLoadModule('/src/data/trade.ts')
+    const item = store.getState().craftedItems[created[0]]
+    assert.equal(getAppraisal(item), getAppraisal({ ...item, glowType: null }) + 10)
+  } finally {
+    if (vite) await vite.close()
+    delete globalThis.localStorage
+  }
+})
+
 test('craft drafts restore partial placements and atomically persist optional ornament positions', async () => {
   const saved = new Map()
   let fail = false

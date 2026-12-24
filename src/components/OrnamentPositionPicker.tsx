@@ -4,6 +4,7 @@ import type { CraftedItemDef, StoneFrame } from '../data/itemCrafting'
 import { findOrnamentPosition, getOrnamentAnchor, getOrnamentFocus, ORNAMENT_POSITIONS, ORNAMENT_POSITION_NAMES, ORNAMENT_SIZE, STONE_ORNAMENTS } from '../data/stoneOrnaments'
 import type { OrnamentPosition } from '../data/stoneOrnaments'
 import type { RuneBoard } from '../lib/runeBoard'
+import type { GlowPoint, GlowType } from '../data/glowPowder'
 import CraftedItemIcon from './CraftedItemIcon'
 import './OrnamentPositionPicker.css'
 
@@ -12,13 +13,15 @@ type Props = {
   modifierMaterialId: string
   liquidSnapshot: string
   runeBoard: RuneBoard
+  glowType?: GlowType | null
+  glowPoints?: readonly GlowPoint[]
   frame: StoneFrame
   position?: OrnamentPosition
   onChange: (position: OrnamentPosition) => void
   onDraggingChange: (dragging: boolean) => void
 }
 
-export default function OrnamentPositionPicker({ materialIds, modifierMaterialId, liquidSnapshot, runeBoard, frame, position, onChange, onDraggingChange }: Props) {
+export default function OrnamentPositionPicker({ materialIds, modifierMaterialId, liquidSnapshot, runeBoard, glowType, glowPoints, frame, position, onChange, onDraggingChange }: Props) {
   const stoneRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null)
   const [drag, setDrag] = useState<{ x: number; y: number; target: OrnamentPosition | null } | null>(null)
@@ -88,7 +91,7 @@ export default function OrnamentPositionPicker({ materialIds, modifierMaterialId
     <div ref={stoneRef} className="ornament-position-stone">
       <div className="ornament-position-art">
         <CraftedItemIcon materialIds={materialIds} modifierMaterialId={modifierMaterialId} liquidSnapshot={liquidSnapshot}
-          runeBoard={showAttached ? runeBoard : { ...runeBoard, ornament: undefined }} frame={frame} ornamentPosition={shownPosition} className="h-full w-full" />
+          runeBoard={showAttached ? runeBoard : { ...runeBoard, ornament: undefined }} glowType={glowType} glowPoints={glowPoints} animateGlow frame={frame} ornamentPosition={shownPosition} className="h-full w-full" />
       </div>
       {ORNAMENT_POSITIONS.map(next => {
         const anchor = getOrnamentAnchor(frame, next)

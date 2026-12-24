@@ -1,0 +1,139 @@
+import { useEffect, useRef, useState } from 'react'
+import type { PointerEvent } from 'react'
+import { GLOW_POWDERS, isStoneSurface, MAX_GLOW_POINTS } from '../data/glowPowder'
+import type { GlowPaint, GlowPoint, GlowType } from '../data/glowPowder'
+import type { StoneFrame } from '../data/itemCrafting'
+import type { RuneBoard } from '../lib/runeBoard'
+import CraftedItemIcon from './CraftedItemIcon'
+import StoneGlitter from './StoneGlitter'
+
+const SAMPLE_POINTS: GlowPoint[] = [[48, 72], [70, 125], [86, 62], [104, 100], [125, 53], [145, 130], [158, 85]]
+
+type Props = {
+  materialIds: [string, string, string]
+  modifierMaterialId: string
+  liquidSnapshot: string
+  runeBoard?: RuneBoard
+  frame: StoneFrame
+  paint: GlowPaint | null
+  capacity: number
+  onChange: (paint: GlowPaint | null) => boolean
+  onDraggingChange: (dragging: boolean) => void
+}
+
+export default function StonePowderPainter({ materialIds, modifierMaterialId, liquidSnapshot, runeBoard, frame, paint, capacity, onChange, onDraggingChange }: Props) {
+  const [selected, setSelected] = useState<GlowType | null>(paint?.type ?? null)
+  const [working, setWorking] = useState<GlowPaint | null>(paint)
+  const [message, setMessage] = useState('')
+  const [brush, setBrush] = useState<{ x: number; y: number } | null>(null)
+  const previewRef = useRef<HTMLDivElement>(null)
+  const dragRef = useRef<{ id: number; before: GlowPaint | null; points: GlowPoint[]; last: GlowPoint | null } | null>(null)
+  const limit = Math.min(capacity, MAX_GLOW_POINTS)
+  const remaining = Math.max(0, limit - (working?.points.length ?? 0))
+  useEffect(() => () => onDraggingChange(false), [onDraggingChange])
+  const pointAt = (event: PointerEvent<HTMLDivElement>): GlowPoint | null => {
+    const rect = previewRef.current?.querySelector('.crafted-item-icon')?.getBoundingClientRect()
+    if (!rect?.width || !rect.height) return null
+    const x = (event.clientX - rect.left) / rect.width
+    const y = (event.clientY - rect.top) / rect.height
+    return isStoneSurface(x, y, frame) ? [Math.round(x * 1000), Math.round(y * 1000)] : null
+  }
+  const updateBrush = (event: PointerEvent<HTMLDivElement>, point: GlowPoint | null) => {
+    const rect = previewRef.current?.getBoundingClientRect()
+    setBrush(point && rect && selected && limit ? { x: event.clientX - rect.left, y: event.clientY - rect.top } : null)
+  }
+  const addPoint = (drag: NonNullable<typeof dragRef.current>, point: GlowPoint | null) => {
+    if (!selected) return
+    if (!point) { drag.last = null; return }
+    if (!drag.last) {
+      if (drag.points.length < limit) drag.points.push(point)
+      drag.last = point
+    } else {
+      const [x, y] = drag.last
+      const distance = Math.hypot(point[0] - x, point[1] - y)
+      const steps = Math.floor(distance / 20)
+      for (let i = 1; i <= steps && drag.points.length < limit; i++) {
+        const ratio = i / steps
+        drag.points.push([Math.round(x + (point[0] - x) * ratio), Math.round(y + (point[1] - y) * ratio)])
+      }
+      if (steps) drag.last = point
+    }
+    setWorking({ type: selected, points: [...drag.points] })
+  }
+  const start = (event: PointerEvent<HTMLDivElement>) => {
+    if (!selected || !limit || !event.isPrimary || event.button !== 0 || dragRef.current) return
+    const point = pointAt(event)
+    updateBrush(event, point)
+    if (!point) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    const drag = { id: event.pointerId, before: working, points: [...(working?.points ?? [])], last: null }
+    dragRef.current = drag
+    onDraggingChange(true)
+    setMessage('')
+    addPoint(drag, point)
+  }
+  const move = (event: PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current
+    const point = pointAt(event)
+    updateBrush(event, point)
+    if (drag?.id === event.pointerId) addPoint(drag, point)
+  }
+  const end = (event: PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current
+    if (!drag || drag.id !== event.pointerId || !selected) return
+    dragRef.current = null
+    onDraggingChange(false)
+    if (event.pointerType !== 'mouse' || event.type !== 'pointerup') setBrush(null)
+    if (event.type !== 'pointerup') { setWorking(drag.before); return }
+    const next = { type: selected, points: drag.points }
+    if (!onChange(next)) {
+      setWorking(drag.before)
+      setMessage('반짝이 가루를 저장하지 못했어요. 다시 시도해 주세요.')
+    } else {
+      setWorking(next)
+      if (drag.points.length >= limit) setMessage('가루를 모두 사용했어요. 지우면 다시 바를 수 있어요.')
+    }
+  }
+  const clear = () => {
+    if (!onChange(null)) { setMessage('반짝이 가루를 지우지 못했어요. 다시 시도해 주세요.'); return }
+    setWorking(null)
+    setMessage('')
+  }
+
+  return <>
+    <p className="stone-powder-help">{limit ? '가루를 고른 뒤 점선 안쪽을 문질러 반짝이를 발라 주세요.' : '획득한 가루가 없어요. 가루 없이 계속할 수 있어요.'}</p>
+    <div ref={previewRef} className="frame-picker-preview stone-powder-preview">
+      <CraftedItemIcon materialIds={materialIds} modifierMaterialId={modifierMaterialId} liquidSnapshot={liquidSnapshot}
+        runeBoard={runeBoard ? { ...runeBoard, ornament: undefined } : undefined} glowType={working?.type} glowPoints={working?.points} animateGlow showPaintGuide frame={frame} className="h-full w-full" />
+      <div role="application" aria-label="마법석에 반짝이 가루 바르기" className={`stone-powder-surface${brush ? ' is-paintable' : ''}`}
+        onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}
+        onPointerLeave={() => { if (!dragRef.current) setBrush(null) }} />
+      {brush && selected && <span aria-hidden="true" className="stone-powder-brush"
+        style={{ left: brush.x, top: brush.y, borderColor: GLOW_POWDERS[selected].color }} />}
+    </div>
+    <div className="stone-powder-choices" aria-label="반짝이 가루">
+      {(Object.keys(GLOW_POWDERS) as GlowType[]).map(type => <button key={type} type="button" className="stone-powder-choice"
+        disabled={!limit} aria-pressed={selected === type} aria-label={`${GLOW_POWDERS[type].name} 가루`}
+        onClick={() => setSelected(type)}>
+        <StoneGlitter type={type} points={SAMPLE_POINTS} animated sample />
+        {GLOW_POWDERS[type].name}
+      </button>)}
+    </div>
+    <div className="stone-powder-amount">
+      <div className="stone-powder-meter-wrap">
+        <span>남은 가루 {remaining}% / 획득 {limit}%</span>
+        <div className="stone-powder-meter" role="meter" aria-label="남은 가루" aria-valuemin={0} aria-valuemax={100} aria-valuenow={remaining}>
+          <span style={{ width: `${remaining}%` }} />
+        </div>
+      </div>
+      <button type="button" className="stone-powder-clear" aria-label="반짝이 지우기" disabled={!working} onClick={clear}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="m3 15 9-10a2 2 0 0 1 3-.1l5 4.5a2 2 0 0 1 .1 2.9l-7.5 8.2H7.5L3 17a1.5 1.5 0 0 1 0-2Z" />
+          <path d="m8 10 8 7M7.5 20.5H21" />
+        </svg>
+      </button>
+    </div>
+    {message && <p className="stone-powder-message" role="alert">{message}</p>}
+  </>
+}

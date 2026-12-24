@@ -158,7 +158,7 @@ export function AppraiserDetailScreen({ buyer }: { buyer: PersonId }) {
           <ul className="m-0 list-none divide-y divide-[#d6b77a33] p-0 text-[14px] leading-relaxed text-white/85">
             {([
               ['material', '좋아하는 재료'], ['frame', '좋아하는 형태'],
-              ['engraving', '좋아하는 각인'], ['ornament', '좋아하는 장식'],
+              ['engraving', '좋아하는 각인'], ['ornament', '좋아하는 장식'], ['powder', '좋아하는 가루'],
             ] as const).map(([feature, title]) => <li key={feature} className="appraiser-preference-row py-2">
               <span className="text-[#e4c18e]">{title}</span>
               <div className="appraiser-preference-list">
@@ -170,7 +170,8 @@ export function AppraiserDetailScreen({ buyer }: { buyer: PersonId }) {
                         {preference.feature === 'material' ? <img src={a(`assets/item/it/it_${preference.value}.png`)} alt="" />
                           : preference.feature === 'frame' ? <FramePreferenceIcon frame={preference.value} />
                             : preference.feature === 'engraving' ? <EngravingIcon effect={preference.value} />
-                              : <img src={a(STONE_ORNAMENTS[preference.value].image)} alt="" />}
+                              : preference.feature === 'ornament' ? <img src={a(STONE_ORNAMENTS[preference.value].image)} alt="" />
+                                : <span aria-hidden="true">✦</span>}
                       </span>
                       {preference.detail}
                     </span>

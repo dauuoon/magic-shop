@@ -1,8 +1,10 @@
 import { createCraftedItem, isValidCraftRatios } from '../data/itemCrafting'
 import type { CraftRatios } from '../data/itemCrafting'
 import { isMagicStoneTarget } from '../data/magicStoneBalance'
-import { parsePuzzlePlacements, parseRunePuzzle } from './runeBoard'
+import { evaluateCraftBoard, parsePuzzlePlacements, parseRunePuzzle } from './runeBoard'
 import type { RuneLeaderShape, RunePlacement, RunePuzzle } from './runeBoard'
+import { isGlowType, LEGACY_GLOW_POINTS, parseGlowPaint } from '../data/glowPowder'
+import type { GlowPaint } from '../data/glowPowder'
 
 export type CraftDraft = {
   materialIds: [string, string, string]
@@ -12,6 +14,7 @@ export type CraftDraft = {
   puzzle: RunePuzzle
   placements: RunePlacement[]
   targetTenths: number
+  glowPaint?: GlowPaint | null
 }
 
 export function parseCraftDraft(value: unknown): CraftDraft | null {
@@ -30,5 +33,17 @@ export function parseCraftDraft(value: unknown): CraftDraft | null {
   const puzzle = parseRunePuzzle(value.puzzle, value.leaderShape)
   if (!puzzle) return null
   const placements = parsePuzzlePlacements(value.placements, materialIds, value.modifierId, value.leaderShape, puzzle)
-  return placements ? { materialIds, ratios, modifierId: value.modifierId, leaderShape: value.leaderShape, puzzle, placements, targetTenths: value.targetTenths } : null
+  if (!placements) return null
+  let paint: GlowPaint | null = null
+  if ('glowPaint' in value && value.glowPaint != null) {
+    paint = parseGlowPaint(value.glowPaint)
+    if (!paint) return null
+  } else if ('powderCoating' in value && value.powderCoating && typeof value.powderCoating === 'object'
+    && 'type' in value.powderCoating && isGlowType(value.powderCoating.type)) {
+    paint = { type: value.powderCoating.type, points: LEGACY_GLOW_POINTS }
+  }
+  if (paint && 'powder' in puzzle
+    && paint.points.length > (evaluateCraftBoard(placements, value.modifierId, value.leaderShape, puzzle).powderAmount ?? 0)) return null
+  return { materialIds, ratios, modifierId: value.modifierId, leaderShape: value.leaderShape, puzzle, placements,
+    targetTenths: value.targetTenths, ...(paint ? { glowPaint: paint } : {}) }
 }
