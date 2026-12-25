@@ -12,6 +12,7 @@ import { RUNE_EFFECT_NAMES } from '../lib/runeBoard'
 import { getOrnamentFocus, STONE_ORNAMENTS } from '../data/stoneOrnaments'
 import { GLOW_POWDERS, LEGACY_GLOW_POINTS } from '../data/glowPowder'
 import { SCENE_DESIGN_HEIGHT } from '../lib/screenEditor'
+import { playSlideSound } from '../lib/slideSound'
 import useAppStore from '../lib/store'
 import StoneAppraisalCard, { EngravingIcon, FramePreferenceIcon } from './StoneAppraisalCard'
 import TradeStoneBag, { StonePriceTag, TradeStoneIcon } from './TradeStoneBag'
@@ -76,6 +77,8 @@ export default function SaleScreen() {
   const setSelectedId = useAppStore(state => state.setTradeItemId)
   const returnFromTrade = useAppStore(state => state.returnFromTrade)
   const visitMarket = useAppStore(state => state.visitMarket)
+  const gameDay = useAppStore(state => state.gameDay)
+  const pendingAppraisal = gameDay.pending?.kind === 'appraisal'
   const [ready, setReady] = useState(false)
   const [marketError, setMarketError] = useState('')
   const [expiryError, setExpiryError] = useState('')
@@ -92,16 +95,13 @@ export default function SaleScreen() {
   const reservedId = auction.active?.status === 'pending' ? auction.active.itemId : undefined
   const selected = stones.find(([id]) => id === selectedId && id !== reservedId)
   const displayBuyer = selected ? appraisals[selected[0]]?.buyerId ?? buyerId : buyerId
-  const switchLocked = Boolean(selected && appraisals[selected[0]]?.status === 'pending')
+  const switchLocked = pendingAppraisal || Boolean(selected && appraisals[selected[0]]?.status === 'pending')
   const slideVariants = {
     enter: (step: number) => ({ x: reducedMotion ? '0%' : `${step * 100}%`, opacity: reducedMotion ? 1 : .7 }),
     center: { x: '0%', opacity: 1 },
     exit: (step: number) => ({ x: reducedMotion ? '0%' : `${step * -100}%`, opacity: reducedMotion ? 1 : .7 }),
   }
   const switchBuyer = (step: number) => {
-    const sound = new Audio(asset('assets/sound/slide.mp3'))
-    sound.volume = 0.8
-    void sound.play().catch((error: unknown) => console.warn('감정사 전환 효과음을 재생하지 못했습니다.', error))
     const index = APPRAISER_IDS.indexOf(displayBuyer)
     const next = APPRAISER_IDS[(index + step + APPRAISER_IDS.length) % APPRAISER_IDS.length]
     const result = selectAppraiser(next)
@@ -109,6 +109,7 @@ export default function SaleScreen() {
       setSwitchError(result.reason === 'locked' ? '진행 중인 감정이 있어요.' : '감정사 선택을 저장하지 못했어요. 다시 시도해 주세요.')
       return
     }
+    playSlideSound()
     const unappraised = selected && !appraisals[selected[0]] ? selected[1] : undefined
     setDirection(step)
     setSwitchError('')
@@ -144,7 +145,9 @@ export default function SaleScreen() {
   const finishExpiredAppraisals = () => {
     setExpiryError('')
     const state = useAppStore.getState()
+    if (state.gameDay.pending) return
     for (const [id, record] of Object.entries(state.stoneAppraisals)) {
+      if (useAppStore.getState().gameDay.pending) break
       if (id === state.tradeItemId || record.status !== 'pending' || record.deadline === null || Date.now() < record.deadline) continue
       const result = state.completeStoneAppraisal(id, null)
       if (!result.ok) setExpiryError(`시간이 끝난 감정의 가격표를 저장하지 못했어요. (${result.reason})`)
@@ -156,7 +159,7 @@ export default function SaleScreen() {
     if (!deadlines.length) return
     const timer = window.setTimeout(finishExpiredAppraisals, Math.max(0, Math.min(...deadlines) - Date.now()))
     return () => window.clearTimeout(timer)
-  }, [appraisals, selectedId])
+  }, [appraisals, selectedId, gameDay.date, pendingAppraisal])
 
   return <div ref={screenRef} className="sale-screen" style={{ '--sale-scene-height': `${sceneHeight}px` } as CSSProperties}>
     <AnimatePresence initial={false} custom={direction}>
@@ -164,7 +167,7 @@ export default function SaleScreen() {
         data-screen-editor-background custom={direction} variants={slideVariants} initial="enter" animate="center" exit="exit"
         transition={{ duration: reducedMotion ? 0 : .35, ease: 'easeInOut' }} />
     </AnimatePresence>
-    <TopBar title="마법석 감정" onBack={returnFromTrade} />
+    <TopBar title="마법석 감정" onBack={returnFromTrade} backDisabled={pendingAppraisal} />
     <main className="sale-layout">
       <section className="sale-meeting" aria-label="감정사">
         <div className="sale-appraiser-carousel">
@@ -210,7 +213,7 @@ export default function SaleScreen() {
           </div> : null}
         <div className="sale-bottom is-empty">
           <TradeStoneBag items={stones} selectedId={selected?.[0] ?? null} appraisals={appraisals} targetRef={targetRef}
-            reservedId={reservedId} onSelect={setSelectedId} />
+            reservedId={reservedId} disabled={pendingAppraisal} onSelect={setSelectedId} />
         </div>
       </section>
     </main>
@@ -230,6 +233,8 @@ function AppraiseStone({ id, item, ready, onReaction, onDiscover }: {
   const startClock = useAppStore(state => state.startStoneAppraisalClock)
   const completeAppraisal = useAppStore(state => state.completeStoneAppraisal)
   const setScreen = useAppStore(state => state.setScreen)
+  const pending = useAppStore(state => state.gameDay.pending)
+  const confirmDayResult = useAppStore(state => state.confirmDayResult)
   const [now, setNow] = useState(Date.now)
   const [revealed, setRevealed] = useState(record?.status === 'completed')
   const [highlightedFeature, setHighlightedFeature] = useState<BuyerFeature | null>(null)
@@ -420,8 +425,13 @@ function AppraiseStone({ id, item, ready, onReaction, onDiscover }: {
         <p className={`sale-appraisal-result ${record.outcome === 'matched' ? 'is-matched' : ''}`} role="status">
           {record.outcome === 'matched' ? '특징 어필 성공 · 감정 완료' : record.outcome === 'timeout' ? '시간 초과 · 기본가로 완료' : '선호와 다른 특징 · 기본가로 완료'}
         </p>
-        <div className="sale-actions"><button type="button" className="trade-auction-button" onClick={() => setScreen('auction')}>
-          <span>경매장으로</span>
+        <div className="sale-actions"><button type="button" className="trade-auction-button" onClick={() => {
+          if (pending?.kind === 'appraisal') {
+            if (!confirmDayResult().ok) { setError('다음 날을 저장하지 못했어요. 다시 시도해 주세요.'); return }
+            setError('')
+          } else setScreen('auction')
+        }}>
+          <span>{pending?.kind === 'appraisal' ? '▶ 다음 날' : '경매장으로'}</span>
         </button></div>
       </> : <p role="status">{record ? '감정 결과를 정리하고 있어요…' : '말풍선을 읽고 돋보기를 눌러 감정을 시작하세요.'}</p>}
       {error && <p className="sale-error" role="alert">{error}</p>}

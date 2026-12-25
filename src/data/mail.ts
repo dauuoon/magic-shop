@@ -29,7 +29,7 @@ export function addCalendarDays(day: string, count: number): string {
   return localDay(new Date(year, month - 1, date + count, 12))
 }
 
-const isDay = (value: unknown): value is string => {
+export const isDay = (value: unknown): value is string => {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
   return addCalendarDays(value, 0) === value
 }

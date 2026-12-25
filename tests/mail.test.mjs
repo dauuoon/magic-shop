@@ -35,6 +35,11 @@ test('mail delivery, costs, cooldown and affinity survive reload and storage fai
         craftedMaterialIds: ['flower', 'leaf', 'water'], modifierMaterialId: 'flower', frame: 'rounded' } },
     }))
     const { default: store } = await server.ssrLoadModule('/src/lib/store.ts')
+    const nextDay = () => {
+      const result = { exp: 0, gold: 0, mana: 0, materials: 0, auctionTickets: 0, itemRewards: [], etcRewards: [] }
+      for (let i = 0; i < 3; i++) assert.equal(store.getState().completeExploration(1, result, false).ok, true)
+      assert.equal(store.getState().confirmDayResult().ok, true)
+    }
     assert.equal(store.getState().sendLetter('edwin', '안녕하세요', null).reason, 'locked')
     store.setState(state => ({ appraiserRelationships: { ...state.appraiserRelationships,
       serena: { ...state.appraiserRelationships.serena, affinity: 33.25 } } }))
@@ -57,6 +62,8 @@ test('mail delivery, costs, cooldown and affinity survive reload and storage fai
     assert.equal(store.getState().sendLetter('serena', '안녕', null).reason, 'waiting')
     assert.equal(store.getState().readLetter(letter.id).reason, 'invalid')
     now = new OriginalDate(2026, 11, 26, 12).getTime()
+    assert.equal(store.getState().sendLetter('serena', '안녕', null).reason, 'waiting')
+    nextDay()
     assert.equal(store.getState().sendLetter('serena', '안녕', null).reason, 'cooldown')
     fail = true
     assert.equal(store.getState().readLetter(letter.id).reason, 'storage')
@@ -75,8 +82,10 @@ test('mail delivery, costs, cooldown and affinity survive reload and storage fai
       assert.equal(restored.getState().inventory[giftId], 0)
     } finally { await reload.close() }
     now = new OriginalDate(2026, 11, 27, 12).getTime()
+    nextDay()
     assert.equal(store.getState().sendLetter('serena', '안녕', null).reason, 'cooldown')
     now = new OriginalDate(2026, 11, 28, 12).getTime()
+    nextDay()
     Math.random = () => .9
     assert.equal(store.getState().sendLetter('serena', '안녕', null).ok, true)
     assert.equal(store.getState().mail.letters.length, 2)
@@ -85,6 +94,8 @@ test('mail delivery, costs, cooldown and affinity survive reload and storage fai
     assert.equal(persisted.appraiserRelationships.serena.affinity, 40.25)
     assert.equal(persisted.inventory[giftId], 0)
     now = new OriginalDate(2026, 11, 30, 12).getTime()
+    nextDay()
+    nextDay()
     assert.equal(store.getState().readLetter(store.getState().mail.letters[1].id).ok, true)
     assert.equal(store.getState().appraiserRelationships.serena.affinity, 40.5)
   } finally {

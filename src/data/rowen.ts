@@ -36,7 +36,7 @@ export const ROWEN_CONVERSATION_LINES: Record<RelationshipStage, readonly string
   ],
 }
 
-export const ROWEN_VISIT_CHANCE = 0.3
+export const ROWEN_VISIT_CHANCE = 0.2
 export const ROWEN_VISITS_PER_REGION = 3
 export const ROWEN_REWARD = 100
 

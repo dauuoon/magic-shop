@@ -245,7 +245,6 @@ export default function CraftResultScreen() {
 
   useEffect(() => {
     if (introStage !== 'video') return
-    window.dispatchEvent(new Event('spiria:pause-bgm-temp'))
     playSfx(RESULT_ING_SFX_PATH, 0.84)
     const fallback = window.setTimeout(() => setIntroStage('flash'), 5200)
     return () => window.clearTimeout(fallback)
@@ -253,7 +252,6 @@ export default function CraftResultScreen() {
 
   useEffect(() => {
     if (introStage !== 'flash') return
-    window.dispatchEvent(new Event('spiria:resume-bgm-temp'))
     const complete = window.setTimeout(() => setIntroStage('content'), 420)
     return () => window.clearTimeout(complete)
   }, [introStage])
@@ -263,12 +261,6 @@ export default function CraftResultScreen() {
     playSfx(isFailure ? RESULT_FAIL_ENTER_SFX_PATH : RESULT_SUCCESS_ENTER_SFX_PATH, 0.9)
     setResultEntrySfxPlayed(true)
   }, [introStage, isFailure, resultEntrySfxPlayed])
-
-  useEffect(() => {
-    return () => {
-      window.dispatchEvent(new Event('spiria:resume-bgm-temp'))
-    }
-  }, [])
 
   const canClaimFirstDiscoveryMana = craftedSpirit && !discoveredSpiritIds.includes(craftedSpirit.id)
   const questRewardGold = Math.max(0, Math.floor(craftResult.questRewardGold ?? 0))

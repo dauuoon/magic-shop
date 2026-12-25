@@ -783,6 +783,6 @@
 .trade-tag-cord { position: absolute; z-index: 3; top: -27px; left: -18px; width: 40px; height: 52px; overflow: visible; pointer-events: none; filter: drop-shadow(0 1px 1px #422718aa); }
 .trade-tag-cord path { fill: none; stroke: #e5c79b; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .trade-unappraised { font-size: 10px; color: #dac4a7; }
-.trade-bag-empty { position: absolute; font-size: 12px; text-shadow: 0 2px 5px #140817; }
+.trade-bag-empty { position: absolute; transform: translateY(8px); opacity: .5; font-size: 12px; text-shadow: 0 2px 5px #140817; }
 @keyframes trade-tag-attach { 0% { opacity: 0; transform: scale(.5) rotate(-18deg); } 70% { transform: scale(1.12) rotate(12deg); } }
 @media (prefers-reduced-motion: reduce) { .trade-price-tag { animation: none; } }

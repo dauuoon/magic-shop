@@ -1,0 +1,70 @@
+.ticket-reward-overlay {
+  position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center;
+  padding: 20px; background: rgba(0, 0, 0, .6); animation: ticket-reward-fade .2s ease-out both;
+}
+.ticket-reward-panel {
+  width: min(100%, 340px); padding: 24px 24px 22px; text-align: center; color: #f5e1bd;
+  animation: ticket-reward-panel-in .25s ease-out both;
+}
+.ticket-reward-panel h2 {
+  position: relative; z-index: 1; padding: 12px 0; font-size: 26px; font-weight: 700;
+  color: #f5dfb2; text-shadow: 0 2px 8px #170e1b;
+  background: radial-gradient(ellipse at center, #e2b64e40, transparent 70%);
+}
+.ticket-reward-panel h2::before, .ticket-reward-panel h2::after { content: '·'; margin: 0 12px; }
+.ticket-reward-art { position: relative; height: 220px; display: grid; place-items: center; isolation: isolate; pointer-events: none; }
+.ticket-reward-rays {
+  position: absolute; width: 310px; height: 310px; border-radius: 50%; opacity: .8;
+  overflow: hidden;
+  background: repeating-conic-gradient(from 0deg, transparent 0deg, #bba8f474 3deg, #ece5ffa6 8deg, #bba8f474 13deg, transparent 16deg 36deg);
+  mask-image: radial-gradient(circle, transparent 8%, #000 30%, transparent 72%);
+  -webkit-mask-image: radial-gradient(circle, transparent 8%, #000 30%, transparent 72%);
+  animation: ticket-reward-rotate 16s linear infinite;
+}
+.ticket-reward-rays::after {
+  content: ''; position: absolute; inset: 0;
+  background: radial-gradient(ellipse at 35% 45%, #faf6ff80, transparent 56%);
+  mix-blend-mode: screen; animation: ticket-reward-flow 5s ease-in-out infinite alternate;
+}
+.ticket-reward-glow {
+  position: absolute; width: 210px; height: 210px; border-radius: 50%;
+  background: radial-gradient(circle, #fffffff0 0%, #d7cdf8b8 24%, #ad8ce869 45%, transparent 70%);
+  animation: ticket-reward-glow .8s ease-out both;
+}
+.ticket-reward-ticket { position: relative; width: 170px; height: 150px; animation: ticket-reward-pop .55s cubic-bezier(.2, .8, .25, 1) both; }
+.ticket-reward-ticket img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 6px 6px #160d1e99); }
+.ticket-reward-count {
+  position: absolute; right: 3px; bottom: 20px; padding: 2px 7px; border-radius: 10px;
+  background: #28182dcc; color: #fff4dc; font-size: 15px; font-weight: 700; line-height: 1.3;
+}
+.ticket-reward-shine {
+  position: absolute; inset: 0; overflow: hidden; mask-size: contain; mask-position: center; mask-repeat: no-repeat;
+  -webkit-mask-size: contain; -webkit-mask-position: center; -webkit-mask-repeat: no-repeat;
+}
+.ticket-reward-shine::after {
+  content: ''; position: absolute; inset: -50%; background: linear-gradient(110deg, transparent 40%, #ffffffc9 50%, transparent 60%);
+  transform: translateX(-100%); animation: ticket-reward-shine 1s .35s ease-in-out both;
+}
+.ticket-reward-star { position: absolute; color: #f9f4ff; text-shadow: 0 0 10px #d4b8ff; opacity: 0; animation: ticket-reward-star .7s .3s ease-out both; }
+.ticket-reward-star-one { left: 18%; top: 24%; font-size: 20px; }
+.ticket-reward-star-two { right: 15%; top: 35%; font-size: 16px; animation-delay: .45s; }
+.ticket-reward-star-three { left: 27%; bottom: 17%; font-size: 13px; animation-delay: .55s; }
+.ticket-reward-panel button {
+  position: relative; z-index: 1; width: 100%; margin-top: 20px; padding: 10px; border: 0; border-radius: 8px;
+  background: linear-gradient(#926a3c, #654220); color: #fff0cc; font-size: 15px; font-weight: 700;
+}
+.ticket-reward-panel button:focus-visible { outline: 2px solid #fff0bd; outline-offset: 3px; }
+@keyframes ticket-reward-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ticket-reward-panel-in { from { transform: scale(.94); } to { transform: scale(1); } }
+@keyframes ticket-reward-pop { 0% { opacity: 0; transform: scale(.35); } 45% { opacity: 1; transform: scale(1.13); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes ticket-reward-glow { 0% { opacity: 0; transform: scale(.4); } 45% { opacity: 1; transform: scale(1.18); } 100% { opacity: .7; transform: scale(1); } }
+@keyframes ticket-reward-rotate { to { transform: rotate(360deg); } }
+@keyframes ticket-reward-flow { from { opacity: .35; transform: translateX(-8%); } to { opacity: .8; transform: translateX(8%); } }
+@keyframes ticket-reward-shine { to { transform: translateX(100%); } }
+@keyframes ticket-reward-star { 0%, 100% { opacity: 0; transform: scale(.4); } 45% { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .ticket-reward-overlay, .ticket-reward-panel, .ticket-reward-ticket, .ticket-reward-glow, .ticket-reward-rays { animation: none; }
+  .ticket-reward-rays::after { animation: none; }
+  .ticket-reward-shine::after, .ticket-reward-star { animation: none; display: none; }
+  .ticket-reward-glow { opacity: .7; }
+}

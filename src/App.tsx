@@ -5,6 +5,7 @@ import MainScreen from './components/MainScreen'
 import DevRemote from './components/DevRemote'
 import BgmPlayer from './components/BgmPlayer'
 import TapSfx from './components/TapSfx'
+import TicketRewardPopup from './components/TicketRewardPopup'
 import useAppStore from './lib/store'
 import { LEVEL_COLORS } from './data/levels'
 import TutorialOverlay from './components/TutorialOverlay'
@@ -45,16 +46,26 @@ const LEVEL_UP_PARTICLES = [
 
 export default function App() {
   const setProgress = useAppStore(s => s.setProgress)
+  const ensureGameDay = useAppStore(s => s.ensureGameDay)
   const screen = useAppStore(s => s.screen)
   const sceneProject = useSyncExternalStore(subscribeToEditorProject, getEditorProject, getEditorProject)
   const setScreen = useAppStore(s => s.setScreen)
   const pendingLevelUp = useAppStore(s => s.pendingLevelUp)
   const showLevelUpPopup = useAppStore(s => s.showLevelUpPopup)
   const claimPendingLevelUpRewards = useAppStore(s => s.claimPendingLevelUpRewards)
+  const ticketReward = useAppStore(s => s.ticketRewardQueue[0])
+  const dismissTicketReward = useAppStore(s => s.dismissTicketReward)
   const tutorialCompleted = useAppStore(s => s.tutorialCompleted)
   const completeTutorial = useAppStore(s => s.completeTutorial)
+  const dayTransition = useAppStore(s => s.dayTransition)
+  const clearDayTransition = useAppStore(s => s.clearDayTransition)
   const [showTutorial, setShowTutorial] = useState(!tutorialCompleted)
-  const [bgmEnabled, setBgmEnabled] = useState(true)
+  const [bgmEnabled, setBgmEnabled] = useState(() => {
+    try { return localStorage.getItem('spiria.bgm-enabled.v1') !== 'false' } catch (error) {
+      console.error('배경음 설정을 읽지 못했습니다.', error)
+      return true
+    }
+  })
   const [gameSceneScale, setGameSceneScale] = useState(1)
   const [deviceViewportWidth, setDeviceViewportWidth] = useState(() => window.innerWidth)
   const [deviceViewportHeight, setDeviceViewportHeight] = useState(() => window.visualViewport?.height ?? window.innerHeight)
@@ -79,6 +90,22 @@ export default function App() {
   useEffect(() => {
     void hydrateEditorProject()
   }, [])
+
+  useEffect(() => {
+    ensureGameDay()
+  }, [ensureGameDay])
+
+  useEffect(() => {
+    try { localStorage.setItem('spiria.bgm-enabled.v1', String(bgmEnabled)) } catch (error) {
+      console.error('배경음 설정을 저장하지 못했습니다.', error)
+    }
+  }, [bgmEnabled])
+
+  useEffect(() => {
+    if (dayTransition === null) return
+    const timer = window.setTimeout(() => clearDayTransition(dayTransition), 2000)
+    return () => window.clearTimeout(timer)
+  }, [dayTransition, clearDayTransition])
 
   useEffect(() => {
     const viewport = viewportRef.current
@@ -182,6 +209,7 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="never">
       <div className="fixed inset-0 h-[100dvh] w-full overflow-hidden overscroll-none bg-black flex items-center justify-center pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
+        <div ref={node => { if (node) node.inert = Boolean(ticketReward) || dayTransition !== null }} style={{ display: 'contents' }}>
         {/* Mobile viewport (9:20) */}
         <div ref={viewportRef} data-viewport-simulation={viewportPresetId} className="max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-16px)] overflow-hidden relative touch-manipulation" style={{ width: viewportFrameWidth, height: viewportFrameHeight, backgroundColor: viewportPresetId === 'current' ? undefined : 'rgba(29, 24, 42, 0.96)', outline: viewportPresetId === 'current' ? undefined : '1px solid rgba(220, 202, 255, 0.5)', outlineOffset: '-1px' }}>
           <AnimatePresence mode="wait" initial={false}>
@@ -231,7 +259,21 @@ export default function App() {
         {showLevelUpPopup && pendingLevelUp && (
           <LevelUpPopup levelUp={pendingLevelUp} onClose={claimPendingLevelUpRewards} />
         )}
-
+        </div>
+        <div ref={node => { if (node) node.inert = dayTransition !== null }} style={{ display: 'contents' }}>
+          {ticketReward && <TicketRewardPopup key={ticketReward.id} count={ticketReward.count} onClose={dismissTicketReward} />}
+        </div>
+        {dayTransition !== null && (
+          <motion.div role="status" aria-live="assertive" className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/75"
+            initial={{ opacity: 0 }} animate={{ opacity: [0, 1, 1, 0] }}
+            transition={{ duration: 2, times: [0, 0.15, 0.85, 1] }}>
+            <div className="flex items-center gap-4 text-[26px] font-semibold tracking-[0.08em] text-[#eed6a4]">
+              <span aria-hidden className="h-1 w-1 rounded-full bg-[#eed6a4]" />
+              {dayTransition}일차
+              <span aria-hidden className="h-1 w-1 rounded-full bg-[#eed6a4]" />
+            </div>
+          </motion.div>
+        )}
       </div>
     </MotionConfig>
   )

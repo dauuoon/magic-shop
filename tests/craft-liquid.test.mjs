@@ -458,6 +458,8 @@ test('ornaments use the whole footprint but cannot replace the mandatory engravi
       }))
       assert.equal(/class="craft-action-button[^"]*"[^>]*disabled|disabled=""[^>]*class="craft-action-button/.test(markup), !effects.length)
       assert.equal(markup.includes('은빛 나비 부착'), Boolean(ornament))
+      assert.match(markup, /class="rune-message" role="status">[^<]*연결 \d점 · 은빛 나비/)
+      assert.doesNotMatch(markup, /막힌 칸 터치 ·/)
       assert.equal((markup.match(/data-rune-cell="true"/g) ?? []).length, 16)
     }
     assert.equal(parseRunePuzzle({ ...puzzle, ornament: { ...puzzle.ornament, position: [0, 1] } }, 'corner'), null)
@@ -487,10 +489,10 @@ test('all three blocks and the covered mark are required to continue', async () 
     const render = placements => renderToStaticMarkup(React.createElement(RuneBoardScreen, { ...props, initialBoard: evaluateMarkedBoard(placements, 'wind', mark) }))
     const continueButton = markup => markup.match(/<button[^>]*class="craft-action-button[^"]*"[^>]*>[\s\S]*?<\/button>/)?.[0]
     const uncovered = render(pieces)
-    assert.match(uncovered, /각인 칸을 블록으로 덮어 주세요/)
+    assert.match(uncovered, /각인 칸을 덮어 주세요/)
     assert.match(continueButton(uncovered), /<button[^>]*\sdisabled=""/)
     const covered = render([...pieces.slice(0, 2), { ...pieces[2], anchor: [2, 2] }])
-    assert.match(covered, /안정 각인이 적용됩니다/)
+    assert.match(covered, /안정 각인 · 연결/)
     assert.doesNotMatch(continueButton(covered), /disabled=""/)
     const symbol = markup => markup.match(/<svg class="rune-symbol" data-effect="stable"[^>]*>[\s\S]*?<\/svg>/)?.[0]
       ?.replace(/rune-(shade|mask)-[a-zA-Z0-9]+/g, 'rune-$1')
@@ -555,7 +557,7 @@ test('multiple marks preserve one chosen engraving', async () => {
     const unselected = renderToStaticMarkup(React.createElement(RuneBoardScreen, {
       ...props, initialBoard: evaluateMarkedBoard(pieces, 'wind', marks[2]),
     }))
-    assert.match(unselected, /남길 각인 하나를 선택해 주세요/)
+    assert.match(unselected, /남길 각인을 선택해 주세요/)
     assert.match(unselected, /aria-label="광채 각인 선택"/)
     assert.match(unselected, /aria-label="보호 각인 선택"/)
     assert.match(unselected, /<button[^>]*disabled=""[^>]*class="craft-action-button/)
@@ -563,7 +565,7 @@ test('multiple marks preserve one chosen engraving', async () => {
     assert.match(unselected, /class="rune-mark is-covered[^"]*is-dimmed"[^>]*data-rune-mark="ward"/)
     const selected = evaluateMarkedBoard(pieces, 'wind', marks[1])
     const markup = renderToStaticMarkup(React.createElement(RuneBoardScreen, { ...props, initialBoard: selected }))
-    assert.match(markup, /보호 각인이 적용됩니다/)
+    assert.match(markup, /보호 각인 · 연결/)
     assert.match(markup, /aria-label="보호 각인 선택" aria-pressed="true"/)
     assert.match(markup, /class="rune-mark is-covered[^"]*is-dimmed"[^>]*data-rune-mark="glow"/)
     assert.match(markup, /class="rune-mark is-covered\s*"[^>]*data-rune-mark="ward"/)

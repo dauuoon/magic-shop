@@ -44,9 +44,12 @@ async function withStore(run) {
 }
 
 test('visits use probability, current unlocked region, random frame and per-region limit', async () => {
-  await withStore(async ({ store, reload }) => {
-    Math.random = () => 0.3
+  await withStore(async ({ store, reload, vite }) => {
+    const { addCalendarDays } = await vite.ssrLoadModule('/src/data/mail.ts')
+    Math.random = () => 0.2
     assert.deepEqual(store.getState().tryRowenVisit(), { ok: true, appeared: false })
+    assert.deepEqual(store.getState().tryRowenVisit(), { ok: true, appeared: false })
+    store.setState(state => ({ gameDay: { ...state.gameDay, date: addCalendarDays(state.gameDay.date, 1) } }))
     const sequence = [0.1, 0.5]
     Math.random = () => sequence.shift() ?? 0
     assert.deepEqual(store.getState().tryRowenVisit(), { ok: true, appeared: true })
@@ -67,7 +70,7 @@ test('new requests choose only craftable frames', async () => {
     const { SELECTABLE_STONE_FRAMES } = await vite.ssrLoadModule('/src/data/itemCrafting.ts')
     const frames = []
     for (const roll of [0, 0.499, 0.5, 0.999]) {
-      store.setState({ rowen: { visits: {}, request: null } })
+      store.setState({ rowen: { visits: {}, request: null }, rowenVisitDay: null })
       const sequence = [0, roll]
       Math.random = () => sequence.shift() ?? 0
       assert.equal(store.getState().tryRowenVisit().appeared, true)

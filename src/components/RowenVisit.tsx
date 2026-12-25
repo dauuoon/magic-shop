@@ -62,6 +62,8 @@ export default function RowenVisit({ open, setOpen, entry, hasArrivedMail, hasUn
   const tutorialCompleted = useAppStore(state => state.tutorialCompleted)
   const showLevelUpPopup = useAppStore(state => state.showLevelUpPopup)
   const tryVisit = useAppStore(state => state.tryRowenVisit)
+  const rowenNoticePending = useAppStore(state => state.rowenNoticePending)
+  const acknowledgeVisit = useAppStore(state => state.acknowledgeRowenVisit)
   const completeRequest = useAppStore(state => state.completeRowenRequest)
   const attempted = useRef(false)
   const [completed, setCompleted] = useState(false)
@@ -84,8 +86,16 @@ export default function RowenVisit({ open, setOpen, entry, hasArrivedMail, hasUn
     attempted.current = true
     const result = tryVisit()
     if (!result.ok) setError('로웬의 방문을 저장하지 못했어요. 다음에 다시 시도해 주세요.')
-    else if (result.appeared) onAutoVisit()
-  }, [onAutoVisit, showLevelUpPopup, tryVisit, tutorialCompleted])
+  }, [showLevelUpPopup, tryVisit, tutorialCompleted])
+
+  useEffect(() => {
+    if (!rowenNoticePending || !tutorialCompleted || showLevelUpPopup) return
+    if (!acknowledgeVisit().ok) {
+      setError('로웬의 방문을 저장하지 못했어요. 다음에 다시 시도해 주세요.')
+      return
+    }
+    onAutoVisit()
+  }, [rowenNoticePending, tutorialCompleted, showLevelUpPopup, acknowledgeVisit, onAutoVisit])
 
   const request = rowen.request
   const matchingItems = request ? Object.values(craftedItems).filter(item =>
@@ -116,7 +126,6 @@ export default function RowenVisit({ open, setOpen, entry, hasArrivedMail, hasUn
     <AnimatePresence>
     {open && (view === 'menu' || request || completed) && <motion.div key="rowen-visit" className="rowen-visit-overlay" role="dialog" aria-modal="true" aria-labelledby="rowen-visit-title"
       initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reducedMotion ? 0 : .3 }}>
-      {!completed && <button type="button" className="rowen-visit-close" aria-label="닫기" onClick={() => { setOpen(false); setError('') }}>×</button>}
       <motion.header className="rowen-visit-header"
         initial={{ opacity: 0, scale: reducedMotion ? 1 : .9 }} animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: reducedMotion ? 1 : .9 }} transition={{ duration: reducedMotion ? 0 : .3 }}>
@@ -130,6 +139,7 @@ export default function RowenVisit({ open, setOpen, entry, hasArrivedMail, hasUn
       <motion.section className="rowen-visit-stage"
         initial={{ opacity: 0, scale: reducedMotion ? 1 : .85 }} animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: reducedMotion ? 1 : .85 }} transition={{ duration: reducedMotion ? 0 : .3 }}>
+        {!completed && <button type="button" className="rowen-visit-close" aria-label="닫기" onClick={() => { setOpen(false); setError('') }}>×</button>}
         <span role="img" aria-label="로웬" className="rowen-visit-portrait">
           <span className="bidder-idle-sprite h-full w-full" style={{ backgroundImage: `url("${import.meta.env.BASE_URL}${ROWEN.portrait}")` }} />
         </span>

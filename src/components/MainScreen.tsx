@@ -14,7 +14,6 @@ import RowenVisit from './RowenVisit'
 import AnimatedNumber from './AnimatedNumber'
 import { playCoinSound } from '../lib/coinSound'
 import Mailbox, { playMailboxSound } from './Mailbox'
-import { localDay } from '../data/mail'
 
 export default function MainScreen() {
   const a = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`
@@ -26,6 +25,11 @@ export default function MainScreen() {
   const seenAuctionItemIds = useAppStore(s => s.seenAuctionItemIds)
   const rowenRequest = useAppStore(s => s.rowen.request)
   const mail = useAppStore(s => s.mail)
+  const gameDay = useAppStore(s => s.gameDay)
+  const gameDayError = useAppStore(s => s.gameDayError)
+  const ensureGameDay = useAppStore(s => s.ensureGameDay)
+  const restoreDayResult = useAppStore(s => s.restoreDayResult)
+  const advanceGameDay = useAppStore(s => s.advanceGameDay)
   const setProgress = useAppStore(s => s.setProgress)
   const coins = useAppStore(s => s.coins)
   const mana = useAppStore(s => s.mana)
@@ -39,7 +43,8 @@ export default function MainScreen() {
   const [rowenVisitOpen, setRowenVisitOpen] = useState(false)
   const [rowenEntry, setRowenEntry] = useState<'menu' | 'event'>('menu')
   const [mailOpen, setMailOpen] = useState(false)
-  const [mailDay, setMailDay] = useState(() => localDay())
+  const mailDay = gameDay.date
+  const [dayNotice, setDayNotice] = useState('')
   const [rowenCoinGain, setRowenCoinGain] = useState<{ id: number; from: number; to: number; x: number; y: number; targetX: number; targetY: number } | null>(null)
   const coinTargetRef = useRef<HTMLImageElement>(null)
   const coinSequence = useRef(0)
@@ -84,11 +89,6 @@ export default function MainScreen() {
     const id = setInterval(() => recomputeMana(), 1000)
     return () => clearInterval(id)
   }, [recomputeMana])
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setMailDay(localDay()), 30_000)
-    return () => window.clearInterval(timer)
-  }, [])
 
   useEffect(() => {
     if (!rowenCoinGain) return
@@ -136,11 +136,24 @@ export default function MainScreen() {
       {/* side actions */}
       <SideActions>
         <SideActionPanel compact={isCompactViewport}>
-          <SideActionButton label="우편" icon="assets/particle/post_icon.png" badge={Boolean(rowenRequest) || hasUnreadMail} compact={isCompactViewport} onClick={() => { setMailDay(localDay()); setRowenEntry('menu'); setRowenVisitOpen(true) }} />
+          <SideActionButton label="우편" icon="assets/particle/post_icon.png" badge={Boolean(rowenRequest) || hasUnreadMail} compact={isCompactViewport} suppressTapSfx onClick={() => { playMailboxSound('merchant_open'); setRowenEntry('menu'); setRowenVisitOpen(true) }} />
           <SideActionButton label="감정" icon="assets/particle/magnific_icon.png" badge={hasUnappraisedStone} compact={isCompactViewport} onClick={() => openTrade('sale', 'main')} />
           <SideActionButton label="경매" icon="assets/particle/auction_icon.png" badge={hasUnseenAuctionStone} compact={isCompactViewport} onClick={() => openTrade('auction', 'main')} />
         </SideActionPanel>
       </SideActions>
+
+      <div className="absolute bottom-5 right-4 z-20 flex flex-col items-center gap-1">
+        <button type="button" aria-label="다음 날" onClick={() => {
+          if (gameDayError) setDayNotice(ensureGameDay().ok ? '일차를 저장했어요.' : '일차를 저장하지 못했어요.')
+          else if (gameDay.pending) restoreDayResult()
+          else setDayNotice(advanceGameDay(gameDay.day).ok ? '' : '다음 날을 저장하지 못했어요.')
+        }} className="flex h-[60px] w-[60px] items-center justify-center rounded-full border border-[#f1d392] text-[30px] text-white shadow-[inset_0_2px_5px_rgba(255,243,193,0.65),0_0_18px_rgba(221,169,80,0.45),0_4px_12px_rgba(0,0,0,0.4)]" style={{ background: 'radial-gradient(circle at 35% 20%, #f9df97 0%, #c9964c 31%, #855528 72%, #51351f 100%)' }}><span className="inline-block -translate-y-[2px] drop-shadow-[0_1px_3px_rgba(83,48,15,0.7)]">▶</span></button>
+        <span className="text-xs font-semibold text-[#e2c39a]">다음 날</span>
+        <div className="flex gap-1" role="img" aria-label={`오늘 활동 ${gameDay.activities}/3`}>
+          {[0, 1, 2].map(index => <span key={index} className={`h-1.5 w-1.5 rounded-full border-[0.5px] border-[#a5a2a3] ${index < gameDay.activities ? 'bg-[#e2c39a]' : 'bg-transparent'}`} />)}
+        </div>
+        {dayNotice && <span role="status" className="absolute bottom-full right-0 mb-2 whitespace-nowrap rounded-lg bg-[#1a1021]/90 px-3 py-2 text-xs text-[#f5dfb6]">{dayNotice}</span>}
+      </div>
 
       {/* right-side single settings icon */}
       <div className="absolute right-[13px] top-[109px] z-20 pointer-events-auto">
@@ -239,8 +252,14 @@ export default function MainScreen() {
       <UserProfile />
 
       {/* subtle particles like loading screen (lower density) */}
-      <div className="absolute inset-0 z-[3] opacity-60 pointer-events-none">
-        <ParticlesCanvas density={0.00007} baseAlpha={0.2} swingAlpha={0.7} sizeScale={1.35} />
+      <div className="absolute inset-0 z-[3] pointer-events-none">
+        <AnimatePresence initial={false}>
+          <motion.div key={gameDay.weather} className="absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 1.2 }}>
+            <div className={`absolute inset-0 ${gameDay.weather === 'clear' ? 'opacity-60' : ''}`}>
+              <ParticlesCanvas weather={gameDay.weather} density={0.00007} baseAlpha={0.2} swingAlpha={0.7} sizeScale={1.35} />
+            </div>
+          </motion.div>
+        </AnimatePresence>
       </div>
 
       {/* main interactive buildings (1차 배치) */}
@@ -380,7 +399,7 @@ export default function MainScreen() {
       </AnimatePresence>
       <RowenVisit open={rowenVisitOpen} setOpen={setRowenVisitOpen} entry={rowenEntry} hasArrivedMail={hasArrivedMail} hasUnreadMail={hasUnreadMail}
         onAutoVisit={() => { setRowenEntry('event'); setRowenVisitOpen(true) }}
-        onOpenMailbox={() => { playMailboxSound('paper'); setRowenVisitOpen(false); setMailDay(localDay()); setMailOpen(true) }}
+        onOpenMailbox={() => { playMailboxSound('paper'); setRowenVisitOpen(false); setMailOpen(true) }}
         onReward={(from, source) => {
         const to = useAppStore.getState().coins
         if (to <= from) return
@@ -429,23 +448,6 @@ function Wiggly({ children, strength, className }: { children: React.ReactNode, 
 
 function RuntimeScenePage({ page, project, onNavigate, onReturn }: { page: ScenePage; project: SceneProject; onNavigate: (id: string) => void; onReturn: () => void }) {
   const sceneDesignWidth = useSceneDesignWidth()
-  useEffect(() => {
-    window.dispatchEvent(new Event('spiria:pause-bgm-temp'))
-    const audio = page.bgm ? new Audio(resolveSceneAsset(page.bgm)) : null
-    if (audio) {
-      audio.loop = true
-      audio.volume = 0.35
-      const timer = window.setTimeout(() => { void audio.play().catch(() => undefined) }, 30)
-      return () => {
-        window.clearTimeout(timer)
-        audio.pause()
-        audio.src = ''
-        window.dispatchEvent(new Event('spiria:resume-bgm-temp'))
-      }
-    }
-    return () => window.dispatchEvent(new Event('spiria:resume-bgm-temp'))
-  }, [page.id, page.bgm])
-
   return (
     <div className="relative h-full w-full overflow-hidden bg-black">
       {page.background && <img src={resolveSceneAsset(page.background)} alt="" className="absolute inset-0 h-full w-full object-fill" />}

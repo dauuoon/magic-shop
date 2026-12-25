@@ -58,6 +58,7 @@ test('all regions require five matching traces and keep the full rewards after r
       assert.equal(after.mana, Math.min(before.maxMana, before.mana + 1))
       assert.equal(after.auction.tickets, before.auction.tickets + 1)
       assert.ok(after.level > before.level || after.expInLevel > before.expInLevel)
+      if (after.gameDay.pending) assert.equal(after.confirmDayResult().ok, true)
     }
     const { store: restored } = await reload()
     const current = store.getState()
@@ -101,5 +102,14 @@ test('map shows five steps and skip availability before exploration', async () =
     assert.match(html, /탐색 횟수 \(5 \/ 5\)/)
     assert.match(html, /탐험 스킵/)
     assert.equal((html.match(/alt="progress filled"/g) ?? []).length, 5)
+  })
+
+  test('exploration narrative wraps naturally without retaining forced line breaks', async () => {
+    await withStore(async ({ vite }) => {
+      const { formatExplorationText } = await vite.ssrLoadModule('/src/components/AdventureMapScreen.tsx')
+      assert.equal(formatExplorationText('별꽃이 시들었습니다.\n빛을 모아 주세요.'), '별꽃이 시들었습니다. 빛을 모아 주세요.')
+      assert.equal(formatExplorationText('풍차가 다시 힘차게\n돌기 시작했습니다.'), '풍차가 다시 힘차게 돌기 시작했습니다.')
+      assert.equal(formatExplorationText('  이미 자연스러운 문장입니다.  '), '이미 자연스러운 문장입니다.')
+    })
   })
 })

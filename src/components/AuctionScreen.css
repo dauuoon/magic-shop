@@ -100,6 +100,10 @@
 .auction-stage.is-cleared .auction-track span { background: linear-gradient(90deg, #9d779d, #ffdb8a 82%, #e8e7a8); box-shadow: 0 0 12px #f5ce81; }
 .auction-threshold { position: absolute; z-index: 5; top: 36px; bottom: 6px; border-left: 1px dashed #fff0b7; pointer-events: none; }
 .auction-threshold b { position: absolute; transform: translateX(-50%); top: 0; width: max-content; padding: 2px 5px; white-space: nowrap; color: #fff0cb; background: #443044; border: 1px solid #b99169; border-radius: 4px; font-size: 11px; }
+.auction-threshold.is-at-end b { top: 20px; right: 0; transform: none; }
+.auction-personal-best { display: flex; align-items: center; justify-content: flex-end; gap: 4px; font-size: 11px; color: #e7cda7; }
+.auction-gauge .auction-personal-best { position: absolute; top: 36px; right: 0; }
+.auction-controls .auction-personal-best { justify-content: center; margin-bottom: 5px; }
 .auction-marker { position: absolute; z-index: 6; transform: translateX(-50%); width: 20px; transition: left .42s cubic-bezier(.2,.8,.2,1); }
 .auction-marker::after { content: ""; position: absolute; left: 50%; bottom: -5px; height: 6px; border-left: 1px solid #d7ad9f; }
 .auction-marker .auction-portrait { border-width: 1px; }

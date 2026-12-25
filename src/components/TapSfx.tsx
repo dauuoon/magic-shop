@@ -124,7 +124,7 @@ export default function TapSfx() {
       void playBuffer('tap')
     }
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code === 'Enter' || e.code === 'Space') void playBuffer('tap')
+      if ((e.code === 'Enter' || e.code === 'Space') && !shouldSuppress(e)) void playBuffer('tap')
     }
     window.addEventListener('pointerdown', onPointerDown, { capture: true })
     window.addEventListener('keydown', onKeyDown, { capture: true })

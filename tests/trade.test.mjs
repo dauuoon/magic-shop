@@ -48,6 +48,17 @@ async function withStore(seed, run, legacyExchange) {
   }
 }
 
+test('ticket reward displays its quantity without the former sentence', async () => {
+  await withStore({}, async ({ vite }) => {
+    const { default: Popup } = await vite.ssrLoadModule('/src/components/TicketRewardPopup.tsx')
+    const html = renderToStaticMarkup(React.createElement(Popup, { count: 2, onClose() {} }))
+    assert.match(html, /×2/)
+    assert.match(html, /경매권 2개/)
+    assert.match(html, /aria-describedby="ticket-reward-description"/)
+    assert.doesNotMatch(html, /획득하였습니다/)
+  })
+})
+
 test('auction notification acknowledgement persists available stones, handles failures, and detects newly owned stones', async () => {
   await withStore({
     inventory: { [id(1)]: 1, [id(2)]: 0, [id(3)]: 1 },
@@ -313,7 +324,7 @@ test('exploration tickets use the draft 3 percent chance', async () => {
   test('barter commits mixed items and the prize once, or changes nothing when saving fails', async () => {
     const day = new Date()
     const localDay = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
-    const offer = { id: 'auction-ticket', kind: 'auctionTicket', amount: 1, requiredValue: 160, weight: 1 }
+    const offer = { id: 'auction-ticket', kind: 'auctionTicket', amount: 3, requiredValue: 160, weight: 1 }
     await withStore({
       coins: 777, inventory: { soil: 8, [id(1)]: 1 },
       craftedItems: { [id(1)]: stone(id(1)) }, stoneAppraisals: { [id(1)]: completed(80) },
@@ -325,13 +336,19 @@ test('exploration tickets use the draft 3 percent chance', async () => {
       assert.equal(saved.get(key), before)
       assert.equal(store.getState().inventory.soil, 8)
       assert.equal(store.getState().auction.tickets, 0)
+      assert.deepEqual(store.getState().ticketRewardQueue, [])
       fail(false)
       assert.deepEqual(store.getState().completeBarter(offer.id, { soil: 8, [id(1)]: 1 }), { ok: true })
       assert.deepEqual(store.getState().completeBarter(offer.id, { soil: 8, [id(1)]: 1 }), { ok: false, reason: 'completed' })
+      assert.deepEqual(store.getState().ticketRewardQueue.map(reward => reward.count), [3])
+      store.getState().dismissTicketReward()
+      assert.deepEqual(store.getState().ticketRewardQueue, [])
+      assert.equal(store.getState().auction.tickets, 3)
       const restored = (await reload()).store.getState()
       assert.equal(restored.inventory.soil, 0)
       assert.equal(restored.inventory[id(1)], 0)
-      assert.equal(restored.auction.tickets, 1)
+      assert.equal(restored.auction.tickets, 3)
+      assert.deepEqual(restored.ticketRewardQueue, [])
       assert.equal(restored.coins, 777)
       assert.equal(restored.barter.completed, true)
     })
@@ -450,6 +467,11 @@ test('gauge display places the reserve at 14 percent and shares one bounded scal
         assert.ok(Math.abs(auctionGaugePosition(amount, minimum, maximum) - expected) < 1e-10)
       }
     }
+    assert.equal(auctionGaugePosition(500, 1000, 1000), 50)
+    assert.equal(auctionGaugePosition(1000, 1000, 1000), 100)
+    assert.equal(auctionGaugePosition(1000, 1200, 1000), 100)
+    assert.equal(auctionGaugePosition(1001, 1200, 1000), 100)
+    assert.equal(auctionGaugePosition(500, 0, 1000), 50)
   })
 })
 
@@ -643,7 +665,7 @@ test('each matching bidder gets one bid, including powder-only matches, before s
     assert.equal(restored.getState().settleAuction().ok, true)
   })
 })
-test('excitable bids require two preference categories and a random draw below 30 percent', async () => {
+test('excitable bids require two preference categories and a random draw below 15 percent', async () => {
   await withStore({}, async ({ vite }) => {
     const { getBidderPreferenceMatchCount, getAuctionParticipants, nextAuctionBid, auctionGaugeMaximum, resolveAuction } =
       await vite.ssrLoadModule('/src/data/trade.ts')
@@ -653,8 +675,8 @@ test('excitable bids require two preference categories and a random draw below 3
     const item = { ...materialsOnly, frame: 'rounded' }
     assert.equal(getBidderPreferenceMatchCount(item, 'square'), 2)
     assert.equal(getBidderPreferenceMatchCount({ ...item, runeBoard: { ...board, effects: ['stable'], ornament: 'vine' } }, 'square'), 4)
-    assert.equal(getAuctionParticipants(item, () => .3).find(person => person.id === 'square').excitable, undefined)
-    const bidder = getAuctionParticipants(item, () => .299999).find(person => person.id === 'square')
+    assert.equal(getAuctionParticipants(item, () => .15).find(person => person.id === 'square').excitable, undefined)
+    const bidder = getAuctionParticipants(item, () => .149999).find(person => person.id === 'square')
     assert.equal(bidder.excitable, true)
     const auction = { appraisal: 101, participants: [bidder], bids: [] }
     const first = nextAuctionBid(item, auction, 101)
@@ -665,6 +687,118 @@ test('excitable bids require two preference categories and a random draw below 3
     assert.deepEqual(resolveAuction(item, 101, [bidder]), { winnerId: 'square', price: 131 })
     assert.deepEqual(nextAuctionBid(item, { ...auction, bids: [], participants: [{ ...bidder, excitable: undefined }] }, 101),
       { participantId: 'square', amount: 101 })
+  })
+})
+
+test('auction gauge hides its fixed maximum and displays the saved personal best', async () => {
+    await withStore({
+      inventory: { [id(1)]: 1 }, craftedItems: { [id(1)]: stone(id(1)) },
+      stoneAppraisals: { [id(1)]: completed(100) }, auction: { ...auctionState(1), highestSalePrice: 740 },
+    }, async ({ store, vite }) => {
+      const { default: Screen } = await vite.ssrLoadModule('/src/components/AuctionScreen.tsx')
+      assert.match(renderToStaticMarkup(React.createElement(Screen)), /내 최고 낙찰가/)
+      assert.equal(store.getState().startAuction(id(1)).ok, true)
+      const initial = store.getState().auction
+      const bidder = initial.active.participants[0].id
+      for (const [amount, isMaximum] of [[999, false], [1000, true], [1250, true]]) {
+        store.getInitialState().auction = { ...initial, active: { ...initial.active, bids: [{ participantId: bidder, amount }] } }
+        const html = renderToStaticMarkup(React.createElement(Screen))
+        assert.match(html, /내 최고 낙찰가/)
+        assert.match(html, /aria-label="740코인"/)
+        assert.equal(html.includes('<strong>최고가</strong>'), false)
+        assert.match(html, new RegExp(`aria-label="${amount.toLocaleString()}코인"`))
+        if (amount !== 1000) assert.doesNotMatch(html, /aria-label="1,000코인"/)
+        if (isMaximum) assert.match(html, /class="auction-track"><span style="width:100%"/)
+      }
+      assert.equal(store.getState().auction.active.bids.length, 0)
+    })
+})
+
+test('personal auction record changes only on a saved successful sale and survives reload', async () => {
+  const ids = [1, 2, 3, 4, 5].map(id)
+  await withStore({
+    inventory: Object.fromEntries(ids.map(itemId => [itemId, 1])),
+    craftedItems: Object.fromEntries(ids.map(itemId => [itemId, stone(itemId)])),
+    stoneAppraisals: Object.fromEntries(ids.map(itemId => [itemId, completed(100)])),
+    auction: auctionState(5),
+  }, async ({ store, reload, fail, saved }) => {
+    assert.equal(store.getState().auction.highestSalePrice, null)
+    const prepare = (itemId, amount) => {
+      assert.equal(store.getState().startAuction(itemId).ok, true)
+      store.setState(state => ({
+        auction: { ...state.auction, active: { ...state.auction.active, participants: [], phase: 'waiting',
+          bids: amount === null ? [] : [{ participantId: 'square', amount }] } },
+      }))
+    }
+    prepare(ids[0], 150)
+    const ticketsAfterEntry = store.getState().auction.tickets
+    const before = saved.get(key)
+    fail(true)
+    assert.equal(store.getState().settleAuction().reason, 'storage')
+    assert.equal(store.getState().auction.highestSalePrice, null)
+    assert.equal(store.getState().auction.tickets, ticketsAfterEntry)
+    assert.deepEqual(store.getState().ticketRewardQueue, [])
+    assert.equal(saved.get(key), before)
+    fail(false)
+    assert.equal(store.getState().settleAuction().ok, true)
+    assert.equal(store.getState().auction.highestSalePrice, 150)
+    assert.equal(store.getState().auction.tickets, ticketsAfterEntry + 1)
+    assert.deepEqual(store.getState().ticketRewardQueue.map(reward => reward.count), [1])
+    const coins = store.getState().coins
+    assert.equal(store.getState().settleAuction().ok, true)
+    assert.equal(store.getState().coins, coins)
+    assert.equal(store.getState().auction.tickets, ticketsAfterEntry + 1)
+    assert.equal(store.getState().ticketRewardQueue.length, 1)
+    store.getState().dismissTicketReward()
+    assert.equal(store.getState().dismissAuction().ok, true)
+    const restored = (await reload()).store.getState()
+    assert.equal(restored.auction.highestSalePrice, 150)
+    assert.equal(restored.auction.tickets, ticketsAfterEntry + 1)
+    assert.deepEqual(restored.ticketRewardQueue, [])
+    for (const [itemId, amount, expected] of [[ids[1], 120, 150], [ids[2], 150, 150], [ids[3], 200, 200], [ids[4], null, 200]]) {
+      prepare(itemId, amount)
+      const ticketsBeforeSettlement = store.getState().auction.tickets
+      if (amount === 200) {
+        const savedBeforeFailure = saved.get(key)
+        fail(true)
+        assert.equal(store.getState().settleAuction().reason, 'storage')
+        assert.equal(store.getState().auction.highestSalePrice, 150)
+        assert.equal(saved.get(key), savedBeforeFailure)
+        fail(false)
+      }
+      assert.equal(store.getState().settleAuction().ok, true)
+      assert.equal(store.getState().auction.highestSalePrice, expected)
+      assert.equal(store.getState().auction.tickets, ticketsBeforeSettlement + (amount === 200 ? 1 : 0))
+      assert.deepEqual(store.getState().ticketRewardQueue.map(reward => reward.count), amount === 200 ? [1] : [])
+      if (amount === 200) store.getState().dismissTicketReward()
+      assert.equal(store.getState().dismissAuction().ok, true)
+    }
+    assert.equal((await reload()).store.getState().auction.highestSalePrice, 200)
+  })
+})
+
+test('legacy auction records restore only a valid still-saved settled sale', async () => {
+  await withStore({
+    inventory: { [id(1)]: 1 }, craftedItems: { [id(1)]: stone(id(1)) },
+    stoneAppraisals: { [id(1)]: completed(100) }, auction: auctionState(1),
+  }, async ({ store, vite, saved, reload }) => {
+    const { upgradeAuctionState } = await vite.ssrLoadModule('/src/data/trade.ts')
+    assert.equal(upgradeAuctionState(auctionState(0)).highestSalePrice, null)
+    assert.equal(store.getState().startAuction(id(1)).ok, true)
+    const state = store.getState().auction
+    const settled = { ...state.active, status: 'settled', result: { winnerId: 'square', price: 180 } }
+    assert.equal(upgradeAuctionState({ ...state, highestSalePrice: undefined, active: settled }).highestSalePrice, 180)
+    assert.equal(upgradeAuctionState({ ...state, highestSalePrice: 250, active: settled }).highestSalePrice, 250)
+    assert.equal(upgradeAuctionState({ ...state, highestSalePrice: null, active: { ...settled, status: 'pending' } }).highestSalePrice, null)
+    assert.equal(upgradeAuctionState({ ...state, highestSalePrice: null, active: { ...settled, result: { winnerId: null, price: 180 } } }).highestSalePrice, null)
+    assert.equal(upgradeAuctionState({ ...state, highestSalePrice: null, active: { ...settled, result: { winnerId: 'square', price: -1 } } }).highestSalePrice, null)
+    const snapshot = JSON.parse(saved.get(key))
+    snapshot.auction = { ...state, highestSalePrice: undefined, active: settled }
+    saved.set(key, JSON.stringify(snapshot))
+    const restored = (await reload()).store
+    assert.equal(restored.getState().auction.highestSalePrice, 180)
+    assert.equal(restored.getState().dismissAuction().ok, true)
+    assert.equal((await reload()).store.getState().auction.highestSalePrice, 180)
   })
 })
 
@@ -1382,6 +1516,9 @@ test('ordinary experience still accumulates and combines pending level-up reward
   await withStore({ level: 1, expInLevel: 0 }, async ({ store, vite }) => {
     const { EXP_TO_NEXT } = await vite.ssrLoadModule('/src/data/levels.ts')
     const { getLevelUpRewardsForLevel } = await vite.ssrLoadModule('/src/data/economy.ts')
+    for (const level of [2, 19, 20, 49, 50, 79, 80, 99]) {
+      assert.deepEqual(getLevelUpRewardsForLevel(level), { gold: 50, mana: 1 })
+    }
     store.getState().gainExp(EXP_TO_NEXT[1] - 1)
     assert.equal(store.getState().level, 1)
     assert.equal(store.getState().pendingLevelUp, null)
@@ -1399,6 +1536,19 @@ test('ordinary experience still accumulates and combines pending level-up reward
     store.getState().gainExp(10)
     assert.equal(store.getState().level, 99)
     assert.equal(store.getState().expInLevel, 0)
+  })
+
+  test('already saved level-up rewards are not reduced retroactively', async () => {
+    const pendingLevelUp = { previousLevel: 1, newLevel: 2, title: '초보', titleChanged: false,
+      popupKey: '1-2', rewards: { gold: 100, mana: 2, unlockedRegions: [] } }
+    await withStore({ level: 2, mana: 1, pendingLevelUp }, async ({ store, reload }) => {
+      assert.deepEqual(store.getState().pendingLevelUp.rewards, { ...pendingLevelUp.rewards, newTitle: undefined })
+      const coins = store.getState().coins
+      assert.equal(store.getState().claimPendingLevelUpRewards().ok, true)
+      assert.equal(store.getState().coins, coins + 100)
+      assert.equal(store.getState().mana, 3)
+      assert.equal((await reload()).store.getState().pendingLevelUp, null)
+    })
   })
 })
 
@@ -1632,7 +1782,8 @@ test('unified auctions require one ticket and lock the opening and reserve to th
     assert.equal(store.getState().settleAuction().ok, true)
     store.getInitialState().auction = store.getState().auction
     const settled = renderToStaticMarkup(React.createElement(Screen))
-    assert.doesNotMatch(settled, /aria-label="경매봉 치기"|role="tooltip"|aria-describedby="auction-hammer-tooltip"|auction-result|낙찰가|획득/)
+    assert.doesNotMatch(settled, /aria-label="경매봉 치기"|role="tooltip"|aria-describedby="auction-hammer-tooltip"|auction-result|>낙찰가|획득/)
+    assert.match(settled, /내 최고 낙찰가/)
     assert.doesNotMatch(settled, /확인하고 새 경매 열기/)
   })
 })
@@ -1662,7 +1813,7 @@ test('exchange migrates legacy stock to two-item packs, six hours and a ticket w
       assert.equal(restored.getState().inventory.soil, 8)
       const { default: Screen } = await vite.ssrLoadModule('/src/components/ExchangeScreen.tsx')
       const html = renderToStaticMarkup(React.createElement(Screen))
-      assert.match(html, /오늘의 물물교환/)
+      assert.match(html, /오늘의 물물 교환/)
       assert.match(html, /내 가방/)
       assert.doesNotMatch(html, /골드에 교환|다음 교체까지 \(6시간\)/)
     }, legacy)
@@ -1938,10 +2089,13 @@ test('legacy pending auctions preserve bids, predetermined results and previousl
       assert.equal(store.getState().settleAuction().ok, true)
       assert.equal(store.getState().coins, 113)
       assert.equal(store.getState().inventory[id(1)], 0)
+      assert.equal(store.getState().auction.tickets, 2)
+      assert.deepEqual(store.getState().ticketRewardQueue.map(reward => reward.count), [1])
       const { store: restored } = await reload()
       restored.getState().settleAuction()
       assert.equal(restored.getState().coins, 113)
-      assert.equal(restored.getState().auction.tickets, 1)
+      assert.equal(restored.getState().auction.tickets, 2)
+      assert.deepEqual(restored.getState().ticketRewardQueue, [])
     })
   }
 })
@@ -2031,5 +2185,28 @@ test('an appraiser whose initial save failed is persisted on market retry', asyn
     assert.equal(store.getState().visitMarket().ok, true)
     assert.equal(JSON.parse(saved.get(key)).buyerId, store.getState().buyerId)
     assert.equal(store.getState().auction.tickets, 2)
+  })
+
+  test('first market rewards are combined into one popup only after a successful save', async () => {
+    await withStore({ auction: { tickets: 4, experienceGranted: false, visitedMarketIds: [], active: null } },
+      async ({ store, reload, fail }) => {
+        fail(true)
+        assert.equal(store.getState().visitMarket().ok, false)
+        assert.equal(store.getState().auction.tickets, 4)
+        assert.deepEqual(store.getState().ticketRewardQueue, [])
+        fail(false)
+        assert.equal(store.getState().visitMarket().ok, true)
+        assert.equal(store.getState().auction.tickets, 6)
+        assert.deepEqual(store.getState().ticketRewardQueue.map(reward => reward.count), [2])
+        assert.equal(store.getState().visitMarket().ok, true)
+        assert.equal(store.getState().ticketRewardQueue.length, 1)
+        store.getState().dismissTicketReward()
+        assert.equal(store.getState().auction.tickets, 6)
+        const restored = (await reload()).store.getState()
+        assert.equal(restored.auction.tickets, 6)
+        assert.deepEqual(restored.ticketRewardQueue, [])
+        assert.equal(restored.visitMarket().ok, true)
+        assert.deepEqual((await reload()).store.getState().ticketRewardQueue, [])
+      })
   })
 })

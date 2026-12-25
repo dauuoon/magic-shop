@@ -423,6 +423,7 @@ test('painted glitter paths persist independently of the marked block and remain
     const created = []
     const types = ['starlight', 'silver', 'gold', 'ripple', 'ember']
     for (const type of types) {
+      if (store.getState().gameDay.pending) assert.equal(store.getState().confirmDayResult().ok, true)
       const paint = { type, points: [[300, 400], [350, 420], [400, 440]] }
       assert.equal(store.getState().saveCraftDraft({ ...draft, glowPaint: paint }).ok, true)
       assert.deepEqual(store.getState().craftDraft.glowPaint, paint)
@@ -537,21 +538,21 @@ test('blocked cell removal persists atomically and legacy powder permits any cho
   try {
     vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
     let { default: store } = await vite.ssrLoadModule('/src/lib/store.ts')
-    store.setState({ coins: 99, inventory: { flower: 1, wind: 1, star: 1 } })
+    store.setState({ coins: 49, inventory: { flower: 1, wind: 1, star: 1 } })
     assert.equal(store.getState().saveCraftDraft(draft).ok, true)
     assert.equal(store.getState().removeCraftBlockedCell([3, 0]).reason, 'insufficientCoins')
     assert.equal(store.getState().saveCraftDraft({ ...draft, puzzle: { ...puzzle, openCells: [...puzzle.openCells, [3, 0]] } }).reason, 'invalidSelection')
     assert.equal(store.getState().saveCraftDraft({ ...draft, glowPaint: { type: 'silver', points: [[300, 400]] } }).ok, true)
-    store.setState({ coins: 150 })
+    store.setState({ coins: 50 })
     const previous = saved.get('spiria.game-state.v1')
     fail = true
     assert.equal(store.getState().removeCraftBlockedCell([3, 0]).reason, 'storage')
-    assert.equal(store.getState().coins, 150)
+    assert.equal(store.getState().coins, 50)
     assert.equal(store.getState().craftDraft.puzzle.openCells.length, 6)
     assert.equal(saved.get('spiria.game-state.v1'), previous)
     fail = false
     assert.equal(store.getState().removeCraftBlockedCell([3, 0]).ok, true)
-    assert.equal(store.getState().coins, 50)
+    assert.equal(store.getState().coins, 0)
     assert.equal(store.getState().removeCraftBlockedCell([3, 0]).reason, 'invalidSelection')
     assert.equal(store.getState().removeCraftBlockedCell([0, 0]).reason, 'invalidSelection')
     assert.equal(store.getState().removeCraftBlockedCell([4, 0]).reason, 'invalidSelection')
@@ -559,16 +560,16 @@ test('blocked cell removal persists atomically and legacy powder permits any cho
     await vite.close()
     vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
     ;({ default: store } = await vite.ssrLoadModule('/src/lib/store.ts'))
-    assert.equal(store.getState().coins, 50)
+    assert.equal(store.getState().coins, 0)
     assert.deepEqual(store.getState().craftDraft.puzzle.openCells.at(-1), [3, 0])
     assert.equal(store.getState().craftDraft.glowPaint.type, 'silver')
     const { evaluateCraftBoard, parseCraftRuneBoard, canPlaceOpenRune } = await vite.ssrLoadModule('/src/lib/runeBoard.ts')
     assert.equal(canPlaceOpenRune({ materialId: 'flower', anchor: [3, 0], turns: 1 }, [], 'flower', 'corner', store.getState().craftDraft.puzzle.openCells, 4), true)
     const { parseCraftDraft } = await vite.ssrLoadModule('/src/lib/craftDraft.ts')
     assert.ok(parseCraftDraft({ ...draft, placements: [{ materialId: 'flower', anchor: [1, 0], turns: 1 }] }))
-    store.setState({ coins: 150 })
+    store.setState({ coins: 50 })
     assert.equal(store.getState().removeCraftBlockedCell([3, 1]).ok, true)
-    assert.equal(store.getState().coins, 50)
+    assert.equal(store.getState().coins, 0)
     const board = evaluateCraftBoard(store.getState().craftDraft.placements, ids[0], 'corner', store.getState().craftDraft.puzzle)
     assert.deepEqual(parseCraftRuneBoard(board, ids, ids[0]), board)
     const result = store.getState().craftItemFromMaterials(ids, draft.ratios, 'data:image/png;base64,aGVsbG8=', 'flower', 343, board, 343, 'classic', undefined, store.getState().craftDraft.glowPaint)
@@ -658,6 +659,7 @@ test('craft drafts restore partial placements and atomically persist optional or
     assert.equal(defaultPosition.ok, true)
     assert.equal(store.getState().craftedItems[defaultPosition.itemId].ornamentPosition, undefined)
     assert.deepEqual(ids.map(id => store.getState().inventory[id]), [1, 1, 1])
+    assert.equal(store.getState().confirmDayResult().ok, true)
     const engravingOnly = [
       { materialId: 'flower', anchor: [2, 1], turns: 2 },
       { materialId: 'wind', anchor: [0, 1], turns: 0 },
@@ -1055,6 +1057,7 @@ test('all material combinations resolve names and preserve crafted names in inve
     store.setState({ inventory: { ...store.getState().inventory, star: 2, soil: 2, wind: 2 } })
     const runeBoard = markedBoard(['star', 'soil', 'wind'], 'star')
     const first = store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [45, 35, 20], firstSnapshot, 'star', 325, runeBoard, 314)
+    if (store.getState().gameDay.pending) assert.equal(store.getState().confirmDayResult().ok, true)
     const second = store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [45, 35, 20], secondSnapshot, 'star', 375, runeBoard, 314)
     assert.ok(first.ok && second.ok)
     assert.notEqual(first.itemId, second.itemId)

@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useState } from 'react'
 import TopBar from './TopBar'
-import useAppStore, { getTodayLocalKey, SPIRIT_COMMUNICATION_DAILY_LIMIT } from '../lib/store'
+import useAppStore, { SPIRIT_COMMUNICATION_DAILY_LIMIT } from '../lib/store'
 import { getSpiritAnimationFrames, getSpiritArtworkPath, SPIRITS } from '../data/spirits'
 import { DEFAULT_SPIRIT_DETAIL_META, SPIRIT_DETAIL_META } from '../data/spiritDetails'
 import { SPIRIT_RARITY_TOKENS } from '../data/rarity'
@@ -40,7 +40,7 @@ export function AppraiserDetailScreen({ buyer }: { buyer: PersonId }) {
   const talkToAppraiser = useAppStore(state => state.talkToAppraiser)
   const [error, setError] = useState('')
   const [conversationError, setConversationError] = useState('')
-  const [todayKey, setTodayKey] = useState(() => getTodayLocalKey())
+  const todayKey = useAppStore(state => state.gameDay.date)
   const [line, setLine] = useState<string | null>(null)
   const [typedLine, setTypedLine] = useState('')
   const [feedback, setFeedback] = useState('')
@@ -50,11 +50,6 @@ export function AppraiserDetailScreen({ buyer }: { buyer: PersonId }) {
   const occupation = buyer === 'rowen' ? ROWEN.occupation : isBidderId(buyer) ? '입찰자' : '감정사'
   const count = conversations.dayKey === todayKey ? conversations.counts[buyer] ?? 0 : 0
   const isTalkLimitReached = count >= APPRAISER_CONVERSATION_DAILY_LIMIT
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setTodayKey(getTodayLocalKey()), 30_000)
-    return () => window.clearInterval(timer)
-  }, [])
 
   useEffect(() => {
     setTypedLine('')
@@ -79,7 +74,6 @@ export function AppraiserDetailScreen({ buyer }: { buyer: PersonId }) {
   }, [acknowledge, buyer])
 
   const triggerTalk = () => {
-    setTodayKey(getTodayLocalKey())
     const result = talkToAppraiser(buyer)
     if (!result.ok) {
       setFeedback('')
@@ -271,7 +265,7 @@ function SpiritDetailContent() {
   const [talkLineIndex, setTalkLineIndex] = useState(0)
   const [typedTalkText, setTypedTalkText] = useState('')
   const [talkFeedback, setTalkFeedback] = useState<string | null>(null)
-  const [todayKey, setTodayKey] = useState(() => getTodayLocalKey())
+  const todayKey = useAppStore(state => state.gameDay.date)
   const activeTalkLine = effectiveConversationLines[talkLineIndex] ?? ''
   const todayClaimedCount = spiritCommunicationRewards.dayKey === todayKey
     ? (spiritCommunicationRewards.claimedCountBySpiritId[spirit.id] ?? 0)
@@ -280,13 +274,6 @@ function SpiritDetailContent() {
     ? (spiritCommunicationRewards.usedTalkLineIndexesBySpiritId[spirit.id] ?? [])
     : []
   const isDailyTalkLimitReached = todayClaimedCount >= SPIRIT_COMMUNICATION_DAILY_LIMIT
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setTodayKey(getTodayLocalKey())
-    }, 30_000)
-    return () => window.clearInterval(timer)
-  }, [])
 
   useEffect(() => {
     if (!isTalkOpen) {

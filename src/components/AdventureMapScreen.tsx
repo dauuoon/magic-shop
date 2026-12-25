@@ -13,6 +13,7 @@ import { HIDDEN_STAGE_BALANCE } from '../data/hiddenStage'
 import { EXPEDITION_SKIP_TRACE_COST } from '../data/progression'
 import { getRarityByItemId, RESULT_RARITY_UI, SPIRIT_RARITY_TOKENS } from '../data/rarity'
 import type { SpiritRarity } from '../types/game'
+import type { ExplorationResult } from '../data/gameDay'
 
 type AdventureMapScreenProps = {
   stage: 1 | 2 | 3 | 4 | 5
@@ -20,6 +21,10 @@ type AdventureMapScreenProps = {
   circleSrc: string
   footstepSrc: string
 }
+export function formatExplorationText(text: string) {
+  return text.replace(/\s*\n\s*/g, ' ').trim()
+}
+
 const REGIONAL_ACCENT_BY_STAGE: Record<1 | 2 | 3 | 4 | 5, string> = {
   1: '#fcd98b',
   2: '#cd9881',
@@ -36,15 +41,7 @@ const HIDDEN_BACKGROUND_BY_STAGE: Record<1 | 2 | 3 | 4 | 5, string> = {
   5: 'assets/background/map5_back_hidden.png',
 }
 
-type ExploreResult = {
-  exp: number
-  gold: number
-  materials: number
-  mana: number
-  auctionTickets: number
-  etcRewards: Array<{ id: string; name: string; count: number; iconSrc: string; rarity: SpiritRarity }>
-  itemRewards: Array<{ id: string; name: string; count: number; iconSrc: string; category: '재료' | '기타'; rarity: SpiritRarity }>
-}
+type ExploreResult = ExplorationResult
 
 type ActiveEventState = {
   id: string
@@ -420,7 +417,9 @@ export default function AdventureMapScreen({
   const addItem = useAppStore((s) => s.addItem)
   const consumeItem = useAppStore((s) => s.consumeItem)
   const addCoins = useAppStore((s) => s.addCoins)
-  const grantAuctionTicket = useAppStore((s) => s.grantAuctionTicket)
+  const completeExploration = useAppStore((s) => s.completeExploration)
+  const pendingDayResult = useAppStore((s) => s.gameDay.pending)
+  const confirmDayResult = useAppStore((s) => s.confirmDayResult)
   const addMana = useAppStore((s) => s.addMana)
   const gainExp = useAppStore((s) => s.gainExp)
   const hiddenStageFirstClearByRegion = useAppStore((s) => s.hiddenStageFirstClearByRegion)
@@ -432,12 +431,13 @@ export default function AdventureMapScreen({
   const explorationProgressByStage = useAppStore((s) => s.explorationProgressByStage)
   const a = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`
 
-  const [used, setUsed] = useState(0)
+  const restoredResult = pendingDayResult?.kind === 'exploration' && pendingDayResult.stage === stage ? pendingDayResult.result : null
+  const [used, setUsed] = useState(restoredResult ? TOTAL_EXPLORES : 0)
   const [showExitConfirm, setShowExitConfirm] = useState(false)
   const [showSkipConfirm, setShowSkipConfirm] = useState(false)
   const [skipError, setSkipError] = useState('')
-  const [showResult, setShowResult] = useState(false)
-  const [result, setResult] = useState<ExploreResult | null>(null)
+  const [showResult, setShowResult] = useState(Boolean(restoredResult))
+  const [result, setResult] = useState<ExploreResult | null>(restoredResult)
   const [rewardError, setRewardError] = useState('')
   const [activeEvent, setActiveEvent] = useState<ActiveEventState | null>(null)
   const [showLevelUpBadge, setShowLevelUpBadge] = useState(false)
@@ -1251,12 +1251,11 @@ export default function AdventureMapScreen({
       : ensureExplorationRewardPlan().result
     auctionTicketRollRef.current ??= rollExplorationAuctionTickets()
     plannedResult.auctionTickets = auctionTicketRollRef.current
-    if (plannedResult.auctionTickets > 0) {
-      const granted = grantAuctionTicket()
-      if (!granted.ok) {
-        setRewardError('경매권 보상을 저장하지 못했어요. 다시 시도해 주세요.')
-        return
-      }
+    const finalResult = isHiddenStage ? plannedResult : buildResultFromPlan(ensureExplorationRewardPlan())
+    const previousLevel = useAppStore.getState().level
+    if (!completeExploration(stage, finalResult, isHiddenStage).ok) {
+      setRewardError('탐험 결과를 저장하지 못했어요. 다시 시도해 주세요.')
+      return
     }
     resultGrantLockRef.current = true
     setRewardError('')
@@ -1264,16 +1263,12 @@ export default function AdventureMapScreen({
     if (isHiddenStage) {
       const hiddenResult = plannedResult
 
-      const levelUpInfo = gainExp(hiddenResult.exp)
-      if (levelUpInfo) {
+      if (useAppStore.getState().level > previousLevel) {
         setShowLevelUpBadge(true)
         window.setTimeout(() => setShowLevelUpBadge(false), 900)
       }
-      addCoins(hiddenResult.gold)
-      if (hiddenResult.mana > 0) addMana(hiddenResult.mana)
 
       for (const reward of hiddenResult.itemRewards) {
-        addItem(reward.id, reward.count)
         if (reward.category === '재료') markExplorationDiscovery(stage, 'material')
       }
 
@@ -1335,6 +1330,7 @@ export default function AdventureMapScreen({
       resultTimerRef.current = window.setTimeout(() => {
         setResult(hiddenResult)
         setShowResult(true)
+        if (hiddenResult.auctionTickets > 0) useAppStore.getState().announceTicketReward(hiddenResult.auctionTickets)
         explorationRewardPlanRef.current = null
         resultTimerRef.current = null
       }, revealDelayMs)
@@ -1359,7 +1355,6 @@ export default function AdventureMapScreen({
       if (item.category !== '기타') continue
       const totalDeferredAmount = item.countsByStep.reduce((sum, n) => sum + n, 0)
       if (totalDeferredAmount <= 0) continue
-      addItem(item.id, totalDeferredAmount)
       deferredEtcEntries.push({
         text: `${item.name} +${totalDeferredAmount}`,
         iconSrc: item.iconSrc,
@@ -1389,17 +1384,15 @@ export default function AdventureMapScreen({
     resultTimerRef.current = window.setTimeout(() => {
       setResult(nextResult)
       setShowResult(true)
+      if (nextResult.auctionTickets > 0) useAppStore.getState().announceTicketReward(nextResult.auctionTickets)
       explorationRewardPlanRef.current = null
       resultTimerRef.current = null
     }, revealDelayMs)
   }, [
-    addCoins,
-    addItem,
-    addMana,
     buildHiddenStageRewardResult,
     buildResultFromPlan,
-    gainExp,
-    grantAuctionTicket,
+    completeExploration,
+    ensureExplorationRewardPlan,
     getRarityToastColors,
     hiddenStageFirstClearByRegion,
     initializeExplorationRewardPlan,
@@ -1530,7 +1523,7 @@ export default function AdventureMapScreen({
     const outcome = completeExpeditionSkip(stage, {
       exp: rewards.exp, gold: rewards.gold, mana: rewards.mana,
       auctionTickets: rewards.auctionTickets, items: rewards.itemRewards,
-    })
+    }, buildResultFromPlan(plan))
     if (!outcome.ok) {
       skipLockRef.current = false
       setSkipError(outcome.reason === 'storage'
@@ -1558,6 +1551,7 @@ export default function AdventureMapScreen({
     setUsed(TOTAL_EXPLORES)
     setResult(buildResultFromPlan(plan))
     setShowResult(true)
+    if (rewards.auctionTickets > 0) useAppStore.getState().announceTicketReward(rewards.auctionTickets)
   }
 
   const onExploreTap = useCallback(() => {
@@ -2364,10 +2358,10 @@ export default function AdventureMapScreen({
                 )}
               </div>
               <div
-                className={`relative z-[1] mt-1 whitespace-pre-line text-white ${activeEvent.kind === 'spirit' && !activeEvent.resolved ? 'min-h-[42px] text-[14px] leading-[1.45] font-normal' : 'text-[15px] leading-relaxed font-semibold'}`}
-                style={activeEvent.kind === 'spirit' && !activeEvent.resolved ? { color: spiritPopupTheme.textColor } : undefined}
+                className={`relative z-[1] mt-1 [word-break:keep-all] [overflow-wrap:anywhere] text-white ${activeEvent.kind === 'spirit' && !activeEvent.resolved ? 'min-h-[42px] text-[14px] leading-[1.45] font-normal' : 'text-[15px] leading-relaxed font-semibold'}`}
+                style={{ textWrap: 'balance', ...(activeEvent.kind === 'spirit' && !activeEvent.resolved ? { color: spiritPopupTheme.textColor } : {}) }}
               >
-                {activeEvent.description}
+                {formatExplorationText(activeEvent.description)}
               </div>
 
               {activeEvent.kind === 'spirit' && !activeEvent.resolved && activeSpiritGuideImagePath && (
@@ -2534,7 +2528,13 @@ export default function AdventureMapScreen({
           a={a}
           result={result}
           showLevelUpBadge={showLevelUpBadge}
+          isNextDay={pendingDayResult?.kind === 'exploration'}
+          error={rewardError}
           onGoMain={() => {
+            if (pendingDayResult?.kind === 'exploration' && !confirmDayResult().ok) {
+              setRewardError('다음 날을 저장하지 못했어요. 다시 시도해 주세요.')
+              return
+            }
             setShowResult(false)
             setScreen('main')
           }}
@@ -2747,16 +2747,6 @@ function SpiritMiniGameModal({
     if (stage === 5) return { buttonBg: '#261D35', buttonBorder: '#503E6D', buttonGlow: 'rgba(224,146,255,0.62)' }
     return { buttonBg: '#1B2829', buttonBorder: '#426166', buttonGlow: 'rgba(133,240,177,0.62)' }
   }, [stage])
-  const displayDescription = useMemo(() => {
-    if (spec.mode !== 'fortune') return spec.description
-    if (spec.description.includes('\n')) return spec.description
-
-    const words = spec.description.trim().split(/\s+/)
-    if (words.length <= 2) return spec.description
-    const mid = Math.ceil(words.length / 2)
-    return `${words.slice(0, mid).join(' ')}\n${words.slice(mid).join(' ')}`
-  }, [spec.description, spec.mode])
-
   return (
     <motion.div
       className="absolute inset-0 z-[35] flex items-center justify-center px-4"
@@ -2776,7 +2766,7 @@ function SpiritMiniGameModal({
         {spec.mode !== 'matching' && !isTimingStyleMiniGame && (
           <div className="relative z-[1] text-center">
             <div className="text-[14px] text-white font-bold">{spec.title}</div>
-            <p className="mt-1 text-[12px] leading-relaxed text-white/80">{spec.description}</p>
+            <p className="mt-1 text-[12px] leading-relaxed text-white/80 [word-break:keep-all] [overflow-wrap:anywhere]" style={{ textWrap: 'balance' }}>{formatExplorationText(spec.description)}</p>
           </div>
         )}
 
@@ -2790,10 +2780,8 @@ function SpiritMiniGameModal({
                   : { backgroundColor: 'rgba(140,40,52,0.78)' }
                 : { border: '1px solid rgba(255,255,255,0.10)', backgroundColor: 'rgba(8,11,24,0.37)' }}
             >
-              <p className={`whitespace-pre-line break-words leading-[1.45] font-medium ${((isTimingStyleMiniGame || showMatchingResultBox) && status !== 'playing') ? 'text-[18px] text-white font-semibold' : 'text-[15px] text-white/90'}`}>
-                <span style={((isTimingStyleMiniGame || showMatchingResultBox) && status !== 'playing') ? { textWrap: 'balance' } : undefined}>
-                  {((isTimingStyleMiniGame || showMatchingResultBox) && status !== 'playing') ? feedbackText : displayDescription}
-                </span>
+              <p className={`[word-break:keep-all] [overflow-wrap:anywhere] leading-[1.45] font-medium ${((isTimingStyleMiniGame || showMatchingResultBox) && status !== 'playing') ? 'text-[18px] text-white font-semibold' : 'text-[15px] text-white/90'}`} style={{ textWrap: 'balance' }}>
+                {formatExplorationText(((isTimingStyleMiniGame || showMatchingResultBox) && status !== 'playing') ? feedbackText : spec.description)}
               </p>
             </div>
           </div>
@@ -3560,12 +3548,16 @@ function ResultModal({
   a,
   result,
   showLevelUpBadge,
+  isNextDay,
+  error,
   onGoMain,
   onGoExpeditionMap,
 }: {
   a: (path: string) => string
   result: ExploreResult
   showLevelUpBadge: boolean
+  isNextDay: boolean
+  error: string
   onGoMain: () => void
   onGoExpeditionMap: () => void
 }) {
@@ -3677,10 +3669,10 @@ function ResultModal({
                 className="absolute inset-0 w-full h-full object-cover opacity-60"
                 draggable={false}
               />
-              <span className="relative z-[1] inline-block -translate-y-[3px] text-[15px] font-bold tracking-wide">메인으로</span>
+              <span className="relative z-[1] inline-block -translate-y-[3px] text-[15px] font-bold tracking-wide">{isNextDay ? '▶ 다음 날' : '메인으로'}</span>
             </button>
 
-            <button
+            {!isNextDay && <button
               type="button"
               onClick={() => {
                 playSfx(TAP_SFX_PATH, 0.85)
@@ -3696,8 +3688,9 @@ function ResultModal({
                 draggable={false}
               />
               <span className="relative z-[1] inline-block -translate-y-[3px] text-[15px] font-bold tracking-wide">탐험 맵으로</span>
-            </button>
+            </button>}
           </div>
+          {error && <p role="alert" className="text-red-200">{error}</p>}
         </div>
       </motion.div>
     </div>

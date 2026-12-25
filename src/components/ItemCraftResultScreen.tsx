@@ -16,6 +16,9 @@ export default function ItemCraftResultScreen() {
   const clearCraftResult = useAppStore((state) => state.clearCraftResult)
   const setScreen = useAppStore((state) => state.setScreen)
   const openTrade = useAppStore((state) => state.openTrade)
+  const pending = useAppStore(state => state.gameDay.pending)
+  const confirmDayResult = useAppStore(state => state.confirmDayResult)
+  const [dayError, setDayError] = useState('')
   const [isRevealed, setIsRevealed] = useState(false)
   const item = [...ITEMS, ...Object.values(craftedItems)].find((entry) => entry.id === craftResult?.craftedItemId)
   const hasPour = Boolean(item && isCraftedItem(item) && item.liquidSnapshot)
@@ -56,6 +59,10 @@ export default function ItemCraftResultScreen() {
 
   const navigate = (screen: 'craft' | 'sale') => {
     if (!isRevealed) return
+    if (pending?.kind === 'craft' && !confirmDayResult().ok) {
+      setDayError('다음 날을 저장하지 못했어요. 다시 시도해 주세요.')
+      return
+    }
     clearCraftResult()
     if (screen === 'sale') openTrade('sale', 'main', craftResult?.craftedItemId ?? undefined)
     else setScreen(screen)
@@ -71,7 +78,7 @@ export default function ItemCraftResultScreen() {
         draggable={false}
       />
       <div className="absolute inset-0 bg-black/45" />
-      <TopBar title={isRevealed ? '제작 완료' : '제작 중'} backDisabled={!isRevealed} onBack={() => navigate('craft')} />
+      <TopBar title={isRevealed ? '제작 완료' : '제작 중'} backDisabled={!isRevealed || pending?.kind === 'craft'} onBack={() => navigate('craft')} />
 
       <main className="absolute inset-0 z-[6] flex flex-col items-center justify-center px-6 pt-16 text-center">
         {!isRevealed && (
@@ -142,6 +149,8 @@ export default function ItemCraftResultScreen() {
         ))}
 
         {isRevealed && <div className="mt-9 flex w-full max-w-[340px] flex-col gap-3">
+          {pending?.kind === 'craft' ? <button type="button" onClick={() => navigate('craft')}
+            className="h-[54px] rounded-xl border border-[#e4cda1]/45 bg-[rgba(132,99,56,0.78)] text-[15px] font-bold text-[#fff1d2]">▶ 다음 날</button> : <>
           <button
             type="button"
             onClick={() => navigate('sale')}
@@ -156,6 +165,8 @@ export default function ItemCraftResultScreen() {
           >
             공방으로가기
           </button>
+          </>}
+          {dayError && <p role="alert" className="text-red-200">{dayError}</p>}
         </div>}
       </main>
     </div>

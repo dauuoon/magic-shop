@@ -6,7 +6,7 @@ import { isBidderId } from '../data/bidderProfiles'
 import { BUYERS, getBidder } from '../data/trade'
 import type { PersonId } from '../data/trade'
 import { ROWEN } from '../data/rowen'
-import { localDay, MAIL_MAX_LENGTH, MAIL_POSTAGE, mailSendBlock } from '../data/mail'
+import { MAIL_MAX_LENGTH, MAIL_POSTAGE, mailSendBlock } from '../data/mail'
 import useAppStore from '../lib/store'
 import CraftedItemIcon from './CraftedItemIcon'
 import BidderIdleSprite from './BidderIdleSprite'
@@ -16,7 +16,7 @@ import './Mailbox.css'
 const personName = (person: PersonId) => person === 'rowen' ? ROWEN.name
   : isBidderId(person) ? getBidder(person).name : BUYERS[person].name
 
-export function playMailboxSound(sound: 'paper' | 'send') {
+export function playMailboxSound(sound: 'paper' | 'send' | 'merchant_open') {
   try {
     const audio = new Audio(`${import.meta.env.BASE_URL}assets/sound/${sound}.mp3`)
     void audio.play().catch((error: unknown) => console.warn('우편 효과음을 재생하지 못했습니다.', error))
@@ -72,7 +72,7 @@ export default function Mailbox({ onClose, onOpenRowen }: { onClose: () => void;
   const restoreGiftFocus = useRef(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [error, setError] = useState('')
-  const today = localDay()
+  const today = useAppStore(state => state.gameDay.date)
   const block = mailSendBlock(mail, today)
   const recipients = PERSON_IDS.filter(id => getAppraiserHeartCount(relationships[id].affinity) >= 1)
   const gifts = Object.values(craftedItems).filter(item => (inventory[item.id] ?? 0) > 0

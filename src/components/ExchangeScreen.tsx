@@ -7,6 +7,7 @@ import { CRAFTING_MATERIALS } from '../data/items'
 import { getBarterItemValue } from '../data/barter'
 import { getOwnedTradeStones } from '../data/trade'
 import useAppStore from '../lib/store'
+import { playStoneDropSound } from '../lib/stoneDropSound'
 import { TradeStoneIcon } from './TradeStoneBag'
 import './ExchangeScreen.css'
 
@@ -14,6 +15,17 @@ type Flight = { id: string; key: number; x: number; y: number; targetX: number; 
 type Drag = { id: string; x: number; y: number; startX: number; startY: number }
 
 const asset = (path: string) => `${import.meta.env.BASE_URL}${path}`
+
+function playExchangeSound(name: 'drop' | 'percent') {
+  const sound = new Audio(asset(`assets/sound/${name}.mp3`))
+  void sound.play().catch((error: unknown) => console.warn('교환소 효과음을 재생하지 못했습니다.', error))
+}
+
+function ScalePart({ viewBox, className }: { viewBox: string; className: string }) {
+  return <svg className={className} viewBox={viewBox} preserveAspectRatio="none" aria-hidden="true">
+    <image href={asset('assets/particle/scale.png')} width="1774" height="887" />
+  </svg>
+}
 
 export default function ExchangeScreen() {
   const barter = useAppStore(s => s.barter)
@@ -60,6 +72,10 @@ export default function ExchangeScreen() {
     : <img className={className} src={asset(`assets/item/it/it_${id}.png`)} alt="" draggable={false} />
 
   const change = (id: string, delta: number) => {
+    if (delta > 0 && (selected[id] ?? 0) < (inventory[id] ?? 0)) {
+      if (craftedItems[id]) playStoneDropSound()
+      else playExchangeSound('drop')
+    }
     setSelected(current => {
       const count = Math.min(inventory[id] ?? 0, Math.max(0, (current[id] ?? 0) + delta))
       const next = { ...current }
@@ -103,10 +119,11 @@ export default function ExchangeScreen() {
   const onComplete = () => {
     if (!offer || !enough) return
     if (total > offer.requiredValue && !window.confirm(`초과한 가치 ${total - offer.requiredValue}는 반환되지 않아요. 교환할까요?`)) return
-    const result = complete(offer.id, selected)
+    const result = complete(offer.id, selected, barter?.day)
     if (result.ok) {
+      playExchangeSound('percent')
       setSelected({})
-      setNotice('교환 완료')
+      setNotice('')
     } else {
       setNotice(result.reason === 'storage' ? '저장하지 못했어요. 물건은 차감되지 않았어요.'
         : result.reason === 'completed' ? '이미 교환한 제안이에요.' : '제안이나 가방이 변경되었어요. 다시 확인해 주세요.')
@@ -127,54 +144,61 @@ export default function ExchangeScreen() {
     <TopBar title="교환소" />
     <main className="exchange-content">
       <header className="exchange-heading">
-        <div><strong>오늘의 물물교환</strong><small>매일 새로운 제안이 찾아와요</small></div>
+        <div><strong>오늘의 물물 교환</strong></div>
         <button type="button" onClick={onRefresh} disabled={!barter || barter.refreshTickets < 1}>새로고침권 {barter?.refreshTickets ?? 0}장</button>
       </header>
       {offer && <>
         <section className="exchange-scale" aria-label="물물교환 저울">
           <div className="exchange-scale-light" />
-          <div className="exchange-scale-post" />
-          <div className="exchange-scale-base" />
+          <svg className="exchange-scale-post" viewBox="55 28 500 545" preserveAspectRatio="none" aria-hidden="true">
+            <defs><clipPath id="exchange-scale-post-clip"><path d="M0 0 H500 V450 H560 V600 H0 Z" /></clipPath></defs>
+            <image href={asset('assets/particle/scale.png')} width="1774" height="887" clipPath="url(#exchange-scale-post-clip)" />
+          </svg>
           <motion.div key={movement} className="exchange-beam-wrap"
             initial={false}
             animate={{ rotate: reducedMotion ? (enough ? 0 : 7) : [enough ? 0 : 7, enough ? -3 : 10, enough ? 1 : 6, enough ? 0 : 7] }}
             transition={{ duration: .55 }}>
-            <div className="exchange-beam" />
+            <ScalePart className="exchange-beam" viewBox="530 224 1192 103" />
             <div className={`exchange-pan exchange-pan-left ${enough ? 'is-ready' : ''}`} ref={plateRef}>
-              <span className="exchange-strings" />
+              <ScalePart className="exchange-rod exchange-rod-left" viewBox="1562 457 35 378" />
+              <ScalePart className="exchange-rod exchange-rod-right" viewBox="1562 457 35 378" />
               <div className="exchange-pan-items">
-                {Object.entries(selected).slice(0, 5).map(([id, count]) => <span key={id}>{icon(id)}<small>{count}</small></span>)}
+                {Object.entries(selected).slice(0, 5).map(([id, count]) => <span key={id}>{icon(id)}{count > 1 && <small>{count}</small>}</span>)}
               </div>
-              <span className="exchange-dish" />
+              <ScalePart className="exchange-dish" viewBox="98 685 600 140" />
             </div>
             <div className="exchange-pan exchange-pan-right">
-              <span className="exchange-strings" />
+              <ScalePart className="exchange-rod exchange-rod-left" viewBox="1562 457 35 378" />
+              <ScalePart className="exchange-rod exchange-rod-right" viewBox="1562 457 35 378" />
               <div className="exchange-offer-icon">
-                {offer.kind === 'material' && offer.itemId
-                  ? <div className="exchange-material-pile">{icon(offer.itemId)}{icon(offer.itemId)}{icon(offer.itemId)}</div>
-                  : <><img src={asset('assets/particle/ticket.png')} alt="" />{offer.kind === 'refreshTicket' && <b>↻</b>}</>}
+                <span>
+                  {offer.kind === 'material' && offer.itemId
+                    ? icon(offer.itemId)
+                    : <><img src={asset('assets/particle/ticket.png')} alt="" />{offer.kind === 'refreshTicket' && <b>↻</b>}</>}
+                  {offer.amount > 1 && <small>{offer.amount}</small>}
+                </span>
               </div>
-              <span className="exchange-dish" />
+              <ScalePart className="exchange-dish" viewBox="818 685 602 140" />
             </div>
           </motion.div>
         </section>
-        <div className="exchange-value"><span>내 교환 가치 / 필요 가치</span><strong>{total} / {offer.requiredValue}</strong></div>
+        <div className="exchange-value"><span>교환 가치 / 필요 가치</span><strong>{total} / {offer.requiredValue}</strong></div>
         <div className="exchange-offer"><span>오늘의 제안</span><strong>{offerName} {offer.amount}{offer.kind === 'material' ? '개' : '장'}</strong></div>
         <div className="exchange-selected" aria-label="저울에 올린 물건">
           {Object.entries(selected).length === 0 ? <p>가방에서 물건을 탭하거나 왼쪽 접시로 끌어 올려 주세요.</p>
-            : Object.entries(selected).map(([id, count]) => <div key={id}><span>{itemName(id)} <small>가치 {valueOf(id)}</small></span><button type="button" onClick={() => change(id, -1)} aria-label={`${itemName(id)} 빼기`}>−</button><b>{count}</b><button type="button" onClick={() => change(id, 1)} disabled={count >= (inventory[id] ?? 0)} aria-label={`${itemName(id)} 더하기`}>+</button></div>)}
+            : Object.entries(selected).map(([id, count]) => <div key={id}><span>{itemName(id)} <small>가치 {valueOf(id)}</small></span><button type="button" onClick={() => change(id, -1)} aria-label={`${itemName(id)} 빼기`}>−</button><b>{count}</b><button type="button" data-suppress-tap-sfx="true" onClick={() => change(id, 1)} disabled={count >= (inventory[id] ?? 0)} aria-label={`${itemName(id)} 더하기`}>+</button></div>)}
         </div>
-        <button className="exchange-confirm" type="button" onClick={onComplete} disabled={!enough || barter.completed}>
+        <button className="exchange-confirm" type="button" data-suppress-tap-sfx="true" onClick={onComplete} disabled={!enough || barter.completed}>
           {barter.completed ? '교환 완료' : enough ? '교환하기' : `${offer.requiredValue - total}만큼 부족`}
         </button>
         {enough && total > offer.requiredValue && !barter.completed && <p className="exchange-warning">초과 가치는 반환되지 않아요.</p>}
       </>}
       {notice && <p className="exchange-notice" role="status">{notice}</p>}
       <section className="exchange-bag" aria-label="내 가방">
-        <h2>내 가방 <small>재료와 마법석</small></h2>
+        <h2>내 가방</h2>
         <div className="exchange-bag-grid">
           {[...materials.map(item => item.id), ...stones.map(([id]) => id)].map(id => <button key={id} type="button"
-            disabled={barter?.completed || (selected[id] ?? 0) >= (inventory[id] ?? 0)}
+            disabled={barter?.completed || (selected[id] ?? 0) >= (inventory[id] ?? 0)} data-suppress-tap-sfx="true"
             aria-label={`${itemName(id)} 올리기, 가치 ${valueOf(id)}, 보유 ${inventory[id]}개`}
             onPointerDown={event => startDrag(event, id)} onPointerMove={moveDrag} onPointerUp={endDrag}
             onPointerCancel={() => { dragRef.current = null; setDrag(null) }}

@@ -154,6 +154,17 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, leade
   const powderCovered = Boolean(powderPiece && dragVisual?.materialId !== powderPiece.materialId)
   const complete = materialIds.every(id => placements.some(piece => piece.materialId === id))
     && Boolean(chosenMark) && !dragVisual
+  const runeStatus = chosenMark
+    ? `${RUNE_EFFECT_NAMES[chosenMark.effect]} 각인`
+    : coveredMarks.length > 1 ? '남길 각인을 선택해 주세요'
+      : marks.length > 1 ? '각인 칸을 덮어 주세요'
+        : `${RUNE_EFFECT_NAMES[marks[0].effect]} 각인 칸을 덮어 주세요`
+  const footerStatus = [
+    message || runeStatus,
+    `연결 ${getRuneConnectionScore(board)}점`,
+    ...(ornament ? [`${STONE_ORNAMENTS[ornament.kind].name} ${ornamentCovered ? '부착' : '칸 덮기'}`] : []),
+    ...(powder ? [`가루 ${powder.amount}% ${powderCovered ? '획득' : '칸 덮기'}`] : []),
+  ].join(' · ')
 
   const cancelRemoval = () => {
     if (blockedSelection) {
@@ -513,18 +524,7 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, leade
           })}
         </div>
         <div className="rune-footer">
-          {onRemoveBlockedCell && <p className="rune-ornament-status">막힌 칸 터치 · {RUNE_PUZZLE_SETTINGS.blockedCellCost}G 제거</p>}
-          {ornament && <p className="rune-ornament-status" role="status">{ornamentCovered
-            ? `${STONE_ORNAMENTS[ornament.kind].name} 부착`
-            : `${STONE_ORNAMENTS[ornament.kind].name} · 장식 칸을 덮으면 부착됩니다.`}</p>}
-          {powder && <p className="rune-ornament-status" role="status">{powderCovered
-            ? `가루 ${powder.amount}% 획득`
-            : `가루 ${powder.amount}% · 가루 칸을 덮으면 획득합니다.`}</p>}
-          <p className="rune-message" role="status">{message || (chosenMark
-            ? `${RUNE_EFFECT_NAMES[chosenMark.effect]} 각인이 적용됩니다.`
-            : coveredMarks.length > 1 ? '남길 각인 하나를 선택해 주세요.'
-              : marks.length > 1 ? '원하는 각인 칸을 블록으로 덮어 주세요.'
-                : `${RUNE_EFFECT_NAMES[marks[0].effect]} 각인 칸을 블록으로 덮어 주세요.`)} · 연결 {getRuneConnectionScore(board)}점</p>
+          <p className="rune-message" role="status">{footerStatus}</p>
           <CraftActionButton disabled={!complete} onClick={() => onContinue(board)}>솥으로 옮기기</CraftActionButton>
         </div>
       </main>

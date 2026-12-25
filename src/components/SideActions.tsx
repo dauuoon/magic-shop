@@ -22,32 +22,35 @@ const items: ActionItem[] = [
 ]
 
 export function SideActionPanel({ compact, children }: { compact: boolean; children: ReactNode }) {
-  return <div className={`rounded-2xl bg-[rgba(10,12,30,0.50)] border border-white/10 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_16px_32px_rgba(0,0,0,0.45)] ${compact ? 'px-2.5 py-3' : 'px-3 py-3.5'}`}>
-    <div className={`flex flex-col items-center ${compact ? 'gap-2.5' : 'gap-3'}`}>{children}</div>
+  return <div className={`rounded-2xl bg-[rgba(10,12,30,0.50)] border border-white/10 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_16px_32px_rgba(0,0,0,0.45)] ${compact ? 'px-2 py-2.5' : 'px-2.5 py-3'}`}>
+    <div className={`flex flex-col items-center ${compact ? 'gap-2' : 'gap-2.5'}`}>{children}</div>
   </div>
 }
 
-export function SideActionButton({ label, icon, badge, compact, onClick, tutorialTarget }: {
-  label: string; icon: string; badge: boolean; compact: boolean; onClick: () => void; tutorialTarget?: string
+export function SideActionButton({ label, icon, badge, compact, onClick, tutorialTarget, suppressTapSfx }: {
+  label: string; icon: string; badge: boolean; compact: boolean; onClick: () => void; tutorialTarget?: string; suppressTapSfx?: boolean
 }) {
   return <motion.button type="button" whileTap={{ scale: 0.96 }}
     className="group flex flex-col items-center gap-0.5 pointer-events-auto select-none"
-    aria-label={label} data-tutorial-target={tutorialTarget} onClick={onClick}>
-    <span className={`relative rounded-full bg-transparent flex items-center justify-center ${compact ? 'h-[42px] w-[42px]' : 'h-[46px] w-[46px]'}`}>
+    aria-label={label} data-tutorial-target={tutorialTarget} data-suppress-tap-sfx={suppressTapSfx || undefined} onClick={onClick}>
+    <span className={`relative rounded-full bg-transparent flex items-center justify-center ${compact ? 'h-[40px] w-[40px]' : 'h-[44px] w-[44px]'}`}>
       <span aria-hidden className="pointer-events-none absolute -inset-1 rounded-full bg-[radial-gradient(closest-side,rgba(8,10,22,0.95),rgba(8,10,22,0)_70%)] blur-[12px]" />
       {badge && <span role="img" aria-label="새 알림"
-        className="absolute top-[4px] right-[3px] w-[16px] h-[16px] rounded-full bg-[#DE4E57] flex items-center justify-center shadow-[0_2px_6px_rgba(0,0,0,0.5)] z-10 transform-gpu will-change-transform origin-top animate-[bell7_7s_ease-in-out_infinite]">
-        <span aria-hidden="true" className="text-white text-[10px] font-extrabold leading-none">!</span>
+        className="absolute top-[4px] right-[3px] w-[15px] h-[15px] rounded-full bg-[#DE4E57] flex items-center justify-center shadow-[0_2px_6px_rgba(0,0,0,0.5)] z-10 transform-gpu will-change-transform origin-top animate-[bell7_7s_ease-in-out_infinite]">
+        <span aria-hidden="true" className="text-white text-[9.5px] font-extrabold leading-none">!</span>
       </span>}
       <img src={`${import.meta.env.BASE_URL}${icon}`} alt="" aria-hidden
-        className={`object-contain drop-shadow-[0_0_14px_rgba(8,10,22,0.6)] ${compact ? 'h-8 w-8' : 'h-9 w-9'}`} draggable={false} />
+        className={`object-contain drop-shadow-[0_0_14px_rgba(8,10,22,0.6)] ${compact ? 'h-[28.5px] w-[28.5px]' : 'h-[32.5px] w-[32.5px]'}`} draggable={false} />
     </span>
-    <span className={`whitespace-nowrap text-[#ac8a7a] font-semibold leading-none drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)] ${compact ? 'text-[13px]' : 'text-[14px]'}`}>{label}</span>
+    <span className={`whitespace-nowrap text-[#ac8a7a] font-semibold leading-none drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)] ${compact ? 'text-[12.5px]' : 'text-[13.5px]'}`}>{label}</span>
   </motion.button>
 }
 
 export default function SideActions({ children }: { children: ReactNode }) {
   const isCompactViewport = useSceneViewportWidth() <= 360
+  const visitCount = useAppStore(s => s.gameDay.day)
+  const visitDayError = useAppStore(s => s.gameDayError)
+  const countText = visitDayError || !visitCount ? '—' : String(visitCount)
   const setScreen = useAppStore(s => s.setScreen)
   const relationships = useAppStore(s => s.appraiserRelationships)
   const inventory = useAppStore(s => s.inventory)
@@ -80,14 +83,21 @@ export default function SideActions({ children }: { children: ReactNode }) {
 
   return (
     <div className="absolute z-10 pointer-events-none flex items-end justify-between" style={{ left: isCompactViewport ? 10 : 13, right: isCompactViewport ? 10 : 13, top: isCompactViewport ? 100 : 109 }}>
-      <SideActionPanel compact={isCompactViewport}>
+      <div className="flex flex-col items-center gap-2">
+        <div role={visitDayError ? 'alert' : 'status'} aria-label={visitDayError ? '게임 일차를 저장하지 못했어요.' : `${countText}일차`}
+          className={`flex flex-col items-center justify-center rounded-2xl bg-[rgba(10,12,30,0.50)] border border-white/10 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_16px_32px_rgba(0,0,0,0.45)] text-[#e7cda7] leading-none ${isCompactViewport ? 'w-[58px] h-[58px]' : 'w-[66px] h-[66px]'}`}>
+          <span aria-hidden="true" className="font-bold tabular-nums whitespace-nowrap" style={{ fontSize: `${Math.min(20, 76 / Math.max(3, countText.length))}px` }}>{countText}</span>
+          <span aria-hidden="true" className="mt-1 text-[11px]">{visitDayError ? '저장 실패' : '일차'}</span>
+        </div>
+        <SideActionPanel compact={isCompactViewport}>
           {items.map((it) => (
             <SideActionButton key={it.id} label={it.label} icon={it.icon} badge={badges[it.id]}
               compact={isCompactViewport} tutorialTarget={it.id === 'book' ? 'codex' : undefined}
               onClick={() => setScreen(it.id === 'order' ? 'craft' : it.id)}
             />
           ))}
-      </SideActionPanel>
+        </SideActionPanel>
+      </div>
       {children}
     </div>
   )

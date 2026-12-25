@@ -30,7 +30,7 @@ export const TRADE_SETTINGS = {
   connectionPrice: 5,
   ornamentPrice: 10,
   powderPrice: 10,
-  excitableChance: .3,
+  excitableChance: .15,
   excitableJump: .3,
   appraisalDurationMs: 8000,
   appraisalZoomMs: 320,
@@ -92,6 +92,7 @@ export type AuctionState = {
   tickets: number
   experienceGranted: boolean
   visitedMarketIds: string[]
+  highestSalePrice: number | null
   active: AuctionRecord | null
 }
 
@@ -99,12 +100,19 @@ export const createAuctionState = (): AuctionState => ({
   tickets: 0,
   experienceGranted: false,
   visitedMarketIds: [],
+  highestSalePrice: null,
   active: null,
 })
 
 export function upgradeAuctionState(state: AuctionState): AuctionState {
   const active = state.active
-  if (!active) return state
+  const savedPrice = state.highestSalePrice
+  const validSavedPrice = typeof savedPrice === 'number' && Number.isSafeInteger(savedPrice) && savedPrice > 0
+  if (savedPrice != null && !validSavedPrice) console.warn('저장된 최고 낙찰가가 올바르지 않습니다.')
+  const settledPrice = active?.status === 'settled' && typeof active.result.winnerId === 'string' && active.result.winnerId.length > 0
+    && Number.isSafeInteger(active.result.price) && active.result.price > 0 ? active.result.price : null
+  const highestSalePrice = validSavedPrice ? Math.max(savedPrice, settledPrice ?? 0) : settledPrice
+  if (!active) return { ...state, highestSalePrice }
   const participants = active.participants.map(participant =>
     participant.id === 'heart' && participant.kind === 'frame' && participant.value === 'heart'
       ? { ...participant, preference: '육각형 틀 수집', value: 'classic', line: '육각형 틀은 제 컬렉션에 꼭 필요해요.' }
@@ -112,6 +120,7 @@ export function upgradeAuctionState(state: AuctionState): AuctionState {
   const legacy = active.version !== 2 && active.version !== 3 && active.version !== 4
   return {
     ...state,
+    highestSalePrice,
     active: {
       version: 4,
       itemId: active.itemId,
@@ -245,9 +254,12 @@ export function auctionGaugeMaximum(appraisal: number, minimum: number, particip
 }
 
 export const AUCTION_RESERVE_POSITION = 14
+export const AUCTION_GAUGE_MAXIMUM = 1000
 
 export function auctionGaugePosition(amount: number, minimum: number, maximum: number): number {
-  const position = amount <= minimum
+  const position = minimum >= maximum || minimum <= 0
+    ? amount / maximum * 100
+    : amount <= minimum
     ? amount / minimum * AUCTION_RESERVE_POSITION
     : AUCTION_RESERVE_POSITION + (amount - minimum) / (maximum - minimum) * (100 - AUCTION_RESERVE_POSITION)
   return Math.max(0, Math.min(100, position))

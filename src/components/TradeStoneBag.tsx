@@ -8,6 +8,7 @@ import { SPIRIT_RARITY_TOKENS } from '../data/rarity'
 import type { SpiritRarity } from '../types/game'
 import type { StoneAppraisal } from '../data/trade'
 import { playStoneDropSound } from '../lib/stoneDropSound'
+import { playSlideSound } from '../lib/slideSound'
 import CraftedItemIcon from './CraftedItemIcon'
 import './SaleScreen.css'
 
@@ -63,6 +64,12 @@ export default function TradeStoneBag({ items, selectedId, appraisals, targetRef
   const reducedMotion = useReducedMotion()
   const pageCount = Math.max(1, Math.ceil(items.length / 3))
   const currentPage = Math.min(page, pageCount - 1)
+  const changePage = (nextPage: number) => {
+    const next = Math.max(0, Math.min(pageCount - 1, nextPage))
+    if (next === currentPage) return
+    setPage(next)
+    playSlideSound()
+  }
 
   useEffect(() => {
     const viewport = viewportRef.current
@@ -143,7 +150,7 @@ export default function TradeStoneBag({ items, selectedId, appraisals, targetRef
       if (current.mode === 'swipe') {
         const dx = event.clientX - current.startX
         if (Math.abs(dx) >= Math.min(50, event.currentTarget.getBoundingClientRect().width * .16)) {
-          setPage(Math.max(0, Math.min(pageCount - 1, currentPage + (dx < 0 ? 1 : -1))))
+          changePage(currentPage + (dx < 0 ? 1 : -1))
         }
       } else if (current.id) {
         if (current.mode === 'pending') place({ id: current.id, x: current.x, y: current.y, size: current.size })
@@ -160,8 +167,8 @@ export default function TradeStoneBag({ items, selectedId, appraisals, targetRef
   return <div className="sale-bag-surface">
     {showBackground && <img className="sale-bag-background" src={asset('assets/background/sell_back.png')} alt="" draggable={false} />}
     <section className="sale-bag" aria-label="내 마법석 가방">
-      {pageCount > 1 && <button type="button" className="sale-page-arrow is-previous" aria-label="이전 마법석"
-        disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)} />}
+      {pageCount > 1 && <button type="button" className="sale-page-arrow is-previous" data-suppress-tap-sfx="true"
+        aria-label="이전 마법석" disabled={currentPage === 0} onClick={() => changePage(currentPage - 1)} />}
       <div className="sale-bag-viewport" ref={viewportRef} tabIndex={-1} onPointerDown={startDrag} onPointerMove={moveDrag}
         onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag}>
         <motion.div className="sale-bag-track" initial={false}
@@ -185,8 +192,8 @@ export default function TradeStoneBag({ items, selectedId, appraisals, targetRef
           </div>)}
         </motion.div>
       </div>
-      {pageCount > 1 && <button type="button" className="sale-page-arrow" aria-label="다음 마법석"
-        disabled={currentPage >= pageCount - 1} onClick={() => setPage(currentPage + 1)} />}
+      {pageCount > 1 && <button type="button" className="sale-page-arrow" data-suppress-tap-sfx="true"
+        aria-label="다음 마법석" disabled={currentPage >= pageCount - 1} onClick={() => changePage(currentPage + 1)} />}
       {pageCount > 1 && <span className="sale-page-number" aria-live="polite">{currentPage + 1} / {pageCount}</span>}
       {items.length === 0 && <p className="trade-bag-empty">가방에 마법석이 없어요.</p>}
     </section>
