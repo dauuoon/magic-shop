@@ -122,6 +122,8 @@
 .auction-thin { white-space: nowrap; font-size: 11px !important; }
 .auction-action { width: 100%; background: linear-gradient(#775744, #513637); min-height: 40px; font-size: 13px !important; }
 .auction-action:disabled { opacity: .5; }
+.auction-final-call-options { display: grid; gap: 5px; }
+.auction-final-call-option { min-height: 34px; padding: 4px 7px; font-size: 11px !important; }
 .auction-caption, .auction-error { margin: 4px 0 8px; font-size: 12px; color: #f3d9af; }
 .auction-error { color: #ffc1c1; }
 @media (prefers-reduced-motion: reduce) {

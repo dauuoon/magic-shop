@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent, ReactNode } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { AUCTION_GAUGE_MAXIMUM, auctionGaugePosition, getAuctionBidderSpeech, getAuctionParticipants, getOwnedTradeStones, getUpcomingAuctionBid, hasPendingGuaranteedBidders, isDramaticAuctionBid, TRADE_SETTINGS } from '../data/trade'
-import type { AuctionBid, AuctionParticipant } from '../data/trade'
+import { AUCTION_FINAL_CALL_CHOICES, AUCTION_GAUGE_MAXIMUM, auctionGaugePosition, getAuctionBidderSpeech, getAuctionParticipants, getOwnedTradeStones, getUpcomingAuctionBid, hasPendingGuaranteedBidders, isDramaticAuctionBid } from '../data/trade'
+import type { AuctionBid, AuctionFinalCallChoiceId, AuctionParticipant } from '../data/trade'
 import { SCENE_DESIGN_HEIGHT } from '../lib/screenEditor'
 import useAppStore from '../lib/store'
 import { playCoinSound } from '../lib/coinSound'
@@ -145,36 +145,54 @@ export default function AuctionScreen() {
   const appraisalRecord = item && appraisals[item.id]
   const isAppraised = appraisalRecord?.status === 'completed'
   const appraisal = active?.appraisal ?? (appraisalRecord?.status === 'completed' ? appraisalRecord.finalPrice : 0)
-  const opening = active?.opening ?? appraisal
   const minimum = active?.minimum ?? appraisal
   const gaugeMaximum = AUCTION_GAUGE_MAXIMUM
   const current = lastBid?.amount ?? 0
   const cleared = Boolean(lastBid) && current >= minimum
-  const proposed = current < minimum ? Math.max(lastBid ? current + TRADE_SETTINGS.bidIncrement : opening, minimum) : current + TRADE_SETTINGS.bidIncrement
-  const nextAmount = active && item ? getUpcomingAuctionBid(item, active, 'extra')?.amount ?? proposed : proposed
-
-  const runBid = useCallback((mode: 'automatic' | 'extra') => {
+  const runBid = useCallback((mode: 'automatic' | 'extra', choice?: AuctionFinalCallChoiceId) => {
     if (strikingRef.current || dramaticLock.current) return
     const state = useAppStore.getState()
     const auction = state.auction.active
     const stone = auction && state.craftedItems[auction.itemId]
     if (!auction || !stone || auction.status !== 'pending'
       || (mode === 'automatic' ? auction.phase !== 'live' : auction.phase !== 'waiting' || auction.extraBidOutcome !== null)) return
-    const bid = getUpcomingAuctionBid(stone, auction, mode)
-    const dramatic = bid && isDramaticAuctionBid(auction, bid, mode)
+    if (mode === 'extra') {
+      const before = auction.bids.length
+      const previousAmount = auction.bids[before - 1]?.amount ?? auction.opening
+      const result = callAuctionBid(choice)
+      if (!result.ok) {
+        setNotice(`추가 호가를 처리하지 못했습니다. (${result.reason})`)
+        return
+      }
+      setNotice('')
+      const updated = useAppStore.getState().auction.active
+      const bid = updated && updated.bids.length > before ? updated.bids[updated.bids.length - 1] : null
+      if (bid) {
+        setSpeakerId(bid.participantId)
+        playNewAuctionBidSounds(before)
+        setDramaticBid({ phase: 'reveal', bid, increase: bid.amount - previousAmount })
+        dramaticTimer.current = window.setTimeout(() => {
+          dramaticTimer.current = null
+          setDramaticBid(null)
+        }, BID_REVEAL_MS)
+      }
+      return
+    }
+
+    const bid = getUpcomingAuctionBid(stone, auction, 'automatic')
+    const dramatic = bid && isDramaticAuctionBid(auction, bid, 'automatic')
     const commit = (expected?: AuctionBid) => {
       const before = useAppStore.getState().auction.active?.bids.length ?? 0
-      const result = mode === 'automatic' ? advanceAuction(expected) : callAuctionBid(expected)
+      const result = advanceAuction(expected)
       if (!result.ok) {
         dramaticSound.current?.cancel()
         dramaticSound.current = null
         dramaticLock.current = false
         setDramaticBid(null)
-        if (mode === 'automatic') setBidError(true)
-        setNotice(`${mode === 'automatic' ? '입찰을 저장하지 못했습니다.' : '추가 호가를 처리하지 못했습니다.'} (${result.reason})`)
+        setBidError(true)
+        setNotice(`입찰을 저장하지 못했습니다. (${result.reason})`)
         return
       }
-      if (mode === 'extra') setNotice('')
       if (!expected) {
         playNewAuctionBidSounds(before)
         return
@@ -294,8 +312,8 @@ export default function AuctionScreen() {
     if (!result.ok) setNotice(result.reason === 'noTicket' ? '경매권이 부족합니다. 경매 시작에는 경매권 1장이 필요해요.' : `경매를 시작하지 못했습니다. (${result.reason})`)
     else { setNotice(''); setSpeakerId(null) }
   }
-  const extraBid = () => {
-    runBid('extra')
+  const extraBid = (choice: AuctionFinalCallChoiceId) => {
+    runBid('extra', choice)
   }
   const showCoinGain = (from: number, to: number) => {
     playCoinSound()
@@ -393,11 +411,27 @@ export default function AuctionScreen() {
   const winner = active?.participants.find(participant => participant.id === active.result.winnerId)
   const canStrike = active?.status === 'pending'
   const waitingForBidders = Boolean(active && hasPendingGuaranteedBidders(active))
-  const speech = active?.extraBidOutcome === 'none' ? '팻말을 든 사람이 없어요.'
-    : speaker ? (item && isBidderId(speaker.id)
-      ? getAuctionBidderSpeech(item, speaker.id, bids.filter(bid => bid.participantId === speaker.id).length - 1)
-      : speaker.line ?? '이 마법석을 눈여겨보고 있어요.')
-      : '마음에 드는 마법석을 골라 경매를 시작해 주세요.'
+  const finalCallChoice = AUCTION_FINAL_CALL_CHOICES.find(choice => choice.id === active?.extraBidChoice)
+  const finalCallOutcomeLabel = active?.extraBidOutcome === 'greatSuccess' ? '대성공'
+    : active?.extraBidOutcome === 'slightSuccess' ? '약간 성공' : ''
+  const finalCallIncrease = active?.extraBidAccepted && active.bids.length > 0
+    ? active.bids[active.bids.length - 1].amount
+      - (active.bids[active.bids.length - 2]?.amount ?? active.opening)
+    : 0
+  const speech: ReactNode = active?.phase === 'waiting' && active.extraBidOutcome === null
+    ? '세 대사 중 하나를 골라 주세요. 세 결과는 각각 1/3 확률이에요.'
+    : active?.extraBidOutcome === 'failure'
+      ? `${finalCallChoice ? `“${finalCallChoice.text}” ` : ''}실패했어요. 더 부르는 사람이 없어요.`
+      : active?.extraBidOutcome === 'none'
+        ? '팻말을 든 사람이 없어요.'
+        : finalCallOutcomeLabel
+            ? <>{finalCallChoice ? `“${finalCallChoice.text}” ` : ''}{finalCallOutcomeLabel}! {active?.extraBidAccepted
+              ? <>{speaker?.name ?? '입찰자'}가 <GoldAmount amount={finalCallIncrease} /> 더 불렀어요.</>
+              : '하지만 해당 금액에 응찰한 사람이 없어요.'}</>
+          : speaker ? (item && isBidderId(speaker.id)
+            ? getAuctionBidderSpeech(item, speaker.id, bids.filter(bid => bid.participantId === speaker.id).length - 1)
+            : speaker.line ?? '이 마법석을 눈여겨보고 있어요.')
+            : '마음에 드는 마법석을 골라 경매를 시작해 주세요.'
   const latestBids = participants.flatMap(participant => {
     const bid = [...bids].reverse().find(entry => entry.participantId === participant.id)
     if (bid) return [{ participant, bid }]
@@ -489,7 +523,11 @@ export default function AuctionScreen() {
       </>}
       {active?.status === 'pending' && <>
         {bidError && <button className="auction-action" type="button" onClick={() => { setNotice(''); setBidError(false) }}>입찰 다시 시도</button>}
-        {active.phase === 'waiting' && active.extraBidOutcome === null && !dramaticBid && <button className="auction-action" type="button" onClick={extraBid}><GoldAmount amount={nextAmount} /> 한 번 더 부르기</button>}
+        {active.phase === 'waiting' && active.extraBidOutcome === null && !dramaticBid && <div className="auction-final-call-options"
+          role="group" aria-label="마지막 응찰 권유 대사 선택">
+          {AUCTION_FINAL_CALL_CHOICES.map(choice => <button key={choice.id} className="auction-action auction-final-call-option"
+            type="button" onClick={() => extraBid(choice.id)}>{choice.text}</button>)}
+        </div>}
       </>}
       {active?.status === 'settled' && <>
         <span className="sr-only" role="status">{active.result.winnerId ? `${winner?.name ?? active.result.winnerId}에게 낙찰되었습니다.` : '유찰되었습니다. 마법석이 가방으로 돌아갑니다.'}</span>

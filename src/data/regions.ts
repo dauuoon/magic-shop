@@ -1,5 +1,6 @@
 import type { RegionDef } from '../types/game'
 import { EXPEDITION_REWARD_DRAFT } from './drops'
+import { CRAFTING_MATERIALS } from './items'
 
 const BASE_REGIONS: readonly RegionDef[] = [
   {
@@ -22,7 +23,7 @@ const BASE_REGIONS: readonly RegionDef[] = [
       merchant: 10,
     },
     discoveryTotals: {
-      material: 7,
+      material: 12,
       spirit: 3,
       regional: 4,
       treasure: 1,
@@ -132,7 +133,7 @@ const BASE_REGIONS: readonly RegionDef[] = [
       merchant: 10,
     },
     discoveryTotals: {
-      material: 7,
+      material: 12,
       spirit: 3,
       regional: 4,
       treasure: 1,
@@ -242,7 +243,7 @@ const BASE_REGIONS: readonly RegionDef[] = [
       merchant: 10,
     },
     discoveryTotals: {
-      material: 7,
+      material: 12,
       spirit: 3,
       regional: 4,
       treasure: 1,
@@ -352,7 +353,7 @@ const BASE_REGIONS: readonly RegionDef[] = [
       merchant: 10,
     },
     discoveryTotals: {
-      material: 7,
+      material: 12,
       spirit: 3,
       regional: 4,
       treasure: 1,
@@ -462,7 +463,7 @@ const BASE_REGIONS: readonly RegionDef[] = [
       merchant: 10,
     },
     discoveryTotals: {
-      material: 7,
+      material: 12,
       spirit: 3,
       regional: 4,
       treasure: 1,
@@ -556,7 +557,13 @@ const BASE_REGIONS: readonly RegionDef[] = [
 
 export const REGIONS: readonly RegionDef[] = BASE_REGIONS.map(region => ({
   ...region,
-  discoveryTotals: { ...region.discoveryTotals, spirit: 4 },
+  discoveryTotals: {
+    ...region.discoveryTotals,
+    material: new Set(region.dropTable
+      .filter(drop => CRAFTING_MATERIALS.some(material => material.id === drop.itemId))
+      .map(drop => drop.itemId)).size,
+    spirit: 4,
+  },
   eventTemplates: [
     ...region.eventTemplates,
     {

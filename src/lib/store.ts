@@ -3,8 +3,8 @@ import { DUNGEONS } from '../data/dungeons'
 import { ITEMS, TRACE_ITEM_BY_STAGE } from '../data/items'
 import { CRAFTING_MATERIALS } from '../data/items'
 import { createCraftedItem, isStoneFrame, isValidCraftRatios, isValidLiquidSnapshot, RUNE_REROLL_UNLOCK_COST, SELECTABLE_STONE_FRAMES } from '../data/itemCrafting'
-import { auctionGaugeMaximum, createAuctionState, createCompletedAppraisal, getAuctionParticipants, getOwnedTradeStones, getUpcomingAuctionBid, hasPendingGuaranteedBidders, isDramaticAuctionBid, TRADE_SETTINGS, upgradeAuctionState } from '../data/trade'
-import type { AppraisalChoice, AuctionBid, AuctionState, BuyerId, PersonId, StoneAppraisal } from '../data/trade'
+import { auctionGaugeMaximum, createAuctionState, createCompletedAppraisal, getAuctionParticipants, getOwnedTradeStones, getUpcomingAuctionBid, hasPendingGuaranteedBidders, isDramaticAuctionBid, rollAuctionFinalCall, TRADE_SETTINGS, upgradeAuctionState } from '../data/trade'
+import type { AppraisalChoice, AuctionBid, AuctionFinalCallChoiceId, AuctionState, BuyerId, PersonId, StoneAppraisal } from '../data/trade'
 import { getRuneConnectionScore } from './runeConnectionScore'
 import { getMagicStoneHintMask, getMagicStoneRarity, isMagicStoneTarget, MAGIC_STONE_TARGETS } from '../data/magicStoneBalance'
 import type { CraftedItemDef, StoneFrame } from '../data/itemCrafting'
@@ -181,7 +181,7 @@ type PendingLevelUp = {
 }
 
 type ExplorationProgress = {
-  materialDiscovered: number
+  discoveredMaterialIds: string[]
   spiritDiscovered: number
   regionalEventDiscovered: number
   treasureDiscovered: number
@@ -337,7 +337,7 @@ type AppState = {
   setExpInLevel: (n: number) => void
   gainExp: (delta: number) => PendingLevelUp | null
   explorationProgressByStage: ExplorationProgressByStage
-  markExplorationDiscovery: (stage: 1 | 2 | 3 | 4 | 5, kind: 'material' | 'spirit' | 'regional' | 'treasure' | 'merchant') => void
+  markExplorationDiscovery: (stage: 1 | 2 | 3 | 4 | 5, kind: 'material' | 'spirit' | 'regional' | 'treasure' | 'merchant', materialId?: string) => void
   completeExpeditionSkip: (stage: 1 | 2 | 3 | 4 | 5, rewards: ExpeditionSkipReward, result?: ExplorationResult) =>
     { ok: true } | { ok: false; reason: 'insufficientTraces' | 'invalidPhase' | 'invalidRewards' | 'storage' }
   mana: number
@@ -378,7 +378,7 @@ type AppState = {
   visitMarket: () => TradeActionResult
   startAuction: (itemId: string) => TradeActionResult
   advanceAuction: (dramaticBid?: AuctionBid) => TradeActionResult
-  callAuctionBid: (dramaticBid?: AuctionBid) => TradeActionResult
+  callAuctionBid: (choice?: AuctionFinalCallChoiceId) => TradeActionResult
   settleAuction: () => TradeActionResult
   dismissAuction: () => TradeActionResult
   unlockRuneReroll: () => RuneUnlockResult
@@ -618,6 +618,7 @@ const loadGameState = (): PersistedGameState | null => {
         console.error('인물 관계 기록 초기화를 저장하지 못했습니다.', error)
       }
     }
+    const appraiserRelationships = parseAppraiserRelationships(parsed.appraiserRelationships)
     const craftedItems = sanitizeCraftedItems(parsed.craftedItems)
     const craftDraft = parseCraftDraft(parsed.craftDraft)
     if (parsed.craftDraft != null && !craftDraft) console.warn('저장된 세공판이 올바르지 않아 복원하지 못했습니다.')
@@ -637,7 +638,7 @@ const loadGameState = (): PersistedGameState | null => {
       auction: parsed.auction ? upgradeAuctionState(parsed.auction) : createAuctionState(),
       buyerId: parsed.buyerId === 'serena' || parsed.buyerId === 'edwin' ? parsed.buyerId : undefined,
       stoneAppraisals: sanitizeStoneAppraisals(parsed.stoneAppraisals, craftedItems),
-      appraiserRelationships: parseAppraiserRelationships(parsed.appraiserRelationships),
+      appraiserRelationships,
       appraiserRelationshipsVersion: 2,
       ...(parsed.appraiserConversations !== undefined
         ? { appraiserConversations: parseAppraiserConversations(parsed.appraiserConversations, parseGameDay(parsed.gameDay)?.date ?? localDay()) }
@@ -645,7 +646,7 @@ const loadGameState = (): PersistedGameState | null => {
       pendingLevelUp: parsePendingLevelUp(parsed.pendingLevelUp),
       exchange: parseExchangeState(parsed.exchange) ?? undefined,
       barter: parseBarterState(parsed.barter),
-      rowen: parseRowenState(parsed.rowen),
+      rowen: parseRowenState(parsed.rowen, appraiserRelationships.rowen.affinity),
       mail: parseMailbox(parsed.mail),
       seenAuctionItemIds: Array.isArray(parsed.seenAuctionItemIds)
         ? parsed.seenAuctionItemIds.filter((id): id is string => typeof id === 'string') : [],
@@ -760,7 +761,7 @@ const createInitialInventory = () => {
 
 const createFreshGameState = (): PersistedGameState => ({
   appraiserRelationships: createAppraiserRelationships(),
-  rowen: { visits: {}, request: null },
+  rowen: { visits: {}, request: null, seenAffinity: 0 },
   mail: { letters: [] },
   craftDraft: null,
   level: INITIAL_LEVEL,
@@ -776,12 +777,20 @@ const createFreshGameState = (): PersistedGameState => ({
 })
 
 const createEmptyExplorationProgress = (): ExplorationProgress => ({
-  materialDiscovered: 0,
+  discoveredMaterialIds: [],
   spiritDiscovered: 0,
   regionalEventDiscovered: 0,
   treasureDiscovered: 0,
   merchantDiscovered: 0,
 })
+
+const recordMaterialDiscoveries = (progress: ExplorationProgress, materialIds: readonly string[]): ExplorationProgress => {
+  const discovered = new Set(progress.discoveredMaterialIds)
+  const newIds = [...new Set(materialIds)]
+    .filter(id => CRAFTING_MATERIALS.some(material => material.id === id) && !discovered.has(id))
+  if (newIds.length === 0) return progress
+  return { ...progress, discoveredMaterialIds: [...progress.discoveredMaterialIds, ...newIds] }
+}
 
 const createInitialExplorationProgressByStage = (): ExplorationProgressByStage => ({
   1: createEmptyExplorationProgress(),
@@ -1326,13 +1335,17 @@ const useAppStore = create<AppState>((set, get) => ({
       for (const item of materials) inventory[item.id] = (inventory[item.id] ?? 0) + item.count
       const constellationRun = { ...run, result }
       const constellationDiscoveries = { ...state.constellationDiscoveries, [run.stage]: 1 }
+      const explorationProgressByStage = {
+        ...state.explorationProgressByStage,
+        [run.stage]: recordMaterialDiscoveries(state.explorationProgressByStage[run.stage], materials.map(item => item.id)),
+      }
       try {
         saveTradeState({ ...state, inventory, constellationRun, constellationDiscoveries }, state.auction)
       } catch (error) {
         console.error('재료 잇기 보상을 저장하지 못했습니다.', error)
         return { ok: false }
       }
-      set({ inventory, constellationRun, constellationDiscoveries })
+      set({ inventory, constellationRun, constellationDiscoveries, explorationProgressByStage })
       return { ok: true, result, alreadyCompleted: false }
     }
     const result: ExplorationResult = { ...baseResult, materials: path.length,
@@ -1347,10 +1360,14 @@ const useAppStore = create<AppState>((set, get) => ({
     const constellationRun = { ...run, result }
     const constellationDiscoveries = { ...state.constellationDiscoveries,
       [run.stage]: Math.min(REGIONS[run.stage - 1].discoveryTotals.spirit, state.constellationDiscoveries[run.stage] + 1) }
+    const explorationProgressByStage = {
+      ...state.explorationProgressByStage,
+      [run.stage]: recordMaterialDiscoveries(state.explorationProgressByStage[run.stage], materials.map(item => item.id)),
+    }
     const next = { ...nextDay, inventory, coins: state.coins + result.gold, mana,
       manaUpdatedAt: mana >= state.maxMana ? null : state.manaUpdatedAt,
       level: experience.level, expInLevel: experience.expInLevel, pendingLevelUp: experience.pendingLevelUp,
-      auction, constellationRun, constellationDiscoveries }
+      auction, constellationRun, constellationDiscoveries, explorationProgressByStage }
     try {
       saveTradeState({ ...state, ...next }, auction, next.coins, inventory, state.stoneAppraisals, state.exchange,
         state.appraiserConversations, next.pendingLevelUp)
@@ -1403,7 +1420,7 @@ const useAppStore = create<AppState>((set, get) => ({
   selectedRowen: false,
   openAppraiserDetail: (id) => set({ selectedAppraiserId: id, selectedRowen: false, selectedSpiritId: null, screen: 'spiritDetail' }),
   openRowenDetail: () => set({ selectedAppraiserId: null, selectedRowen: true, selectedSpiritId: null, screen: 'spiritDetail' }),
-  rowen: persistedGameState?.rowen ?? { visits: {}, request: null },
+  rowen: persistedGameState?.rowen ?? { visits: {}, request: null, seenAffinity: 0 },
   mail: persistedGameState?.mail ?? { letters: [] },
   sendLetter: (person, text, giftId) => {
     const state = get()
@@ -1744,17 +1761,26 @@ const useAppStore = create<AppState>((set, get) => ({
     })
   },
   explorationProgressByStage: createInitialExplorationProgressByStage(),
-  markExplorationDiscovery: (stage, kind) => set((state) => {
-    const key = kind === 'material'
-      ? 'materialDiscovered'
-      : kind === 'spirit'
-        ? 'spiritDiscovered'
-        : kind === 'regional'
-          ? 'regionalEventDiscovered'
-          : kind === 'treasure'
-            ? 'treasureDiscovered'
-            : 'merchantDiscovered'
+  markExplorationDiscovery: (stage, kind, materialId) => set((state) => {
     const currentStage = state.explorationProgressByStage[stage]
+    if (kind === 'material') {
+      if (!materialId || !CRAFTING_MATERIALS.some(material => material.id === materialId)) {
+        console.warn('탐색 재료 발견 기록이 올바르지 않습니다.', materialId)
+        return state
+      }
+      const nextStage = recordMaterialDiscoveries(currentStage, [materialId])
+      if (nextStage === currentStage) return state
+      return {
+        explorationProgressByStage: { ...state.explorationProgressByStage, [stage]: nextStage },
+      }
+    }
+    const key = kind === 'spirit'
+      ? 'spiritDiscovered'
+      : kind === 'regional'
+        ? 'regionalEventDiscovered'
+        : kind === 'treasure'
+          ? 'treasureDiscovered'
+          : 'merchantDiscovered'
     return {
       explorationProgressByStage: {
         ...state.explorationProgressByStage,
@@ -2296,7 +2322,7 @@ const useAppStore = create<AppState>((set, get) => ({
       buyerPersisted,
       stoneAppraisals: {},
       appraiserRelationships: createAppraiserRelationships(),
-      rowen: { visits: {}, request: null },
+      rowen: { visits: {}, request: null, seenAffinity: 0 },
       mail: { letters: [] },
       selectedRowen: false,
       mana: fresh.mana,
@@ -2388,6 +2414,16 @@ const useAppStore = create<AppState>((set, get) => ({
   acknowledgeAppraiserPreferences: (buyer) => {
     const state = get()
     const record = state.appraiserRelationships[buyer]
+    if (buyer === 'rowen') {
+      if (state.rowen.seenAffinity === record.affinity) return { ok: true }
+      const rowen = { ...state.rowen, seenAffinity: record.affinity }
+      try { saveTradeState({ ...state, rowen }, state.auction) } catch (error) {
+        console.error('로웬의 새 호감도 기록을 저장하지 못했습니다.', error)
+        return { ok: false, reason: 'storage' }
+      }
+      set({ rowen })
+      return { ok: true }
+    }
     if (!hasUnreadPreferences(record)) return { ok: true }
     const appraiserRelationships = { ...state.appraiserRelationships, [buyer]: {
       ...record, seenPreferenceIds: [...record.discoveredPreferenceIds],
@@ -2564,20 +2600,20 @@ const useAppStore = create<AppState>((set, get) => ({
     set({ auction })
     return { ok: true }
   },
-  callAuctionBid: (dramaticBid) => {
+  callAuctionBid: (choice = 'reassure') => {
     const state = get()
     const active = state.auction.active
     if (!active || active.status !== 'pending') return { ok: false, reason: 'noAuction' }
     if (active.phase !== 'waiting' || active.extraBidOutcome !== null) return { ok: false, reason: 'invalidPhase' }
     const item = state.craftedItems[active.itemId]
     if (!item?.liquidSnapshot || (state.inventory[active.itemId] ?? 0) < 1) return { ok: false, reason: 'notOwned' }
-    const bid = getUpcomingAuctionBid(item, active, 'extra')
-    if (dramaticBid && (!bid || bid.participantId !== dramaticBid.participantId || bid.amount !== dramaticBid.amount
-      || !isDramaticAuctionBid(active, bid, 'extra'))) return { ok: false, reason: 'invalidPhase' }
+    const { outcome, bid } = rollAuctionFinalCall(item, active)
+    const dramatic = bid && isDramaticAuctionBid(active, bid, 'extra')
     const auction: AuctionState = {
       ...state.auction,
-      active: { ...active, bids: bid ? [...active.bids, bid] : active.bids, extraBidOutcome: bid ? 'accepted' : 'none',
-        ...(dramaticBid ? { dramaticBidIndex: active.bids.length } : {}) },
+      active: { ...active, bids: bid ? [...active.bids, bid] : active.bids,
+        extraBidOutcome: outcome, extraBidChoice: choice, extraBidAccepted: Boolean(bid),
+        ...(dramatic ? { dramaticBidIndex: active.bids.length } : {}) },
     }
     try { saveTradeState(state, auction) } catch (error) {
       console.error('추가 호가를 저장하지 못했습니다.', error)

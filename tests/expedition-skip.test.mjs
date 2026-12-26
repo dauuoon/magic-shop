@@ -130,6 +130,27 @@ test('exploration gold is halved with fractional coins rounded down', async () =
   })
 })
 
+test('exploration material progress counts each distinct regional drop once', async () => {
+  await withStore(async ({ store, vite }) => {
+    const { REGIONS } = await vite.ssrLoadModule('/src/data/regions.ts')
+    const { CRAFTING_MATERIALS } = await vite.ssrLoadModule('/src/data/items.ts')
+    for (const region of REGIONS) {
+      const materialIds = new Set(region.dropTable
+        .filter(drop => CRAFTING_MATERIALS.some(material => material.id === drop.itemId))
+        .map(drop => drop.itemId))
+      assert.equal(region.discoveryTotals.material, materialIds.size)
+    }
+
+    const mark = store.getState().markExplorationDiscovery
+    mark(1, 'material', 'flower')
+    mark(1, 'material', 'flower')
+    mark(1, 'material', 'leaf')
+    mark(2, 'material', 'flower')
+    assert.deepEqual(store.getState().explorationProgressByStage[1].discoveredMaterialIds, ['flower', 'leaf'])
+    assert.deepEqual(store.getState().explorationProgressByStage[2].discoveredMaterialIds, ['flower'])
+  })
+})
+
 test('constellation boards offer multiple same-material paths with weighted choices and backtracking', async () => {
   await withStore(async ({ vite }) => {
     const { createConstellationBoard, updateConstellationPath, isConstellationPath } = await vite.ssrLoadModule('/src/data/constellation.ts')

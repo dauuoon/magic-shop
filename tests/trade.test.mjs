@@ -991,7 +991,7 @@ test('a last-call leader change saves before settlement and preserves the winnin
     inventory: { [id(1)]: 1 }, craftedItems: { [id(1)]: stone(id(1)) },
     stoneAppraisals: { [id(1)]: completed(100) }, auction: auctionState(1),
   }, async ({ store, vite, reload }) => {
-    const { getUpcomingAuctionBid, isDramaticAuctionBid } = await vite.ssrLoadModule('/src/data/trade.ts')
+    const { getUpcomingAuctionBid, isDramaticAuctionBid, rollAuctionFinalCall } = await vite.ssrLoadModule('/src/data/trade.ts')
     assert.equal(store.getState().startAuction(id(1)).ok, true)
     const auction = store.getState().auction
     store.setState({ auction: { ...auction, active: { ...auction.active, phase: 'waiting',
@@ -1001,12 +1001,26 @@ test('a last-call leader change saves before settlement and preserves the winnin
     const active = store.getState().auction.active
     const bid = getUpcomingAuctionBid(store.getState().craftedItems[id(1)], active, 'extra')
     assert.deepEqual(bid, { participantId: 'glow', amount: 105 })
-    assert.equal(isDramaticAuctionBid(active, bid, 'extra'), true)
-    assert.equal(store.getState().callAuctionBid(bid).ok, true)
+    const values = [0, 0]
+    const finalCall = rollAuctionFinalCall(store.getState().craftedItems[id(1)], active, () => values.shift() ?? 0)
+    assert.equal(finalCall.outcome, 'greatSuccess')
+    assert.deepEqual(finalCall.bid, { participantId: 'glow', amount: 180 })
+    assert.equal(isDramaticAuctionBid(active, finalCall.bid, 'extra'), true)
+    const originalRandom = Math.random
+    const randomValues = [0, 0]
+    Math.random = () => randomValues.shift() ?? 0
+    try {
+      assert.equal(store.getState().callAuctionBid('reassure').ok, true)
+    } finally {
+      Math.random = originalRandom
+    }
+    assert.equal(store.getState().auction.active.extraBidOutcome, 'greatSuccess')
+    assert.equal(store.getState().auction.active.extraBidChoice, 'reassure')
+    assert.equal(store.getState().auction.active.extraBidAccepted, true)
     assert.equal(store.getState().auction.active.dramaticBidIndex, 1)
     const restored = (await reload()).store
     assert.equal(restored.getState().settleAuction().ok, true)
-    assert.deepEqual(restored.getState().auction.active.result, { winnerId: 'glow', price: 105 })
+    assert.deepEqual(restored.getState().auction.active.result, { winnerId: 'glow', price: 180 })
   })
 })
 
@@ -1635,7 +1649,7 @@ test('ordinary experience still accumulates and combines pending level-up reward
     const { EXP_TO_NEXT } = await vite.ssrLoadModule('/src/data/levels.ts')
     const { getLevelUpRewardsForLevel } = await vite.ssrLoadModule('/src/data/economy.ts')
     for (const level of [2, 19, 20, 49, 50, 79, 80, 99]) {
-      assert.deepEqual(getLevelUpRewardsForLevel(level), { gold: 20, mana: level % 2 === 0 ? 1 : 0 })
+      assert.deepEqual(getLevelUpRewardsForLevel(level), { gold: 10, mana: level % 2 === 0 ? 1 : 0 })
     }
     store.getState().gainExp(EXP_TO_NEXT[1] - 1)
     assert.equal(store.getState().level, 1)
@@ -1650,7 +1664,7 @@ test('ordinary experience still accumulates and combines pending level-up reward
     assert.equal(pending.newLevel, 3)
     assert.equal(pending.rewards.gold, getLevelUpRewardsForLevel(2).gold + getLevelUpRewardsForLevel(3).gold)
     assert.equal(pending.rewards.mana, getLevelUpRewardsForLevel(2).mana + getLevelUpRewardsForLevel(3).mana)
-    assert.equal(pending.rewards.gold, 40)
+    assert.equal(pending.rewards.gold, 20)
     assert.equal(pending.rewards.mana, 1)
     store.setState({ level: 99, expInLevel: 0 })
     store.getState().gainExp(10)
@@ -2088,7 +2102,15 @@ test('a reserved stone resumes after reload and settlement remains atomic and on
     assert.equal(store.getState().auction.active.bids.length, 0)
     fail(false)
     for (let round = 0; round < 30 && store.getState().auction.active.phase === 'live'; round++) store.getState().advanceAuction()
-    if ((store.getState().auction.active.bids.at(-1)?.amount ?? 0) < 170) store.getState().callAuctionBid()
+    if ((store.getState().auction.active.bids.at(-1)?.amount ?? 0) < 170) {
+      const active = store.getState().auction.active
+      store.setState({ auction: { ...store.getState().auction, active: { ...active, phase: 'waiting',
+        participants: [{ id: 'test', name: '입찰자', preference: '', kind: 'frame', value: 'rounded', baseMultiplier: 10, bonusMultiplier: 0 }] } } })
+      const originalRandom = Math.random
+      const randomValues = [0, 0]
+      Math.random = () => randomValues.shift() ?? 0
+      try { store.getState().callAuctionBid('reassure') } finally { Math.random = originalRandom }
+    }
     const recorded = store.getState().auction.active
     assert.ok(recorded.bids.at(-1).amount >= 170)
     const { store: restored } = await reload()
@@ -2191,24 +2213,58 @@ test('extra calls are limited to one and empty responses preserve the stone', as
     stoneAppraisals: { [id(1)]: completed(), [id(2)]: completed() },
     auction: auctionState(2),
   }, async ({ store }) => {
-    store.getState().startAuction(id(1))
-    const first = store.getState().auction
-    store.setState({ auction: { ...first, active: { ...first.active, phase: 'waiting',
-      participants: [{ id: 'test', name: '입찰자', preference: '', kind: 'frame', value: 'rounded', baseMultiplier: 2, bonusMultiplier: 0 }] } } })
-    assert.equal(store.getState().callAuctionBid().ok, true)
-    assert.equal(store.getState().auction.active.bids.at(-1).amount, 80)
-    assert.equal(store.getState().callAuctionBid().reason, 'invalidPhase')
-    store.getState().settleAuction()
-    assert.equal(store.getState().coins, 100)
-    store.getState().dismissAuction()
-    store.getState().startAuction(id(2))
-    const second = store.getState().auction
-    store.setState({ auction: { ...second, active: { ...second.active, phase: 'waiting', participants: [] } } })
-    store.getState().callAuctionBid()
-    assert.equal(store.getState().auction.active.extraBidOutcome, 'none')
-    store.getState().settleAuction()
-    assert.equal(store.getState().inventory[id(2)], 1)
-    assert.equal(store.getState().coins, 100)
+    const originalRandom = Math.random
+    try {
+      store.getState().startAuction(id(1))
+      const first = store.getState().auction
+      store.setState({ auction: { ...first, active: { ...first.active, phase: 'waiting',
+        participants: [{ id: 'test', name: '입찰자', preference: '', kind: 'frame', value: 'rounded', baseMultiplier: 2, bonusMultiplier: 0 }] } } })
+      Math.random = () => 0
+      assert.equal(store.getState().callAuctionBid().ok, true)
+      assert.equal(store.getState().auction.active.bids.at(-1).amount, 160)
+      assert.equal(store.getState().auction.active.extraBidOutcome, 'greatSuccess')
+      assert.equal(store.getState().callAuctionBid().reason, 'invalidPhase')
+      store.getState().settleAuction()
+      assert.equal(store.getState().coins, 180)
+      store.getState().dismissAuction()
+      store.getState().startAuction(id(2))
+      const second = store.getState().auction
+      store.setState({ auction: { ...second, active: { ...second.active, phase: 'waiting', participants: [] } } })
+      Math.random = () => 2 / 3
+      store.getState().callAuctionBid()
+      assert.equal(store.getState().auction.active.extraBidOutcome, 'failure')
+      store.getState().settleAuction()
+      assert.equal(store.getState().inventory[id(2)], 1)
+      assert.equal(store.getState().coins, 180)
+    } finally {
+      Math.random = originalRandom
+    }
+  })
+})
+
+test('final-call outcomes have equal thirds, apply their requested increase ranges, and respect bidder limits', async () => {
+  await withStore({}, async ({ vite }) => {
+    const { rollAuctionFinalCall } = await vite.ssrLoadModule('/src/data/trade.ts')
+    const item = stone(id(1))
+    const auction = {
+      appraisal: 100, minimum: 100,
+      bids: [{ participantId: 'heart', amount: 100 }],
+      participants: [{ id: 'glow', name: '룬', preference: '', kind: 'frame', value: 'rounded', baseMultiplier: 3, bonusMultiplier: 0 }],
+    }
+    const sequence = values => () => values.shift() ?? 0
+    const great = rollAuctionFinalCall(item, auction, sequence([0, 0]))
+    assert.deepEqual(great, { outcome: 'greatSuccess', increase: 80, bid: { participantId: 'glow', amount: 180 } })
+    const slight = rollAuctionFinalCall(item, auction, sequence([1 / 3, 0.999999]))
+    assert.deepEqual(slight, { outcome: 'slightSuccess', increase: 40, bid: { participantId: 'glow', amount: 140 } })
+    const failure = rollAuctionFinalCall(item, auction, sequence([2 / 3]))
+    assert.deepEqual(failure, { outcome: 'failure', increase: 0, bid: null })
+    const capped = rollAuctionFinalCall(item, {
+      ...auction,
+      participants: [{ ...auction.participants[0], baseMultiplier: 0.9 }],
+    }, sequence([0, 0]))
+    assert.equal(capped.outcome, 'greatSuccess')
+    assert.equal(capped.increase, 80)
+    assert.equal(capped.bid, null)
   })
 })
 

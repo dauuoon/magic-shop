@@ -69,6 +69,13 @@ export function getBidder(id: BidderId) {
 
 export type AuctionBid = { participantId: string; amount: number }
 export type AuctionResult = { winnerId: string | null; price: number }
+export const AUCTION_FINAL_CALL_CHOICES = [
+  { id: 'reassure', text: '마지막으로 한 번 더 불러 주세요.' },
+  { id: 'value', text: '이 마법석의 가치를 알아봐 주세요.' },
+  { id: 'regret', text: '놓치면 아쉬울 거예요. 한 번 더 생각해 주세요.' },
+] as const
+export type AuctionFinalCallChoiceId = typeof AUCTION_FINAL_CALL_CHOICES[number]['id']
+export type AuctionExtraBidOutcome = 'greatSuccess' | 'slightSuccess' | 'failure' | 'accepted' | 'none' | null
 
 export type AuctionRecord = {
   version: 2 | 3 | 4
@@ -81,7 +88,9 @@ export type AuctionRecord = {
   bids: AuctionBid[]
   dramaticBidIndex?: number
   phase: 'live' | 'waiting'
-  extraBidOutcome: 'accepted' | 'none' | null
+  extraBidOutcome: AuctionExtraBidOutcome
+  extraBidChoice?: AuctionFinalCallChoiceId
+  extraBidAccepted?: boolean
   result: AuctionResult
   legacyResult?: AuctionResult
   status: 'pending' | 'settled'
@@ -136,6 +145,9 @@ export function upgradeAuctionState(state: AuctionState): AuctionState {
         ? { dramaticBidIndex: active.dramaticBidIndex } : {}),
       phase: legacy ? 'waiting' : active.phase,
       extraBidOutcome: legacy ? 'none' : active.extraBidOutcome,
+      ...(AUCTION_FINAL_CALL_CHOICES.some(choice => choice.id === active.extraBidChoice)
+        ? { extraBidChoice: active.extraBidChoice } : {}),
+      ...(typeof active.extraBidAccepted === 'boolean' ? { extraBidAccepted: active.extraBidAccepted } : {}),
       result: active.result,
       ...((legacy || active.legacyResult) ? { legacyResult: active.legacyResult ?? active.result } : {}),
       status: active.status,
@@ -304,13 +316,13 @@ export function hasPendingGuaranteedBidders(auction: AuctionRecord): boolean {
     && !auction.bids.some(bid => bid.participantId === participant.id))
 }
 
-export function nextAuctionBid(item: CraftedItemDef, auction: AuctionRecord, amount: number, allowLeader = false): AuctionBid | null {
+export function nextAuctionBid(item: CraftedItemDef, auction: AuctionRecord, amount: number, allowLeader = false, exactAmount = false): AuctionBid | null {
   const leader = auction.bids[auction.bids.length - 1]?.participantId
   const lastBids = new Map(auction.bids.map(bid => [bid.participantId, bid.amount]))
   const jump = Math.max(TRADE_SETTINGS.bidIncrement, Math.round(auction.appraisal * TRADE_SETTINGS.excitableJump))
   const baseLimit = (participant: AuctionParticipant) => Math.round(auction.appraisal
     * (participant.baseMultiplier + (participantMatches(item, participant) ? participant.bonusMultiplier : 0)))
-  const bidAmount = (participant: AuctionParticipant) => participant.excitable && !lastBids.has(participant.id)
+  const bidAmount = (participant: AuctionParticipant) => !exactAmount && participant.excitable && !lastBids.has(participant.id)
     ? auction.bids.length ? Math.max(amount, auction.bids[auction.bids.length - 1].amount + jump) : amount + jump
     : amount
   const guaranteed = auction.participants.find(participant => participant.guaranteedBid && !lastBids.has(participant.id))
@@ -322,6 +334,21 @@ export function nextAuctionBid(item: CraftedItemDef, auction: AuctionRecord, amo
         : baseLimit(participant)))
     .sort((a, b) => (lastBids.get(a.id) ?? 0) - (lastBids.get(b.id) ?? 0))[0]
   return bidder ? { participantId: bidder.id, amount: bidAmount(bidder) } : null
+}
+
+export function rollAuctionFinalCall(item: CraftedItemDef, auction: AuctionRecord, random = Math.random) {
+  const outcomeRoll = random()
+  const outcome: 'greatSuccess' | 'slightSuccess' | 'failure' = outcomeRoll < 1 / 3 ? 'greatSuccess'
+    : outcomeRoll < 2 / 3 ? 'slightSuccess' : 'failure'
+  if (outcome === 'failure') return { outcome, increase: 0, bid: null }
+
+  const minimumIncrease = outcome === 'greatSuccess' ? 80 : 5
+  const maximumIncrease = outcome === 'greatSuccess' ? 100 : 40
+  const increase = minimumIncrease + Math.floor(random() * (maximumIncrease - minimumIncrease + 1))
+  const current = auction.bids[auction.bids.length - 1]?.amount ?? 0
+  const referencePrice = Math.max(current, auction.minimum)
+  const bid = nextAuctionBid(item, auction, referencePrice + increase, current < auction.minimum, true)
+  return { outcome, increase, bid }
 }
 
 export function getUpcomingAuctionBid(item: CraftedItemDef, auction: AuctionRecord, mode: 'automatic' | 'extra'): AuctionBid | null {

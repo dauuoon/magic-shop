@@ -22,6 +22,7 @@ function Portrait({ buyer }: { buyer: TradePersonId }) {
 
 export default function PeopleCodex() {
   const records = useAppStore(state => state.appraiserRelationships)
+  const rowenState = useAppStore(state => state.rowen)
   const openAppraiserDetail = useAppStore(state => state.openAppraiserDetail)
   const openRowenDetail = useAppStore(state => state.openRowenDetail)
   const tab = useAppStore(state => state.bookTab)
@@ -65,7 +66,11 @@ export default function PeopleCodex() {
       {(tab === '전체' || tab === '기타') && <div className="people-codex-entry">
         <motion.button type="button" onClick={openRowenDetail} whileTap={{ scale: 0.96, y: 1 }}
           className="relative block aspect-[3/4] w-full cursor-pointer select-none overflow-hidden rounded-xl border-0 bg-transparent p-0 focus:outline-none"
-          aria-label="로웬 상세">
+          aria-label={`로웬 상세${records.rowen.affinity > rowenState.seenAffinity ? ' · 새 기록' : ''}`}>
+          {records.rowen.affinity > rowenState.seenAffinity && <span
+            aria-label="새 기록"
+            className="absolute right-[4px] top-[4px] z-[5] inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#DE4E57] px-[5px] text-[10px] font-extrabold leading-none text-white shadow-[0_2px_6px_rgba(0,0,0,0.45)]"
+          >N</span>}
           <img aria-hidden src={asset('assets/codex/card_common_etc.png')} className="pointer-events-none absolute inset-0 h-full w-full object-contain" draggable={false} />
           <motion.div className="absolute inset-[8%]" animate={{ y: [0, -1.5, 0], scale: [1, 1.015, 1] }}
             transition={{ duration: 2.8, ease: 'easeInOut', repeat: Infinity }}>

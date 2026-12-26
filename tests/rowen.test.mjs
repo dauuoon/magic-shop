@@ -55,6 +55,7 @@ test('visits use 40 percent probability and continue beyond the old region limit
     assert.deepEqual(store.getState().tryRowenVisit(), { ok: true, appeared: true })
     assert.deepEqual(store.getState().rowen, {
       visits: { wind_canyon: 1 }, request: { regionId: 'wind_canyon', frame: 'rounded' },
+      seenAffinity: 0,
     })
     assert.deepEqual(store.getState().tryRowenVisit(), { ok: true, appeared: false })
     const { store: restored } = await reload()
@@ -152,6 +153,7 @@ test('legacy diamond requests remain completable without changing saved stones o
     const { store } = await reload()
     assert.deepEqual(store.getState().rowen, {
       visits: { wind_canyon: 2 }, request: { regionId: 'wind_canyon', frame: 'classic' },
+      seenAffinity: 0,
     })
     assert.equal(store.getState().craftedItems[itemId].frame, 'circle')
     assert.deepEqual(store.getState().completeRowenRequest(itemId), { ok: false, reason: 'invalidItem' })
@@ -271,6 +273,24 @@ test('delivery checks the requested frame and saves item, reward and completion 
       }
     })
   })
+
+test('Rowen codex notification appears for new affection and clears when acknowledged', async () => {
+  await withStore(async ({ store, reload }) => {
+    store.setState(state => ({
+      appraiserRelationships: {
+        ...state.appraiserRelationships,
+        rowen: { ...state.appraiserRelationships.rowen, affinity: 0.1 },
+      },
+    }))
+    const hasUnreadAffinity = state => state.appraiserRelationships.rowen.affinity > state.rowen.seenAffinity
+    assert.equal(hasUnreadAffinity(store.getState()), true)
+    assert.equal(store.getState().acknowledgeAppraiserPreferences('rowen').ok, true)
+    assert.equal(hasUnreadAffinity(store.getState()), false)
+    const restored = (await reload()).store.getState()
+    assert.equal(restored.rowen.seenAffinity, restored.appraiserRelationships.rowen.affinity)
+    assert.equal(hasUnreadAffinity(restored), false)
+  })
+})
 
 test('rowen is in all and other tabs, with a shared detail screen, without joining trade roles', async () => {
   await withStore(async ({ vite }) => {

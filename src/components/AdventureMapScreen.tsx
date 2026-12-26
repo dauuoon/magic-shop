@@ -501,7 +501,7 @@ export default function AdventureMapScreen({
   const explorationRate = useMemo(() => {
     const totals = region?.discoveryTotals ?? { material: 1, spirit: 1, regional: 1, treasure: 1, merchant: 1 }
     const weights = region?.explorationRateWeights ?? { material: 30, spirit: 30, regional: 30, treasure: 10, merchant: 10 }
-    const materialRatio = Math.min(1, explorationProgress.materialDiscovered / Math.max(1, totals.material))
+    const materialRatio = Math.min(1, explorationProgress.discoveredMaterialIds.length / Math.max(1, totals.material))
     const spiritRatio = Math.min(1, (Math.min(3, explorationProgress.spiritDiscovered) + Math.min(1, constellationDiscoveries[stage])) / Math.max(1, totals.spirit))
     const regionalRatio = Math.min(1, explorationProgress.regionalEventDiscovered / Math.max(1, totals.regional))
     const treasureRatio = Math.min(1, explorationProgress.treasureDiscovered / Math.max(1, totals.treasure))
@@ -524,7 +524,7 @@ export default function AdventureMapScreen({
       const progress = explorationProgressByStage[stageKey]
       const totals = REGIONS[idx].discoveryTotals
       return (
-        progress.materialDiscovered >= totals.material &&
+        progress.discoveredMaterialIds.length >= totals.material &&
         Math.min(3, progress.spiritDiscovered) + Math.min(1, constellationDiscoveries[stageKey]) >= totals.spirit &&
         progress.regionalEventDiscovered >= totals.regional &&
         progress.treasureDiscovered >= totals.treasure &&
@@ -1207,7 +1207,7 @@ export default function AdventureMapScreen({
         iconSrc: item.iconSrc,
         colors: getRarityToastColors(item.rarity),
       })
-      markExplorationDiscovery(stage, 'material')
+      markExplorationDiscovery(stage, 'material', item.id)
       if (item.id === 'gem' || item.id === 'gold') markExplorationDiscovery(stage, 'treasure')
     }
 
@@ -1281,7 +1281,7 @@ export default function AdventureMapScreen({
       }
 
       for (const reward of hiddenResult.itemRewards) {
-        if (reward.category === '재료') markExplorationDiscovery(stage, 'material')
+        if (reward.category === '재료') markExplorationDiscovery(stage, 'material', reward.id)
       }
 
       if (isFirstClear && regionId) {
@@ -1551,7 +1551,7 @@ export default function AdventureMapScreen({
       if (item.category === '재료') {
         for (const count of item.countsByStep) {
           if (count <= 0) continue
-          markExplorationDiscovery(stage, 'material')
+          markExplorationDiscovery(stage, 'material', item.id)
           if (item.id === 'gem' || item.id === 'gold') markExplorationDiscovery(stage, 'treasure')
         }
       } else if (item.id.includes('trace') && item.count > 0) {
@@ -2007,7 +2007,7 @@ export default function AdventureMapScreen({
                 className="flex-1 h-px mx-1"
                 style={{ backgroundImage: 'repeating-linear-gradient(to right, rgba(255,255,255,0.4) 0 2px, transparent 2px 5px)' }}
               />
-              <span className="font-bold text-white/95">{Math.min(explorationProgress.materialDiscovered, region?.discoveryTotals?.material ?? 0)}/{region?.discoveryTotals?.material ?? 0}</span>
+              <span className="font-bold text-white/95">{Math.min(explorationProgress.discoveredMaterialIds.length, region?.discoveryTotals?.material ?? 0)}/{region?.discoveryTotals?.material ?? 0}</span>
             </div>
             <div className="flex items-center gap-1">
               <span>정령</span>

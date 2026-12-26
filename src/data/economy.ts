@@ -19,10 +19,10 @@ export const CRAFT_HINT_COSTS = [50, 100, 200] as const
 export const TUTORIAL_COMPLETION_GOLD_REWARD = 200 as const
 
 export const LEVEL_UP_REWARD_TIERS = [
-  { minLevel: 1, maxLevel: 19, gold: 20, mana: 1 },
-  { minLevel: 20, maxLevel: 49, gold: 20, mana: 1 },
-  { minLevel: 50, maxLevel: 79, gold: 20, mana: 1 },
-  { minLevel: 80, maxLevel: 99, gold: 20, mana: 1 },
+  { minLevel: 1, maxLevel: 19, gold: 10, mana: 1 },
+  { minLevel: 20, maxLevel: 49, gold: 10, mana: 1 },
+  { minLevel: 50, maxLevel: 79, gold: 10, mana: 1 },
+  { minLevel: 80, maxLevel: 99, gold: 10, mana: 1 },
 ] as const
 
 export function getLevelUpRewardsForLevel(level: number): { gold: number; mana: number } {

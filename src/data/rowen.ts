@@ -55,12 +55,14 @@ export type RowenGift =
 export type RowenState = {
   visits: Record<string, number>
   request: RowenRequest | null
+  seenAffinity: number
   gift?: RowenGift
   met?: boolean
 }
 
-export function parseRowenState(value: unknown): RowenState {
-  const empty: RowenState = { visits: {}, request: null }
+export function parseRowenState(value: unknown, legacySeenAffinity = 0): RowenState {
+  const fallbackSeenAffinity = Number.isFinite(legacySeenAffinity) && legacySeenAffinity >= 0 ? legacySeenAffinity : 0
+  const empty: RowenState = { visits: {}, request: null, seenAffinity: fallbackSeenAffinity }
   if (value === undefined) return empty
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     console.warn('로웬 방문 기록이 올바르지 않습니다.')
@@ -99,5 +101,13 @@ export function parseRowenState(value: unknown): RowenState {
     }
     if (!gift) console.warn('로웬 선물 기록이 올바르지 않습니다.')
   }
-  return { visits, request, ...(gift ? { gift } : {}), ...(raw.met === true ? { met: true } : {}) }
+  let seenAffinity = fallbackSeenAffinity
+  if (raw.seenAffinity !== undefined) {
+    if (typeof raw.seenAffinity === 'number' && Number.isFinite(raw.seenAffinity) && raw.seenAffinity >= 0) {
+      seenAffinity = raw.seenAffinity
+    } else {
+      console.warn('로웬 호감도 확인 기록이 올바르지 않습니다.')
+    }
+  }
+  return { visits, request, seenAffinity, ...(gift ? { gift } : {}), ...(raw.met === true ? { met: true } : {}) }
 }

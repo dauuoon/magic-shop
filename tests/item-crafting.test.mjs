@@ -242,7 +242,14 @@ test('appraised stone auctions and rune technique unlock are atomic and persist'
     store.setState({ auction: { ...store.getState().auction, tickets: 1 } })
     assert.equal(store.getState().startAuction(itemId).ok, true)
     for (let round = 0; round < 30 && store.getState().auction.active.phase === 'live'; round++) store.getState().advanceAuction()
-    assert.equal(store.getState().callAuctionBid().ok, true)
+    const active = store.getState().auction.active
+    store.setState({ auction: { ...store.getState().auction, active: { ...active, participants: [
+      { id: 'test', name: '입찰자', preference: '', kind: 'frame', value: 'rounded', baseMultiplier: 10, bonusMultiplier: 0 },
+    ] } } })
+    const originalRandom = Math.random
+    const randomValues = [0, 0]
+    Math.random = () => randomValues.shift() ?? 0
+    try { assert.equal(store.getState().callAuctionBid('reassure').ok, true) } finally { Math.random = originalRandom }
     salePrice = store.getState().auction.active.bids.at(-1).amount
     assert.ok(salePrice >= 250)
     failWrites = true
