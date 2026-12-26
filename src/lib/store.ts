@@ -15,10 +15,12 @@ import { getLevelUpRewardsForLevel, TUTORIAL_COMPLETION_GOLD_REWARD } from '../d
 import { getLevelTitle } from '../data/levelTitles'
 import { REGIONS } from '../data/regions'
 import { EXPEDITION_SKIP_TRACE_COST } from '../data/progression'
+import { createChapterOneState, parseChapterOneState } from '../data/chapterOne'
+import type { ChapterOneState } from '../data/chapterOne'
 import { SPIRITS } from '../data/spirits'
 import { clearSpiritSummonHistory } from './spiritSummonHistory'
 import { PROFILE_NICKNAME_STORAGE_KEY } from './profile'
-import { evaluateCraftBoard, parseCraftRuneBoard, RUNE_PUZZLE_SETTINGS } from './runeBoard'
+import { evaluateCraftBoard, getSecondPriorityMaterialId, parseCraftRuneBoard, RUNE_PUZZLE_SETTINGS } from './runeBoard'
 import type { RuneBoard, RunePoint } from './runeBoard'
 import { parseCraftDraft } from './craftDraft'
 import type { CraftDraft } from './craftDraft'
@@ -148,6 +150,7 @@ type PersistedGameState = {
   exchange?: ExchangeState
   barter?: BarterState | null
   rowen?: RowenState
+  chapterOne?: ChapterOneState
   mail?: Mailbox
   seenAuctionItemIds?: string[]
   visitDays?: string[] | null
@@ -302,6 +305,13 @@ type AppState = {
   acknowledgeRowenVisit: () => { ok: boolean }
   markRowenMet: () => { ok: boolean }
   completeRowenRequest: (itemId: string) => { ok: true } | { ok: false; reason: 'invalidItem' | 'storage' }
+  chapterOne: ChapterOneState
+  startChapterOne: () => { ok: true } | { ok: false; reason: 'storage' }
+  beginChapterOneRequest: () => { ok: true } | { ok: false; reason: 'invalidPhase' | 'storage' }
+  completeChapterOneIntroRequest: () => { ok: true } | { ok: false; reason: 'invalidPhase' | 'insufficientMaterial' | 'storage' }
+  acceptChapterOneLetter: () => { ok: true } | { ok: false; reason: 'invalidPhase' | 'storage' }
+  askChapterOneAppraiser: (appraiser: 'serena' | 'edwin') => { ok: true; phase: ChapterOneState['phase'] } | { ok: false; reason: 'invalidPhase' | 'storage' }
+  completeChapterOneDelivery: () => { ok: true } | { ok: false; reason: 'invalidItem' | 'storage' }
   claimRowenGift: () => { ok: true } | { ok: false; reason: 'noGift' | 'storage' }
   mail: Mailbox
   sendLetter: (person: PersonId, text: string, giftId: string | null) =>
@@ -477,6 +487,7 @@ const sanitizeCraftedItems = (value: unknown): Record<string, CraftedItemDef> =>
       || !CRAFTING_MATERIALS.some((material) => material.id === modifierMaterialId)
     ) return items
     const runeBoard = parseCraftRuneBoard(item.runeBoard, craftedMaterialIds, modifierMaterialId)
+    const craftedFrame = runeBoard?.frameMark?.frame ?? item.frame
     const glowPaint = isGlowType(item.glowType)
       ? parseGlowPaint({ type: item.glowType, points: item.glowPoints ?? LEGACY_GLOW_POINTS }) : null
     items[id] = {
@@ -494,7 +505,7 @@ const sanitizeCraftedItems = (value: unknown): Record<string, CraftedItemDef> =>
       ...(isValidLiquidSnapshot(item.liquidSnapshot)
         ? { liquidSnapshot: item.liquidSnapshot }
         : {}),
-      ...(isStoneFrame(item.frame) ? { frame: item.frame } : {}),
+      ...(isStoneFrame(craftedFrame) ? { frame: craftedFrame } : {}),
       ...(item.connectionScore === 0 || item.connectionScore === 1 || item.connectionScore === 2 ? { connectionScore: item.connectionScore } : {}),
       ...(runeBoard ? { runeBoard } : {}),
       glowType: glowPaint?.type ?? null,
@@ -647,6 +658,7 @@ const loadGameState = (): PersistedGameState | null => {
       exchange: parseExchangeState(parsed.exchange) ?? undefined,
       barter: parseBarterState(parsed.barter),
       rowen: parseRowenState(parsed.rowen, appraiserRelationships.rowen.affinity),
+      chapterOne: parseChapterOneState(parsed.chapterOne),
       mail: parseMailbox(parsed.mail),
       seenAuctionItemIds: Array.isArray(parsed.seenAuctionItemIds)
         ? parsed.seenAuctionItemIds.filter((id): id is string => typeof id === 'string') : [],
@@ -712,7 +724,7 @@ const saveTradeState = (state: AppState, auction: AuctionState, coins = state.co
     runeRerollUnlocked: state.runeRerollUnlocked, auction, buyerId: state.buyerId, stoneAppraisals, exchange, barter: state.barter,
     appraiserRelationships: state.appraiserRelationships, appraiserRelationshipsVersion: 2,
     seenAuctionItemIds: state.seenAuctionItemIds,
-    gameDay: state.gameDay, rowen: state.rowen, mail: state.mail, rowenVisitDay: state.rowenVisitDay,
+    gameDay: state.gameDay, rowen: state.rowen, chapterOne: state.chapterOne, mail: state.mail, rowenVisitDay: state.rowenVisitDay,
     rowenNoticePending: state.rowenNoticePending,
     constellationRun: state.constellationRun, constellationDiscoveries: state.constellationDiscoveries,
     ...(appraiserConversations ? { appraiserConversations } : {}),
@@ -762,6 +774,7 @@ const createInitialInventory = () => {
 const createFreshGameState = (): PersistedGameState => ({
   appraiserRelationships: createAppraiserRelationships(),
   rowen: { visits: {}, request: null, seenAffinity: 0 },
+  chapterOne: createChapterOneState(),
   mail: { letters: [] },
   craftDraft: null,
   level: INITIAL_LEVEL,
@@ -1144,7 +1157,8 @@ const initialNotificationSeenState = loadNotificationSeenState({
 })
 
 function rollDailyRowen(state: AppState): RowenState {
-  if (state.rowen.request || state.rowen.gift) return state.rowen
+  if ((state.chapterOne.phase !== 'notStarted' && state.chapterOne.phase !== 'complete')
+    || state.rowen.request || state.rowen.gift) return state.rowen
   const region = [...REGIONS].reverse().find(entry => entry.unlockLevel <= state.level)
   if (!region || Math.random() >= ROWEN_VISIT_CHANCE) return state.rowen
   const materials = region.dropTable.filter(drop => drop.weight >= 10 && CRAFTING_MATERIALS.some(item => item.id === drop.itemId))
@@ -1170,6 +1184,10 @@ function rollDailyRowen(state: AppState): RowenState {
 
 function advanceDay(state: AppState) {
   const gameDay = nextGameDay(state.gameDay)
+  const chapterOne = state.chapterOne.phase === 'waiting'
+    && state.chapterOne.waitUntilDay !== null && gameDay.day >= state.chapterOne.waitUntilDay
+    ? { ...state.chapterOne, phase: 'intro' as const, waitUntilDay: null }
+    : state.chapterOne
   const barter: BarterState = {
     day: gameDay.date, offer: pickBarterOffer(), completed: false,
     refreshTickets: state.barter?.refreshTickets ?? 0,
@@ -1178,12 +1196,13 @@ function advanceDay(state: AppState) {
   const gift = rollPersonGift(gameDay.date, state.level, state.appraiserRelationships)
   const mail = gift ? { ...state.mail, gifts: [...(state.mail.gifts ?? []), gift] } : state.mail
   const dayNews = [{ label: '날씨', value: gameDay.weather === 'clear' ? '맑음' : gameDay.weather === 'rain' ? '비' : '눈&바람' }]
+  if (state.chapterOne.phase === 'waiting' && chapterOne.phase === 'intro') dayNews.push({ label: '제1장', value: '숲속의 편지 확인 가능' })
   if (!state.rowen.request && rowen.request) dayNews.push({ label: '로웬', value: '새 부탁 도착' })
   if (!state.rowen.gift && rowen.gift) dayNews.push({ label: '로웬', value: '선물 도착' })
   if (state.mail.letters.some(letter => !letter.read && letter.arrivalDay === gameDay.date)) dayNews.push({ label: '우편', value: '새 답장 도착' })
   if (gift) dayNews.push({ label: gift.delivery === 'mail' ? '우편' : '방문', value: '선물 도착' })
   if (state.barter?.completed) dayNews.push({ label: '교환소', value: '이용 가능' })
-  return { gameDay, barter, rowen, mail, rowenVisitDay: gameDay.date, dayTransition: gameDay.day, dayNews,
+  return { gameDay, barter, rowen, chapterOne, mail, rowenVisitDay: gameDay.date, dayTransition: gameDay.day, dayNews,
     rowenNoticePending: state.rowenNoticePending || (!state.rowen.request && Boolean(rowen.request)) || (!state.rowen.gift && Boolean(rowen.gift)) }
 }
 
@@ -1421,6 +1440,7 @@ const useAppStore = create<AppState>((set, get) => ({
   openAppraiserDetail: (id) => set({ selectedAppraiserId: id, selectedRowen: false, selectedSpiritId: null, screen: 'spiritDetail' }),
   openRowenDetail: () => set({ selectedAppraiserId: null, selectedRowen: true, selectedSpiritId: null, screen: 'spiritDetail' }),
   rowen: persistedGameState?.rowen ?? { visits: {}, request: null, seenAffinity: 0 },
+  chapterOne: persistedGameState?.chapterOne ?? createChapterOneState(),
   mail: persistedGameState?.mail ?? { letters: [] },
   sendLetter: (person, text, giftId) => {
     const state = get()
@@ -1575,6 +1595,87 @@ const useAppStore = create<AppState>((set, get) => ({
     set({ rowen })
     return { ok: true }
   },
+  startChapterOne: () => {
+    const state = get()
+    if (state.chapterOne.phase !== 'notStarted') return { ok: true }
+    const chapterOne = { ...state.chapterOne, phase: 'welcome' as const }
+    const rowen = { ...state.rowen, met: true }
+    try {
+      saveTradeState({ ...state, chapterOne, rowen }, state.auction)
+    } catch (error) {
+      console.error('제1장 시작을 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set({ chapterOne, rowen })
+    return { ok: true }
+  },
+  beginChapterOneRequest: () => {
+    const state = get()
+    if (state.chapterOne.phase !== 'welcome') return { ok: false, reason: 'invalidPhase' }
+    const chapterOne = { ...state.chapterOne, phase: 'request' as const }
+    try {
+      saveTradeState({ ...state, chapterOne }, state.auction)
+    } catch (error) {
+      console.error('제1장 재료 부탁을 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set({ chapterOne })
+    return { ok: true }
+  },
+  completeChapterOneIntroRequest: () => {
+    const state = get()
+    if (state.chapterOne.phase !== 'request') return { ok: false, reason: 'invalidPhase' }
+    if ((state.inventory.flower ?? 0) < 1) return { ok: false, reason: 'insufficientMaterial' }
+    const waitUntilDay = state.gameDay.day + 1
+    if (!Number.isSafeInteger(waitUntilDay)) return { ok: false, reason: 'invalidPhase' }
+    const inventory = { ...state.inventory, flower: state.inventory.flower - 1 }
+    const coins = state.coins + ROWEN_MATERIAL_REWARD
+    const chapterOne = { ...state.chapterOne, phase: 'waiting' as const, waitUntilDay }
+    const relationship = state.appraiserRelationships.rowen
+    const affinity = Math.min(Number.MAX_SAFE_INTEGER, Number((relationship.affinity + ROWEN_REQUEST_AFFINITY).toFixed(2)))
+    const appraiserRelationships = {
+      ...state.appraiserRelationships,
+      rowen: { ...relationship, affinity, stage: getRelationshipStage(affinity).id },
+    }
+    try {
+      saveTradeState({ ...state, inventory, coins, chapterOne, appraiserRelationships }, state.auction)
+    } catch (error) {
+      console.error('제1장 재료 전달을 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set({ inventory, coins, chapterOne, appraiserRelationships })
+    return { ok: true }
+  },
+  acceptChapterOneLetter: () => {
+    const state = get()
+    if (state.chapterOne.phase !== 'intro') return { ok: false, reason: 'invalidPhase' }
+    const chapterOne = { ...state.chapterOne, phase: 'clues' as const }
+    try {
+      saveTradeState({ ...state, chapterOne }, state.auction)
+    } catch (error) {
+      console.error('제1장 편지 확인을 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set({ chapterOne })
+    return { ok: true }
+  },
+  askChapterOneAppraiser: (appraiser) => {
+    const state = get()
+    if (state.chapterOne.phase !== 'clues') return { ok: false, reason: 'invalidPhase' }
+    const chapterOne = {
+      ...state.chapterOne,
+      ...(appraiser === 'serena' ? { serenaClue: true } : { edwinClue: true }),
+    }
+    if (chapterOne.serenaClue && chapterOne.edwinClue) chapterOne.phase = 'craft'
+    try {
+      saveTradeState({ ...state, chapterOne }, state.auction)
+    } catch (error) {
+      console.error('제1장 감정사 단서를 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set({ chapterOne })
+    return { ok: true, phase: chapterOne.phase }
+  },
   completeRowenRequest: (itemId) => {
     const state = get()
     const request = state.rowen.request
@@ -1604,6 +1705,33 @@ const useAppStore = create<AppState>((set, get) => ({
       return { ok: false, reason: 'storage' }
     }
     set({ inventory, coins, rowen, appraiserRelationships })
+    return { ok: true }
+  },
+  completeChapterOneDelivery: () => {
+    const state = get()
+    const itemId = state.chapterOne.craftedItemId
+    const item = itemId ? state.craftedItems[itemId] : undefined
+    if (state.chapterOne.phase !== 'delivery' || !itemId || !item || item.modifierMaterialId !== 'star'
+      || (state.inventory[itemId] ?? 0) < 1
+      || (state.auction.active?.status === 'pending' && state.auction.active.itemId === itemId)) {
+      return { ok: false, reason: 'invalidItem' }
+    }
+    const inventory = { ...state.inventory, [itemId]: state.inventory[itemId] - 1 }
+    const chapterOne = { ...state.chapterOne, phase: 'complete' as const }
+    const rowen = { ...state.rowen, met: true }
+    const relationship = state.appraiserRelationships.rowen
+    const affinity = Math.min(Number.MAX_SAFE_INTEGER, Number((relationship.affinity + ROWEN_REQUEST_AFFINITY).toFixed(2)))
+    const appraiserRelationships = {
+      ...state.appraiserRelationships,
+      rowen: { ...relationship, affinity, stage: getRelationshipStage(affinity).id },
+    }
+    try {
+      saveTradeState({ ...state, inventory, chapterOne, rowen, appraiserRelationships }, state.auction)
+    } catch (error) {
+      console.error('제1장 마법석 전달을 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set({ inventory, chapterOne, rowen, appraiserRelationships })
     return { ok: true }
   },
   claimRowenGift: () => {
@@ -2323,6 +2451,7 @@ const useAppStore = create<AppState>((set, get) => ({
       stoneAppraisals: {},
       appraiserRelationships: createAppraiserRelationships(),
       rowen: { visits: {}, request: null, seenAffinity: 0 },
+      chapterOne: createChapterOneState(),
       mail: { letters: [] },
       selectedRowen: false,
       mana: fresh.mana,
@@ -2725,19 +2854,21 @@ const useAppStore = create<AppState>((set, get) => ({
     const parsedBoard = runeBoard ? parseCraftRuneBoard(runeBoard, materialIds, modifierId) : null
     if (materialIds.length !== 3 || distinctMaterials.size !== 3 || !isValidCraftRatios(ratios) || materialIds.some((id) => !CRAFTING_MATERIALS.some((material) => material.id === id))
       || !isValidLiquidSnapshot(liquidSnapshot) || !isStoneFrame(frame) || !Number.isInteger(mixTenths) || mixTenths < 0 || mixTenths > 1000 || !isMagicStoneTarget(targetTenths)
-      || (parsedBoard?.version !== 3 && parsedBoard?.version !== 4 && parsedBoard?.version !== 5 && parsedBoard?.version !== 6)
+      || (parsedBoard?.version !== 3 && parsedBoard?.version !== 4 && parsedBoard?.version !== 5 && parsedBoard?.version !== 6 && parsedBoard?.version !== 7)
+      || (parsedBoard?.version === 7 && parsedBoard.frameMark?.frame !== frame)
       || (ornamentPosition !== undefined && (!isOrnamentPosition(ornamentPosition) || !parsedBoard?.ornament))
       || (glowPaint !== null && !parseGlowPaint(glowPaint))
-      || (glowPaint !== null && parsedBoard && 'powderMark' in parsedBoard && glowPaint.points.length > (parsedBoard.powderAmount ?? 0))
+      || (glowPaint !== null && parsedBoard?.powderMark && glowPaint.points.length > (parsedBoard.powderAmount ?? 0))
       || !Object.prototype.hasOwnProperty.call(MAGIC_STONE_TARGETS, modifierId)) {
       return { ok: false, reason: 'invalidSelection' }
     }
 
     const state = get()
     const draft = state.craftDraft
+    const secondaryId = draft ? getSecondPriorityMaterialId(draft.materialIds, draft.ratios, draft.modifierId) : undefined
     if (draft && (materialIds.some((id, index) => id !== draft.materialIds[index])
-      || ratios.some((ratio, index) => ratio !== draft.ratios[index]) || targetTenths !== draft.targetTenths
-      || JSON.stringify(parsedBoard) !== JSON.stringify(evaluateCraftBoard(draft.placements, draft.modifierId, draft.leaderShape, draft.puzzle))
+      || ratios.some((ratio, index) => ratio !== draft.ratios[index]) || targetTenths !== draft.targetTenths || draft.puzzle.frameMark?.frame !== frame
+      || JSON.stringify(parsedBoard) !== JSON.stringify(evaluateCraftBoard(draft.placements, draft.modifierId, draft.leaderShape, draft.puzzle, secondaryId))
       || JSON.stringify(draft.glowPaint ?? null) !== JSON.stringify(glowPaint))) {
       return { ok: false, reason: 'invalidSelection' }
     }
@@ -2756,6 +2887,9 @@ const useAppStore = create<AppState>((set, get) => ({
       glowType: glowPaint?.type ?? null, ...(glowPaint ? { glowPoints: glowPaint.points } : {}),
       connectionScore: getRuneConnectionScore(parsedBoard), ...(parsedBoard ? { runeBoard: parsedBoard } : {}), ...(ornamentPosition ? { ornamentPosition } : {}) }
     const nextCraftedItems = { ...state.craftedItems, [craftedItem.id]: craftedItem }
+    const chapterOne: ChapterOneState = state.chapterOne.phase === 'craft' && craftedItem.modifierMaterialId === 'star'
+      ? { ...state.chapterOne, phase: 'delivery', craftedItemId: craftedItem.id }
+      : state.chapterOne
     const previousHint = state.magicStoneHints[modifierId]
     const nextHints = targetMixTenths === MAGIC_STONE_TARGETS[modifierId] ? {
       ...state.magicStoneHints,
@@ -2785,13 +2919,15 @@ const useAppStore = create<AppState>((set, get) => ({
         buyerId: nextBuyerId,
         stoneAppraisals: state.stoneAppraisals,
         gameDay: dayUpdate.gameDay,
+        chapterOne,
       })
     } catch (error) {
       console.error('마법석을 저장하지 못했습니다.', error)
       return { ok: false, reason: 'storage' }
     }
 
-    set({ ...dayUpdate, inventory: nextInventory, craftedItems: nextCraftedItems, craftDraft: null, magicStoneHints: nextHints, buyerId: nextBuyerId, buyerPersisted: true })
+    set({ ...dayUpdate, inventory: nextInventory, craftedItems: nextCraftedItems, craftDraft: null,
+      magicStoneHints: nextHints, buyerId: nextBuyerId, buyerPersisted: true, chapterOne })
     return { ok: true, itemId: craftedItem.id }
   },
 }))

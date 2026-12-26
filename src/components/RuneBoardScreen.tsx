@@ -3,12 +3,13 @@ import type { CSSProperties, MouseEvent, PointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { CRAFTING_MATERIALS } from '../data/items'
 import type { CraftRatios } from '../data/itemCrafting'
+import { STONE_FRAMES } from '../data/itemCrafting'
 import { MATERIAL_COLOR_STOPS } from '../data/materialColors'
 import { canPlaceOpenRune, evaluateCraftBoard, evaluateMarkedBoard, getBoardLeaderShape, RUNE_EFFECT_NAMES, RUNE_PUZZLE_SETTINGS, runeCells } from '../lib/runeBoard'
 import { STONE_ORNAMENTS } from '../data/stoneOrnaments'
 import { getNewRuneConnections, getRuneConnectionScore } from '../lib/runeConnectionScore'
 import { playCoinSound } from '../lib/coinSound'
-import type { RuneBoard, RuneEffect, RuneLeaderShape, RuneMark, RuneOrnamentMark, RunePowderMark, RunePlacement, RunePoint } from '../lib/runeBoard'
+import type { RuneBoard, RuneEffect, RuneFrameMark, RuneLeaderShape, RuneMark, RuneOrnamentMark, RunePowderMark, RunePlacement, RunePoint } from '../lib/runeBoard'
 import RuneBlock from './RuneBlock'
 import RuneSymbol from './RuneSymbol'
 import CraftActionButton from './CraftActionButton'
@@ -19,9 +20,11 @@ type Props = {
   materialIds: [string, string, string]
   ratios: CraftRatios
   modifierId: string
+  secondaryId?: string
   leaderShape: RuneLeaderShape
   openCells: RunePoint[]
   marks: RuneMark[]
+  frameMark?: RuneFrameMark
   initialBoard: RuneBoard | null
   size?: 3 | 4
   ornament?: RuneOrnamentMark | null
@@ -34,8 +37,8 @@ type Props = {
 
 const nameOf = (id: string) => CRAFTING_MATERIALS.find(material => material.id === id)?.name ?? id
 const same = ([x, y]: RunePoint, [otherX, otherY]: RunePoint) => x === otherX && y === otherY
-const boundsOf = (piece: RunePlacement, leaderId: string, leaderShape: RuneLeaderShape) => {
-  const cells = runeCells(piece, leaderId, leaderShape)
+const boundsOf = (piece: RunePlacement, leaderId: string, leaderShape: RuneLeaderShape, secondaryId?: string) => {
+  const cells = runeCells(piece, leaderId, leaderShape, secondaryId)
   const x = Math.min(...cells.map(point => point[0]))
   const y = Math.min(...cells.map(point => point[1]))
   return {
@@ -120,9 +123,10 @@ export function findRuneDropPlacement(
   return best
 }
 
-export default function RuneBoardScreen({ materialIds, ratios, modifierId, leaderShape: selectedShape, openCells, marks, initialBoard, size = 3, ornament, powder, onRemoveBlockedCell, onPlacementsChange, onBack, onContinue }: Props) {
+export default function RuneBoardScreen({ materialIds, ratios, modifierId, secondaryId, leaderShape: selectedShape, openCells, marks, frameMark, initialBoard, size = 3, ornament, powder, onRemoveBlockedCell, onPlacementsChange, onBack, onContinue }: Props) {
   const leaderShape = initialBoard ? getBoardLeaderShape(initialBoard) ?? selectedShape : selectedShape
-  const cellsOf = (piece: RunePlacement) => runeCells(piece, modifierId, leaderShape)
+  const secondaryMaterialId = initialBoard?.secondaryId ?? secondaryId
+  const cellsOf = (piece: RunePlacement) => runeCells(piece, modifierId, leaderShape, secondaryMaterialId)
   const [placements, setPlacements] = useState<RunePlacement[]>(initialBoard?.placements ?? [])
   const [selected, setSelected] = useState<string | null>(null)
   const [turns, setTurns] = useState(0)
@@ -144,27 +148,32 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, leade
   const dragRef = useRef<{ id: number; x: number; y: number; moved: boolean; visual: DragVisual | null; onTap: () => void } | null>(null)
   const coveredMarks = marks.filter(mark => placements.some(piece => cellsOf(piece).some(cell => same(cell, mark.position))))
   const chosenMark = coveredMarks.length === 1 ? coveredMarks[0] : coveredMarks.find(mark => mark.effect === selectedEffect)
-  const board = ornament !== undefined
-    ? evaluateCraftBoard(placements, modifierId, leaderShape, { size, openCells, marks: [marks[0]], ornament, ...(powder !== undefined ? { powder } : {}) })
+  const puzzle = { size, openCells, marks: [marks[0]] as [RuneMark], ...(frameMark ? { frameMark } : {}), ornament: ornament ?? null, ...(powder !== undefined ? { powder } : {}) }
+  const board = ornament !== undefined || frameMark || secondaryMaterialId
+    ? evaluateCraftBoard(placements, modifierId, leaderShape, puzzle, secondaryMaterialId)
     : evaluateMarkedBoard(placements, modifierId, chosenMark ?? marks[0], leaderShape, openCells)
   const ornamentPiece = ornament && placements.find(piece => cellsOf(piece).some(cell => same(cell, ornament.position)))
   const ornamentCovered = Boolean(ornamentPiece && dragVisual?.materialId !== ornamentPiece.materialId)
   const ornamentBlooming = ornamentCovered && landing && ornamentPiece?.materialId === landing.id
   const powderPiece = powder && placements.find(piece => cellsOf(piece).some(cell => same(cell, powder.position)))
   const powderCovered = Boolean(powderPiece && dragVisual?.materialId !== powderPiece.materialId)
+  const framePiece = frameMark && placements.find(piece => cellsOf(piece).some(cell => same(cell, frameMark.position)))
+  const frameCovered = Boolean(framePiece && dragVisual?.materialId !== framePiece.materialId)
   const complete = materialIds.every(id => placements.some(piece => piece.materialId === id))
-    && Boolean(chosenMark) && !dragVisual
-  const runeStatus = chosenMark
-    ? `${RUNE_EFFECT_NAMES[chosenMark.effect]} 각인`
-    : coveredMarks.length > 1 ? '남길 각인을 선택해 주세요'
-      : marks.length > 1 ? '각인 칸을 덮어 주세요'
-        : `${RUNE_EFFECT_NAMES[marks[0].effect]} 각인 칸을 덮어 주세요`
-  const footerStatus = [
-    message || runeStatus,
-    `연결 ${getRuneConnectionScore(board)}점`,
-    ...(ornament ? [`${STONE_ORNAMENTS[ornament.kind].name} ${ornamentCovered ? '부착' : '칸 덮기'}`] : []),
-    ...(powder ? [`가루 ${powder.amount}% ${powderCovered ? '획득' : '칸 덮기'}`] : []),
-  ].join(' · ')
+    && Boolean(chosenMark) && (!frameMark || frameCovered) && !dragVisual
+  const engravingStatus = chosenMark
+    ? `${RUNE_EFFECT_NAMES[chosenMark.effect]} 각인 완료`
+    : marks.length > 1
+      ? coveredMarks.length > 1 ? '각인 선택 필요' : '각인 덮기 필요'
+      : `${RUNE_EFFECT_NAMES[marks[0].effect]} 각인 필요`
+  const requiredStatus = `필수: ${engravingStatus}, ${frameMark
+    ? `${STONE_FRAMES[frameMark.frame].name} 틀 ${frameCovered ? '완료' : '필요'}`
+    : '틀 없음'}`
+  const optionalStatus = `선택: ${ornament
+    ? `${STONE_ORNAMENTS[ornament.kind].name} 장식 ${ornamentCovered ? '획득' : '미획득'}`
+    : '장식 없음'}, ${powder ? `가루 ${powder.amount}% ${powderCovered ? '획득' : '미획득'}` : '가루 없음'}`
+  const footerStatus = [requiredStatus, optionalStatus, `연결 (${getRuneConnectionScore(board)}점)`, message]
+    .filter(Boolean).join(' · ')
 
   const cancelRemoval = () => {
     if (blockedSelection) {
@@ -216,12 +225,12 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, leade
     if (marks.some(mark => mark.effect === selectedEffect && cellsOf(piece).some(cell => same(cell, mark.position)))) setSelectedEffect(null)
     setPlacements(next)
     setSelected(piece.materialId)
-    if (piece.materialId === modifierId) setTurns(piece.turns)
+    if (piece.materialId === modifierId || piece.materialId === secondaryMaterialId) setTurns(piece.turns)
     setMessage('')
   }
 
   const place = (piece: RunePlacement) => {
-    if (!canPlaceOpenRune(piece, placements, modifierId, leaderShape, openCells, size)) {
+    if (!canPlaceOpenRune(piece, placements, modifierId, leaderShape, openCells, size, secondaryMaterialId)) {
       setMessage('막힌 칸이거나 틀 밖 또는 다른 블록과 겹쳐요.')
       return
     }
@@ -241,7 +250,7 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, leade
     sound.volume = 0.7
     sound.currentTime = 0
     void sound.play().catch((error: unknown) => console.warn('블록 배치 효과음을 재생하지 못했습니다.', error))
-    const newConnections = getNewRuneConnections(placements, piece, modifierId, leaderShape)
+    const newConnections = getNewRuneConnections(placements, piece, modifierId, leaderShape, secondaryMaterialId)
     if (newConnections.length) {
       setConnectionFlash({ ids: [piece.materialId, ...newConnections], sequence: ++connectionSequenceRef.current })
       const connectionSound = connectionSoundRef.current
@@ -271,7 +280,7 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, leade
     const offsets = cellsOf(toPlacement([0, 0]))
     const anchor = findRuneDropPlacement(x, y, candidates, offsets, visual.offset,
       (visual.cellWidth + visual.columnGap) * DRAG_BLOCK_SCALE, (visual.cellHeight + visual.rowGap) * DRAG_BLOCK_SCALE,
-      candidate => canPlaceOpenRune(toPlacement(candidate), placements, modifierId, leaderShape, openCells, size))
+      candidate => canPlaceOpenRune(toPlacement(candidate), placements, modifierId, leaderShape, openCells, size, secondaryMaterialId))
     return anchor ? toPlacement(anchor) : null
   }
   const startDrag = (event: PointerEvent<HTMLElement>, onTap: () => void, id?: string, rotation = 0, offset?: RunePoint) => {
@@ -283,13 +292,13 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, leade
       setLanding(null)
       setConnectionFlash(null)
     }
-    if (id && !offset && id === modifierId) {
+    if (id && !offset && (id === modifierId || id === secondaryMaterialId)) {
       const image = event.currentTarget.querySelector<SVGSVGElement>('.rune-card-image')
       if (image) {
         const imageBounds = image.getBoundingClientRect()
         const piece = { materialId: id, anchor: [0, 0] as RunePoint, turns: rotation }
         const cells = cellsOf(piece)
-        const origin = boundsOf(piece, modifierId, leaderShape)
+        const origin = boundsOf(piece, modifierId, leaderShape, secondaryMaterialId)
         offset = cells.reduce((closest, cell) => {
           const distance = ([x, y]: RunePoint) => Math.hypot(
             event.clientX - (imageBounds.left + (x - origin.x + 0.5) * imageBounds.width / origin.width),
@@ -354,9 +363,9 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, leade
     onLostPointerCapture: endDrag,
     onClick: (event: MouseEvent<HTMLElement>) => { if (event.detail === 0) onTap() },
   })
-  const rotate = () => {
-    if (placements.some(piece => piece.materialId === modifierId) || dragRef.current) return
-    setSelected(modifierId)
+  const rotate = (materialId: string) => {
+    if (placements.some(piece => piece.materialId === materialId) || dragRef.current) return
+    setSelected(materialId)
     setTurns(current => (current + 1) % 4)
     setMessage('')
   }
@@ -376,8 +385,9 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, leade
                 const blocked = !openCells.some(cell => same(cell, point))
                 const piece = placements.find(item => cellsOf(item).some(cell => same(cell, point)))
                 const mark = marks.find(entry => same(point, entry.position))
+                const frameTarget = frameMark && same(point, frameMark.position)
                 const highlighted = preview && cellsOf(preview).some(cell => same(cell, point))
-                const valid = preview && canPlaceOpenRune(preview, placements, modifierId, leaderShape, openCells, size)
+                const valid = preview && canPlaceOpenRune(preview, placements, modifierId, leaderShape, openCells, size, secondaryMaterialId)
                 const onTap = () => {
                   if (blocked) {
                     setBlockedSelection(point)
@@ -386,14 +396,14 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, leade
                   } else if (piece) {
                     returnToTray(piece)
                   } else if (selected) {
-                    place({ materialId: selected, anchor: point, turns: selected === modifierId ? turns : 0 })
+                    place({ materialId: selected, anchor: point, turns: selected === modifierId || selected === secondaryMaterialId ? turns : 0 })
                   }
                 }
                 return (
                   <button key={`${x},${y}`} type="button" data-rune-cell data-x={x} data-y={y} data-suppress-tap-sfx="true" disabled={blocked && !onRemoveBlockedCell}
-                    aria-label={`${y + 1}행 ${x + 1}열${blocked ? ` 막힌 칸${onRemoveBlockedCell ? ` 제거 ${RUNE_PUZZLE_SETTINGS.blockedCellCost}골드` : ''}` : piece ? ` ${nameOf(piece.materialId)}` : ' 빈칸'}${mark ? ` ${RUNE_EFFECT_NAMES[mark.effect]} 각인` : ''}${ornament && same(point, ornament.position) ? ` ${STONE_ORNAMENTS[ornament.kind].name} 장식` : ''}${powder && same(point, powder.position) ? ` 가루 ${powder.amount}%` : ''}`}
+                    aria-label={`${y + 1}행 ${x + 1}열${blocked ? ` 막힌 칸${onRemoveBlockedCell ? ` 제거 ${RUNE_PUZZLE_SETTINGS.blockedCellCost}골드` : ''}` : piece ? ` ${nameOf(piece.materialId)}` : ' 빈칸'}${mark ? ` ${RUNE_EFFECT_NAMES[mark.effect]} 각인` : ''}${frameTarget ? ` ${STONE_FRAMES[frameMark.frame].name} 틀 각인` : ''}${ornament && same(point, ornament.position) ? ` ${STONE_ORNAMENTS[ornament.kind].name} 장식` : ''}${powder && same(point, powder.position) ? ` 가루 ${powder.amount}%` : ''}`}
                     {...pointerHandlers(onTap, piece?.materialId, piece?.turns, piece ? [x - piece.anchor[0], y - piece.anchor[1]] : undefined)}
-                    className={`rune-socket ${blocked ? 'is-blocked' : ''} ${blockedSelection && same(point, blockedSelection) ? 'is-removal-selected' : ''} ${highlighted && valid ? 'is-preview' : ''}`}
+                    className={`rune-socket ${blocked ? 'is-blocked' : ''} ${(mark || frameTarget) && !piece ? 'is-required' : ''} ${blockedSelection && same(point, blockedSelection) ? 'is-removal-selected' : ''} ${highlighted && valid ? 'is-preview' : ''}`}
                     style={{ gridColumn: x + 1, gridRow: y + 1 }}>
                     {blocked && onRemoveBlockedCell && <span className="rune-remove-hint" aria-hidden="true">×</span>}
                   </button>
@@ -405,8 +415,9 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, leade
                   top: `calc(${y} * (var(--rune-cell) + var(--rune-gap)))`,
                 }} onAnimationEnd={() => setRemovedCells(current => current.filter(cell => cell.id !== id))} />)}
               {placements.map(piece => {
-                const bounds = boundsOf(piece, modifierId, leaderShape)
+                const bounds = boundsOf(piece, modifierId, leaderShape, secondaryMaterialId)
                 const large = piece.materialId === modifierId
+                const double = piece.materialId === secondaryMaterialId
                 const style: CSSProperties & { '--rune-glow': string } = {
                   left: `calc(${bounds.x} * (var(--rune-cell) + var(--rune-gap)))`,
                   top: `calc(${bounds.y} * (var(--rune-cell) + var(--rune-gap)))`,
@@ -416,11 +427,11 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, leade
                 }
                 return (
                   <span key={`${piece.materialId}-${landing?.id === piece.materialId ? landing.sequence : 0}`}
-                    className={`rune-placed-image ${large ? 'is-large' : ''} ${landing?.id === piece.materialId ? 'is-landing' : ''} ${dragVisual?.materialId === piece.materialId ? 'is-dragging' : ''}`}
+                    className={`rune-placed-image ${large ? 'is-large' : ''} ${double ? 'is-double' : ''} ${landing?.id === piece.materialId ? 'is-landing' : ''} ${dragVisual?.materialId === piece.materialId ? 'is-dragging' : ''}`}
                     style={style} aria-hidden>
                     <span key={connectionFlash?.ids.includes(piece.materialId) ? connectionFlash.sequence : 0}
                       className={`rune-piece-art ${connectionFlash?.ids.includes(piece.materialId) ? 'is-connecting' : ''}`}>
-                      <RuneBlock materialId={piece.materialId} large={large} turns={piece.turns} leaderShape={leaderShape} />
+                      <RuneBlock materialId={piece.materialId} large={large} double={double} turns={piece.turns} leaderShape={leaderShape} />
                     </span>
                   </span>
                 )
@@ -446,6 +457,15 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, leade
                   </span>
                 )
               })}
+              {frameMark && <span data-rune-frame={frameMark.frame}
+                className={`rune-frame-mark ${frameCovered ? 'is-covered' : ''}`}
+                aria-label={`${STONE_FRAMES[frameMark.frame].name} 틀 각인 ${frameCovered ? '완성' : '덮기'}`}
+                style={{
+                  left: `calc(${frameMark.position[0]} * (var(--rune-cell) + var(--rune-gap)))`,
+                  top: `calc(${frameMark.position[1]} * (var(--rune-cell) + var(--rune-gap)))`,
+                }}>
+                <img src={`${import.meta.env.BASE_URL}${STONE_FRAMES[frameMark.frame].image}`} alt="" draggable={false} />
+              </span>}
               {ornament && <span key={`${ornament.kind}-${ornamentBlooming ? landing.sequence : 0}`}
                 data-rune-ornament={ornament.kind}
                 className={`rune-ornament ${ornamentCovered ? 'is-covered' : ''} ${ornamentBlooming ? 'is-blooming' : ''}`}
@@ -491,9 +511,10 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, leade
         <div className="rune-materials" aria-label="재료 블록">
           {materialIds.map((id, index) => {
             const large = id === modifierId
+            const double = id === secondaryMaterialId
             const existing = placements.find(entry => entry.materialId === id)
-            const piece = { materialId: id, anchor: [0, 0] as RunePoint, turns: existing?.turns ?? (large ? turns : 0) }
-            const bounds = boundsOf(piece, modifierId, leaderShape)
+            const piece = { materialId: id, anchor: [0, 0] as RunePoint, turns: existing?.turns ?? (large || double ? turns : 0) }
+            const bounds = boundsOf(piece, modifierId, leaderShape, secondaryMaterialId)
             const placed = Boolean(existing)
             const onTap = () => {
               if (existing) returnToTray(existing)
@@ -509,15 +530,15 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, leade
                   className={`rune-card ${selected === id ? 'is-selected' : ''} ${placed ? 'is-placed' : ''}`}>
                   <span className="rune-card-picture" aria-hidden>
                     <span className="rune-pedestal" style={{ backgroundImage: `linear-gradient(to bottom, transparent 0%, ${MATERIAL_COLOR_STOPS[id][0]}aa 100%)` }} />
-                    <RuneBlock materialId={id} large={large} turns={piece.turns} leaderShape={leaderShape}
-                      style={large && leaderShape === 'line' ? { width: `calc(var(--rune-mini) * ${bounds.width * 2 / 3})`, height: `calc(var(--rune-mini) * ${bounds.height * 2 / 3})` } : undefined}
-                      className={`rune-card-image ${large ? 'is-large' : ''} ${placed || dragVisual?.materialId === id ? 'is-hidden' : ''}`} />
+                    <RuneBlock materialId={id} large={large} double={double} turns={piece.turns} leaderShape={leaderShape}
+                      style={(large && leaderShape === 'line') || double ? { width: `calc(var(--rune-mini) * ${bounds.width})`, height: `calc(var(--rune-mini) * ${bounds.height})` } : undefined}
+                      className={`rune-card-image ${large ? 'is-large' : ''} ${double ? 'is-double' : ''} ${placed || dragVisual?.materialId === id ? 'is-hidden' : ''}`} />
                   </span>
                   <span>{nameOf(id)}</span><span className="rune-ratio">{ratios[index]}%</span>
                 </button>
-                {large && (
-                  <button type="button" className="rune-rotate rune-rotate-tray" aria-label="3칸 블록 돌리기"
-                    disabled={placed || dragVisual?.materialId === id} onClick={rotate}>회전</button>
+                {(large || double) && (
+                  <button type="button" className="rune-rotate rune-rotate-tray" aria-label={`${large ? 3 : 2}칸 블록 돌리기`}
+                    disabled={placed || dragVisual?.materialId === id} onClick={() => rotate(id)}>회전</button>
                 )}
               </div>
             )
@@ -572,7 +593,8 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, leade
         <div className="rune-drag-visual" aria-hidden style={{ left: dragVisual.x, top: dragVisual.y }}>
           {(() => {
             const large = dragVisual.materialId === modifierId
-            const bounds = boundsOf({ materialId: dragVisual.materialId, anchor: [0, 0], turns: dragVisual.turns }, modifierId, leaderShape)
+            const double = dragVisual.materialId === secondaryMaterialId
+            const bounds = boundsOf({ materialId: dragVisual.materialId, anchor: [0, 0], turns: dragVisual.turns }, modifierId, leaderShape, secondaryMaterialId)
             const cellWidth = dragVisual.cellWidth * DRAG_BLOCK_SCALE
             const cellHeight = dragVisual.cellHeight * DRAG_BLOCK_SCALE
             const columnGap = dragVisual.columnGap * DRAG_BLOCK_SCALE
@@ -583,7 +605,7 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, leade
               left: (bounds.x - dragVisual.offset[0]) * (cellWidth + columnGap) - cellWidth / 2,
               top: (bounds.y - dragVisual.offset[1]) * (cellHeight + rowGap) - cellHeight / 2,
             }
-            return <RuneBlock materialId={dragVisual.materialId} large={large} turns={dragVisual.turns} leaderShape={leaderShape} className="rune-drag-image" style={style} />
+            return <RuneBlock materialId={dragVisual.materialId} large={large} double={double} turns={dragVisual.turns} leaderShape={leaderShape} className="rune-drag-image" style={style} />
           })()}
         </div>,
         document.body,

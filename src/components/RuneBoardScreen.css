@@ -49,7 +49,9 @@ body:has(.craft-stir-screen) .dev-remote-editor {
   width: 80%;
   max-width: 480px;
   display: flex;
+  flex-direction: column;
   justify-content: center;
+  gap: 8px;
   flex-shrink: 0;
   margin-bottom: 36px;
 }
@@ -118,6 +120,19 @@ body:has(.craft-stir-screen) .dev-remote-editor {
 .rune-socket.is-removal-selected::before { background: #e6bb6f; }
 .rune-remove-hint { position: absolute; z-index: 1; top: 5%; right: 9%; display: grid; place-items: center; width: clamp(17px, 30%, 23px); aspect-ratio: 1; color: #d7c3f3; font-size: 18px; font-weight: 700; line-height: 1; text-shadow: 0 1px 3px #24152e; pointer-events: none; }
 .rune-socket.is-blocked:not(:disabled):hover .rune-remove-hint, .rune-socket.is-removal-selected .rune-remove-hint { color: #eee2ff; text-shadow: 0 0 7px #c5a5ed; }
+.rune-socket.is-required::before {
+  background: linear-gradient(145deg, #ffe08a, #f3a84d 38%, #c768a3);
+  animation: rune-required-glow 1.25s ease-in-out infinite alternate;
+}
+.rune-socket.is-required::after {
+  inset: calc(5% + var(--rune-border));
+  background: linear-gradient(145deg, #3a203b, #4e294c);
+  box-shadow: inset 0 0 10px #f6b5ff88, 0 0 8px #ffd47a;
+}
+@keyframes rune-required-glow {
+  from { filter: brightness(.9); }
+  to { filter: brightness(1.35); }
+}
 .rune-removed-cell { position: absolute; z-index: 4; width: var(--rune-cell); height: var(--rune-cell); pointer-events: none; animation: rune-cell-remove 480ms ease-in forwards; }
 .rune-removed-cell::before, .rune-removed-cell::after { content: ''; position: absolute; clip-path: polygon(var(--rune-cut) 0, calc(100% - var(--rune-cut)) 0, 100% var(--rune-cut), 100% calc(100% - var(--rune-cut)), calc(100% - var(--rune-cut)) 100%, var(--rune-cut) 100%, 0 calc(100% - var(--rune-cut)), 0 var(--rune-cut)); }
 .rune-removed-cell::before { inset: 5%; background: linear-gradient(145deg, #553d63, #2c203c); }
@@ -304,6 +319,24 @@ body:has(.craft-stir-screen) .dev-remote-editor {
   flex-shrink: 0;
 }
 
+.rune-frame-mark {
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: var(--rune-cell);
+  height: var(--rune-cell);
+  pointer-events: none;
+}
+.rune-frame-mark img {
+  width: 78%;
+  height: 78%;
+  object-fit: contain;
+  filter: brightness(0) invert(1) drop-shadow(0 0 4px #ffe09a);
+  opacity: .38;
+}
+.rune-frame-mark.is-covered img { opacity: 1; }
+
 .rune-card-slot {
   --rune-mini: clamp(30px, min(10vw, 5.5dvh), 48px);
   position: relative;
@@ -353,6 +386,7 @@ body:has(.craft-stir-screen) .dev-remote-editor {
   filter: drop-shadow(3px 5px 3px #100817aa);
 }
 .rune-card-image.is-large { width: calc(var(--rune-mini) * 2); height: calc(var(--rune-mini) * 2); }
+.rune-card-image.is-double { width: calc(var(--rune-mini) * 2); }
 .rune-card-image.is-hidden { visibility: hidden; }
 .rune-ratio { color: #e0c3c6; font-size: 13px; }
 .rune-message { min-height: 24px; padding: 5px 0; color: #f5c2c7; font-size: 12px; text-align: center; }

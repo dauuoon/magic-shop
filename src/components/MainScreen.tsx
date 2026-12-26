@@ -15,6 +15,7 @@ import AnimatedNumber from './AnimatedNumber'
 import { playCoinSound } from '../lib/coinSound'
 import Mailbox, { playMailboxSound } from './Mailbox'
 import PersonGiftVisit from './PersonGiftVisit'
+import './MainScreen.css'
 
 export default function MainScreen() {
   const a = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`
@@ -26,6 +27,8 @@ export default function MainScreen() {
   const seenAuctionItemIds = useAppStore(s => s.seenAuctionItemIds)
   const rowenRequest = useAppStore(s => s.rowen.request)
   const rowenGift = useAppStore(s => s.rowen.gift)
+  const chapterOne = useAppStore(s => s.chapterOne)
+  const startChapterOne = useAppStore(s => s.startChapterOne)
   const mail = useAppStore(s => s.mail)
   const rowenNoticePending = useAppStore(s => s.rowenNoticePending)
   const tutorialCompleted = useAppStore(s => s.tutorialCompleted)
@@ -50,7 +53,8 @@ export default function MainScreen() {
   const isCompactViewport = viewportWidth <= 360
   const [menuOpen, setMenuOpen] = useState(false)
   const [rowenVisitOpen, setRowenVisitOpen] = useState(false)
-  const [rowenEntry, setRowenEntry] = useState<'menu' | 'event'>('menu')
+  const [rowenEntry, setRowenEntry] = useState<'menu' | 'event' | 'chapter'>('menu')
+  const [chapterOneError, setChapterOneError] = useState('')
   const [mailOpen, setMailOpen] = useState(false)
   const [personVisitId, setPersonVisitId] = useState<string | null>(null)
   const mailDay = gameDay.date
@@ -107,6 +111,25 @@ export default function MainScreen() {
   useEffect(() => {
     if (customPageId && customPageId !== '__game_main__' && !sceneProject.pages.some(page => page.id === customPageId)) setCustomPageId(null)
   }, [customPageId, sceneProject])
+
+  useEffect(() => {
+    if (!tutorialCompleted || chapterOne.phase !== 'notStarted') return
+    const result = startChapterOne()
+    if (!result.ok) {
+      console.error('제1장을 시작하지 못했습니다.')
+      setChapterOneError('제1장 진행 상황을 저장하지 못했어요. 다시 시도해 주세요.')
+    } else {
+      setChapterOneError('')
+      setRowenEntry('chapter')
+      setRowenVisitOpen(true)
+    }
+  }, [tutorialCompleted, chapterOne.phase, startChapterOne])
+
+  useEffect(() => {
+    if (screen !== 'main' || !['welcome', 'request', 'intro', 'delivery'].includes(chapterOne.phase)) return
+    setRowenEntry('chapter')
+    setRowenVisitOpen(true)
+  }, [screen, chapterOne.phase])
 
   useEffect(() => {
     const onDoc = (e: MouseEvent) => {
@@ -186,7 +209,7 @@ export default function MainScreen() {
       <SideActions>
         <SideActionPanel compact={isCompactViewport}>
           <SideActionButton label="우편" icon="assets/particle/post_icon.png" badge={Boolean(rowenRequest || rowenGift) || hasUnreadMail} compact={isCompactViewport} suppressTapSfx onClick={() => { playMailboxSound('merchant_open'); setRowenEntry('menu'); setRowenVisitOpen(true) }} />
-          <SideActionButton label="감정" icon="assets/particle/magnific_icon.png" badge={hasUnappraisedStone} compact={isCompactViewport} onClick={() => openTrade('sale', 'main')} />
+          <SideActionButton label="감정" icon="assets/particle/magnific_icon.png" badge={hasUnappraisedStone || chapterOne.phase === 'clues'} compact={isCompactViewport} onClick={() => openTrade('sale', 'main')} />
           <SideActionButton label="경매" icon="assets/particle/auction_icon.png" badge={hasUnseenAuctionStone} compact={isCompactViewport} onClick={() => openTrade('auction', 'main')} />
         </SideActionPanel>
       </SideActions>
@@ -199,8 +222,8 @@ export default function MainScreen() {
           if (gameDayError) setDayNotice(ensureGameDay().ok ? '일차를 저장했어요.' : '일차를 저장하지 못했어요.')
           else if (gameDay.pending) restoreDayResult()
           else setDayNotice(advanceGameDay(gameDay.day).ok ? '' : '다음 날을 저장하지 못했어요.')
-        }} className="flex h-[80px] w-[80px] flex-col items-center justify-center rounded-full border border-[#d0b777] text-white shadow-[inset_0_2px_5px_rgba(238,218,158,0.5),0_0_18px_rgba(151,111,47,0.38),0_4px_12px_rgba(0,0,0,0.4)]" style={{ background: 'radial-gradient(circle at 35% 20%, #e9d08d 0%, #b08342 31%, #74471f 72%, #422a18 100%)' }}>
-          <span className="inline-block -translate-y-[1px] text-[38px] leading-none text-white drop-shadow-[0_1px_3px_rgba(35,22,12,0.8)]">▶</span>
+        }} className="next-day-button flex h-[80px] w-[80px] flex-col items-center justify-center rounded-full border text-white">
+          <span className="next-day-play-icon inline-block -translate-y-[3px] text-[38px] leading-none text-white drop-shadow-[0_1px_3px_rgba(35,22,12,0.8)]">▶</span>
           <span className="mt-1 text-[11px] font-bold leading-none text-white drop-shadow-[0_1px_2px_rgba(35,22,12,0.8)]">다음 날</span>
         </button>
         {dayNotice && <span role="status" className="absolute bottom-full right-0 mb-2 whitespace-nowrap rounded-lg bg-[#1a1021]/90 px-3 py-2 text-xs text-[#f5dfb6]">{dayNotice}</span>}
@@ -448,8 +471,9 @@ export default function MainScreen() {
       <AnimatePresence>
         {mailOpen && <Mailbox key="mailbox" onClose={() => setMailOpen(false)} onOpenRowen={() => { setMailOpen(false); setRowenEntry('event'); setRowenVisitOpen(true) }} />}
       </AnimatePresence>
+      {chapterOneError && <p role="alert" className="absolute bottom-4 left-4 right-4 z-[95] rounded-lg bg-[#291b25] p-3 text-sm text-[#ffb5a8]">{chapterOneError}</p>}
       <RowenVisit open={rowenVisitOpen} setOpen={setRowenVisitOpen} entry={rowenEntry} hasArrivedMail={hasArrivedMail} hasUnreadMail={hasUnreadMail}
-        blocked={Boolean(personVisitId) || mailOpen}
+        blocked={Boolean(personVisitId) || mailOpen || chapterOne.phase !== 'complete'}
         onAutoVisit={() => { setRowenEntry('event'); setRowenVisitOpen(true) }}
         onOpenMailbox={() => { playMailboxSound('paper'); setRowenVisitOpen(false); setMailOpen(true) }}
         onReward={(from, source) => animateCoinGain(from, source)} />

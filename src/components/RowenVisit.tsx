@@ -5,11 +5,13 @@ import { STONE_FRAMES } from '../data/itemCrafting'
 import { ROWEN, ROWEN_MATERIAL_REWARD, ROWEN_REWARD } from '../data/rowen'
 import type { RowenGift } from '../data/rowen'
 import { CRAFTING_MATERIALS } from '../data/items'
+import { BUYERS } from '../data/trade'
 import { SPIRIT_RARITY_TOKENS } from '../data/rarity'
 import CraftedItemIcon from './CraftedItemIcon'
 import { FramePreferenceIcon } from './StoneAppraisalCard'
 import AppraiserAffinityHearts from './AppraiserAffinityHearts'
 import './BidderIdleSprite.css'
+import './AppraiserIdleSprite.css'
 import './RowenVisit.css'
 
 const STONE_DIALOGUES = [
@@ -23,6 +25,15 @@ const MATERIAL_DIALOGUES = [
   ['“배달을 마치고 선물을 전하려고요.', '길에서 찾으려니 쉽지 않더라고요.', '를 부탁드려도 될까요?”'],
 ]
 const COMPLETED_DIALOGUE = '“고맙습니다! 소중히 전해 드릴게요.”'
+const CHAPTER_ONE_INTRO = [
+  '숲의 오래된 우편함에서 편지를 찾았어요. 받는 사람 이름이 없는데, 봉인은 아직 남아 있어요.',
+  '표식이 무엇인지 감정사들에게 물어봐 주세요. 편지를 보여 주면 알 수 있을지도 몰라요.',
+]
+const CHAPTER_ONE_WELCOME = '“안녕하세요. 마을과 숲 사이를 오가며 편지를 배달하는 로웬이에요. 처음 뵙네요.”'
+const CHAPTER_ONE_REQUEST = '“편지를 묶을 준비물이 모자라서요. 꽃 한 송이를 나눠 주실 수 있을까요?”'
+const CHAPTER_ONE_WAITING = '“고마워요. 편지를 정리한 뒤 다시 찾아올게요. 하루만 기다려 주세요.”'
+const CHAPTER_ONE_DELIVERY = '별 재료를 중심으로 만든 마법석을 가져오셨군요. 편지와 함께 살펴볼게요.'
+const CHAPTER_ONE_COMPLETE = '봉인 안쪽에 글씨가 남아 있었어요. 다음 표식은 바람의 협곡에 있다는 내용이에요.'
 
 function RowenDialogueLine({ text, highlightedPrefix = '' }: { text: string; highlightedPrefix?: string }) {
   const [visibleCount, setVisibleCount] = useState(0)
@@ -53,7 +64,7 @@ function RowenDialogueLine({ text, highlightedPrefix = '' }: { text: string; hig
 export default function RowenVisit({ open, setOpen, entry, hasArrivedMail, hasUnreadMail, onAutoVisit, onOpenMailbox, onReward, blocked = false }: {
   open: boolean
   setOpen: (open: boolean) => void
-  entry: 'menu' | 'event'
+  entry: 'menu' | 'event' | 'chapter'
   hasArrivedMail: boolean
   hasUnreadMail: boolean
   onAutoVisit: () => void
@@ -73,17 +84,24 @@ export default function RowenVisit({ open, setOpen, entry, hasArrivedMail, hasUn
   const pendingLevelUp = useAppStore(state => state.pendingLevelUp)
   const dayTransition = useAppStore(state => state.dayTransition)
   const ticketRewardPending = useAppStore(state => state.ticketRewardQueue.length > 0)
+  const chapterOne = useAppStore(state => state.chapterOne)
   const screen = useAppStore(state => state.screen)
+  const setScreen = useAppStore(state => state.setScreen)
+  const openTrade = useAppStore(state => state.openTrade)
   const tryVisit = useAppStore(state => state.tryRowenVisit)
   const rowenNoticePending = useAppStore(state => state.rowenNoticePending)
   const acknowledgeVisit = useAppStore(state => state.acknowledgeRowenVisit)
   const markMet = useAppStore(state => state.markRowenMet)
   const completeRequest = useAppStore(state => state.completeRowenRequest)
+  const acceptChapterOneLetter = useAppStore(state => state.acceptChapterOneLetter)
+  const beginChapterOneRequest = useAppStore(state => state.beginChapterOneRequest)
+  const completeChapterOneIntroRequest = useAppStore(state => state.completeChapterOneIntroRequest)
+  const completeChapterOneDelivery = useAppStore(state => state.completeChapterOneDelivery)
   const claimGift = useAppStore(state => state.claimRowenGift)
   const attempted = useRef(false)
   const [completed, setCompleted] = useState(false)
   const [completedReward, setCompletedReward] = useState(ROWEN_REWARD)
-  const [view, setView] = useState<'menu' | 'dialogue' | 'request' | 'gift'>('dialogue')
+  const [view, setView] = useState<'menu' | 'dialogue' | 'request' | 'gift' | 'chapter'>('dialogue')
   const [receivedGift, setReceivedGift] = useState<RowenGift | null>(null)
   const [dialoguePage, setDialoguePage] = useState(0)
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null)
@@ -91,6 +109,7 @@ export default function RowenVisit({ open, setOpen, entry, hasArrivedMail, hasUn
   const canShowVisit = tutorialCompleted && screen === 'main' && !showLevelUpPopup
     && !pendingLevelUp && dayTransition === null && !ticketRewardPending && !blocked
   const request = rowen.request
+  const chapterItem = chapterOne.craftedItemId ? craftedItems[chapterOne.craftedItemId] : undefined
   const previousRequest = useRef(request)
   const requestIntroViewed = useRef(Boolean(request && !rowenNoticePending))
 
@@ -107,7 +126,8 @@ export default function RowenVisit({ open, setOpen, entry, hasArrivedMail, hasUn
     if (!open) return
     setCompleted(false)
     setCompletedReward(ROWEN_REWARD)
-    setView(entry === 'menu' ? 'menu' : rowen.gift ? 'gift' : requestIntroViewed.current ? 'request' : 'dialogue')
+    if (entry === 'chapter') setDialoguePage(0)
+    setView(entry === 'chapter' ? 'chapter' : entry === 'menu' ? 'menu' : rowen.gift ? 'gift' : requestIntroViewed.current ? 'request' : 'dialogue')
     setReceivedGift(null)
     setSelectedItemId(null)
     setError('')
@@ -150,12 +170,66 @@ export default function RowenVisit({ open, setOpen, entry, hasArrivedMail, hasUn
   const giftName = gift?.kind === 'auctionTicket' ? '경매권 1장'
     : gift ? `${CRAFTING_MATERIALS.find(item => item.id === gift.materialId)?.name ?? gift.materialId} ${gift.amount}개` : ''
   const advanceDialogue = () => {
+    if (view === 'chapter') {
+      if (chapterOne.phase !== 'intro') return
+      const lastPage = chapterOne.phase === 'intro' ? CHAPTER_ONE_INTRO.length - 1 : 0
+      setDialoguePage(page => Math.min(lastPage, page + 1))
+      return
+    }
     if (dialoguePage < 2) {
       setDialoguePage(page => Math.min(2, page + 1))
       return
     }
     requestIntroViewed.current = true
     setView('request')
+  }
+
+  const actOnChapterOne = () => {
+    if (chapterOne.phase === 'welcome') {
+      const result = beginChapterOneRequest()
+      if (!result.ok) setError(result.reason === 'storage' ? '부탁을 저장하지 못했어요. 다시 시도해 주세요.' : '지금은 부탁을 들을 수 없어요.')
+      else { setDialoguePage(0); setError('') }
+      return
+    }
+    if (chapterOne.phase === 'request') {
+      const previousCoins = useAppStore.getState().coins
+      const result = completeChapterOneIntroRequest()
+      if (!result.ok) {
+        setError(result.reason === 'storage' ? '재료 전달을 저장하지 못했어요. 다시 시도해 주세요.'
+          : result.reason === 'insufficientMaterial' ? '꽃이 부족해요. 꽃을 준비해 다시 와 주세요.' : '지금은 재료를 전달할 수 없어요.')
+        return
+      }
+      onReward(previousCoins, rewardRef.current)
+      setError('')
+      return
+    }
+    if (chapterOne.phase === 'waiting') {
+      setOpen(false)
+      return
+    }
+    if (chapterOne.phase === 'intro') {
+      const result = acceptChapterOneLetter()
+      if (!result.ok) {
+        setError(result.reason === 'storage' ? '편지 확인을 저장하지 못했어요. 다시 시도해 주세요.' : '지금은 편지를 확인할 수 없어요.')
+        return
+      }
+      setOpen(false)
+      openTrade('sale', 'main')
+      return
+    }
+    if (chapterOne.phase === 'delivery') {
+      const result = completeChapterOneDelivery()
+      if (!result.ok) {
+        setError(result.reason === 'storage' ? '마법석 전달을 저장하지 못했어요. 다시 시도해 주세요.' : '전달할 마법석이 없어요.')
+        return
+      }
+      setError('')
+      return
+    }
+    if (chapterOne.phase === 'complete') {
+      setOpen(false)
+      setScreen('expedition')
+    }
   }
 
   const receiveGift = () => {
@@ -185,7 +259,7 @@ export default function RowenVisit({ open, setOpen, entry, hasArrivedMail, hasUn
 
   return <>
     {error && !open && <div role="alert" className="absolute bottom-4 left-4 right-4 z-[25] rounded-lg bg-[#291b25] p-3 text-sm text-[#ffb5a8]">{error}</div>}
-    {open && view !== 'menu' && !request && !completed && !gift && <div className="absolute inset-0 z-[70] flex items-center justify-center bg-black/70 px-6" role="dialog" aria-modal="true" aria-labelledby="request-empty-title">
+    {open && view !== 'menu' && view !== 'chapter' && !request && !completed && !gift && <div className="absolute inset-0 z-[70] flex items-center justify-center bg-black/70 px-6" role="dialog" aria-modal="true" aria-labelledby="request-empty-title">
       <div className="w-full max-w-[320px] rounded-2xl border border-[#d6b77a88] bg-[#23182a] p-5 text-center text-[#ffe4b6]">
         <h2 id="request-empty-title" className="text-lg font-semibold">의뢰 우편</h2>
         <p className="mt-3 text-sm">아직 도착한 의뢰가 없어요.</p>
@@ -193,8 +267,8 @@ export default function RowenVisit({ open, setOpen, entry, hasArrivedMail, hasUn
       </div>
     </div>}
     <AnimatePresence>
-    {open && (view === 'menu' || request || completed || gift) && <motion.div key="rowen-visit" className="rowen-visit-overlay" role="dialog" aria-modal="true" aria-labelledby="rowen-visit-title"
-      onClick={view === 'dialogue' ? advanceDialogue : undefined}
+    {open && (view === 'menu' || view === 'chapter' || request || completed || gift) && <motion.div key="rowen-visit" className="rowen-visit-overlay" role="dialog" aria-modal="true" aria-labelledby="rowen-visit-title"
+      onClick={view === 'dialogue' || view === 'chapter' ? advanceDialogue : undefined}
       initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reducedMotion ? 0 : .3 }}>
       <motion.header className="rowen-visit-header"
         initial={{ opacity: 0, scale: reducedMotion ? 1 : .9 }} animate={{ opacity: 1, scale: 1 }}
@@ -204,7 +278,12 @@ export default function RowenVisit({ open, setOpen, entry, hasArrivedMail, hasUn
           <img src={`${import.meta.env.BASE_URL}${gift.kind === 'auctionTicket' ? 'assets/particle/ticket.png' : `assets/item/it/it_${gift.materialId}.png`}`} alt="" draggable={false} />
           <span>{giftName}{receivedGift && ' 획득'}</span>
         </p>}
-        {view !== 'menu' && view !== 'gift' && <p ref={rewardRef} className="rowen-visit-reward">
+        {view === 'chapter' && chapterOne.phase === 'request' && <p ref={rewardRef} className="rowen-visit-reward">
+          <span>보상</span>
+          <img src={`${import.meta.env.BASE_URL}assets/particle/money.png`} alt="골드" draggable={false} />
+          <span>{ROWEN_MATERIAL_REWARD}</span>
+        </p>}
+        {view !== 'menu' && view !== 'gift' && view !== 'chapter' && <p ref={rewardRef} className="rowen-visit-reward">
           {!completed && <span>보상</span>}
           <img src={`${import.meta.env.BASE_URL}assets/particle/money.png`} alt="골드" draggable={false} />
           <span>{completed ? completedReward : reward}{completed && ' 획득'}</span>
@@ -221,6 +300,9 @@ export default function RowenVisit({ open, setOpen, entry, hasArrivedMail, hasUn
         <img src={`${import.meta.env.BASE_URL}assets/background/event_back.png`} alt="" className="rowen-visit-background" draggable={false} />
         <strong className="rowen-visit-name">{ROWEN.name}</strong>
         {view === 'menu' && <div className="rowen-visit-menu">
+          {chapterOne.phase !== 'notStarted' && chapterOne.phase !== 'complete' && <button type="button" onClick={() => { setView('chapter'); setDialoguePage(0) }}>
+            제1장 이어서 보기
+          </button>}
           <button type="button" onClick={() => setView(requestIntroViewed.current ? 'request' : 'dialogue')} disabled={!request}>
             {request && <span className="rowen-visit-menu-badge" role="img" aria-label="새 부탁">!</span>}
             로웬의 부탁{!request && <small>진행 중인 부탁 없음</small>}
@@ -240,6 +322,30 @@ export default function RowenVisit({ open, setOpen, entry, hasArrivedMail, hasUn
               text={receivedGift ? '“마음에 들었으면 좋겠어요. 다음에 또 만나요!”' : `“늘 도와주셔서 고마워요. ${giftName}, 선물로 준비했어요.”`} />
               {error && <p role="alert" className="mt-1 text-xs text-[#8b221d]">{error}</p>}</>
             : completed ? <RowenDialogueLine key="completed" text={COMPLETED_DIALOGUE} />
+            : view === 'chapter' ? <>
+              <RowenDialogueLine key={`chapter-${chapterOne.phase}-${dialoguePage}`}
+                text={chapterOne.phase === 'welcome' ? CHAPTER_ONE_WELCOME
+                  : chapterOne.phase === 'request' ? CHAPTER_ONE_REQUEST
+                    : chapterOne.phase === 'waiting' ? CHAPTER_ONE_WAITING
+                      : chapterOne.phase === 'intro' ? CHAPTER_ONE_INTRO[Math.min(dialoguePage, CHAPTER_ONE_INTRO.length - 1)]
+                        : chapterOne.phase === 'delivery' ? CHAPTER_ONE_DELIVERY : CHAPTER_ONE_COMPLETE} />
+              {chapterOne.phase === 'request' && <div className="rowen-visit-request">
+                <span className="inline-flex items-center gap-2 text-sm font-bold">
+                  <img className="h-6 w-6 object-contain" src={`${import.meta.env.BASE_URL}assets/item/it/it_flower.png`} alt="" />
+                  꽃 1개 · 보유 {inventory.flower ?? 0}개
+                </span>
+              </div>}
+              {chapterOne.phase === 'intro' && dialoguePage === 1 && <div className="rowen-chapter-people" aria-label="감정사">
+                {(['serena', 'edwin'] as const).map(person => <span key={person}>
+                  <span className={`appraiser-idle-sprite is-${person}`} style={{ backgroundImage: `url("${import.meta.env.BASE_URL}${BUYERS[person].idlePortrait}")` }} />
+                  {BUYERS[person].name}
+                </span>)}
+              </div>}
+              {chapterOne.phase === 'delivery' && chapterItem && <CraftedItemIcon materialIds={chapterItem.craftedMaterialIds}
+                modifierMaterialId={chapterItem.modifierMaterialId} liquidSnapshot={chapterItem.liquidSnapshot}
+                frame={chapterItem.frame} runeBoard={chapterItem.runeBoard} ornamentPosition={chapterItem.ornamentPosition}
+                glowType={chapterItem.glowType} glowPoints={chapterItem.glowPoints} className="mt-1 h-10 w-10 self-center" />}
+            </>
             : view === 'request' && request ? <div className="rowen-visit-request">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[15px] font-bold">
                 {stoneRequest ? <span className="inline-flex items-center gap-1">
@@ -268,9 +374,20 @@ export default function RowenVisit({ open, setOpen, entry, hasArrivedMail, hasUn
           {!completed && view === 'dialogue' && (dialoguePage < 2
               ? <button type="button" className="rowen-visit-next" aria-label="다음 대사" onClick={event => { event.stopPropagation(); advanceDialogue() }}><span aria-hidden="true">&gt;</span></button>
               : <button type="button" className="rowen-visit-next" aria-label="의뢰 확인" onClick={event => { event.stopPropagation(); advanceDialogue() }}><span aria-hidden="true">&gt;</span></button>)}
+          {view === 'chapter' && chapterOne.phase === 'intro' && dialoguePage < CHAPTER_ONE_INTRO.length - 1
+            && <button type="button" className="rowen-visit-next" aria-label="다음 대사" onClick={event => { event.stopPropagation(); advanceDialogue() }}><span aria-hidden="true">&gt;</span></button>}
+          {error && view === 'chapter' && <p role="alert" className="mt-1 text-xs text-[#8b221d]">{error}</p>}
         </div>
         <div className="rowen-visit-actions">
-          {view === 'gift' ? <button type="button" onClick={receivedGift ? () => setOpen(false) : receiveGift}>{receivedGift ? '확인' : '선물 받기'}</button>
+          {view === 'chapter' ? <button type="button" onClick={event => { event.stopPropagation(); actOnChapterOne() }}>
+            {chapterOne.phase === 'welcome' ? '부탁을 들어본다'
+              : chapterOne.phase === 'request' ? '꽃 1개 건네기'
+                : chapterOne.phase === 'waiting' ? '확인'
+                  : chapterOne.phase === 'intro' ? '편지를 살펴본다'
+                    : chapterOne.phase === 'delivery' ? '마법석을 전달한다'
+                      : '바람의 협곡 확인'}
+          </button>
+            : view === 'gift' ? <button type="button" onClick={receivedGift ? () => setOpen(false) : receiveGift}>{receivedGift ? '확인' : '선물 받기'}</button>
             : completed
             ? <button type="button" onClick={() => setOpen(false)}>확인</button>
             : view === 'request' && materialRequest ? <button type="button" disabled={materialCount < materialRequest.amount}

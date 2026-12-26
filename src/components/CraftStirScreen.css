@@ -106,44 +106,6 @@
 .stone-powder-message { margin: 4px 0; color: #ffb9b9; font-size: 12px; }
 .stone-powder-choice:focus-visible, .stone-powder-clear:focus-visible { outline: 3px solid #ffe4ad; outline-offset: 2px; }
 
-.frame-picker-options {
-  display: flex;
-  justify-content: center;
-  gap: 8px;
-}
-
-.frame-picker-option {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  width: min(23%, 96px);
-  min-height: 92px;
-  padding: 5px;
-  border: 2px solid #58345f;
-  border-radius: 12px;
-  background: rgba(19, 10, 26, 0.45);
-  color: #e9ceb4;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.frame-picker-option[aria-pressed="true"] {
-  border-color: #f2d5b3;
-  box-shadow: 0 0 8px #f4cba733;
-}
-
-.frame-picker-option-preview {
-  width: 100%;
-  max-width: 68px;
-  aspect-ratio: 1;
-}
-
-.frame-picker-option[aria-pressed="false"] {
-  color: #b7a29d;
-}
-
 .frame-picker-confirm {
   width: 100%;
   height: 50px;
@@ -159,7 +121,6 @@
 .frame-picker-back { display: block; margin: 8px auto 0; padding: 8px 12px; border: 0; background: transparent; color: inherit; font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
 
 .frame-picker-close:focus-visible,
-.frame-picker-option:focus-visible,
 .frame-picker-confirm:focus-visible {
   outline: 3px solid #ffe4ad;
   outline-offset: 3px;

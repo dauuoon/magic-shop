@@ -10,7 +10,8 @@ import ParticlesCanvas from './ParticlesCanvas'
 import TopBar from './TopBar'
 import CraftStirScreen from './CraftStirScreen'
 import RuneBoardScreen from './RuneBoardScreen'
-import { createRunePuzzle, evaluateCraftBoard } from '../lib/runeBoard'
+import ChapterOneQuest from './ChapterOneQuest'
+import { createRunePuzzle, evaluateCraftBoard, getSecondPriorityMaterialId } from '../lib/runeBoard'
 import { rollMagicStoneTarget } from '../data/magicStoneBalance'
 import type { RuneBoard, RuneLeaderShape, RunePuzzle } from '../lib/runeBoard'
 import type { OrnamentPosition } from '../data/stoneOrnaments'
@@ -39,6 +40,7 @@ export default function CraftScreen() {
   const craftLockRef = useRef(false)
   const a = (path: string) => `${import.meta.env.BASE_URL}${path.replace(/^\//, '')}`
   const selectedMaterialIds = selectedSlots.filter((id): id is string => Boolean(id))
+  const secondaryId = modifierId ? getSecondPriorityMaterialId(selectedMaterialIds, ratios, modifierId) : undefined
   const craftNamePreview = getCraftNamePreview(selectedMaterialIds, ratios)
   const confirmedName = selectedSlots[0] && selectedSlots[1] && selectedSlots[2] && modifierId
     ? createCraftedItem([selectedSlots[0], selectedSlots[1], selectedSlots[2]], ratios, Math.random, modifierId)?.name
@@ -124,9 +126,9 @@ export default function CraftScreen() {
   if (stage === 'board') {
     const [first, second, third] = selectedSlots
     if (first && second && third && modifierId && leaderShape && runePuzzle) return <RuneBoardScreen
-      materialIds={[first, second, third]} ratios={ratios} modifierId={modifierId} leaderShape={leaderShape}
-      openCells={runePuzzle.openCells} marks={runePuzzle.marks} size={runePuzzle.size} ornament={runePuzzle.ornament} powder={runePuzzle.powder}
-      initialBoard={draft ? evaluateCraftBoard(draft.placements, modifierId, leaderShape, runePuzzle) : runeBoard}
+      materialIds={[first, second, third]} ratios={ratios} modifierId={modifierId} secondaryId={secondaryId} leaderShape={leaderShape}
+      openCells={runePuzzle.openCells} marks={runePuzzle.marks} frameMark={runePuzzle.frameMark} size={runePuzzle.size} ornament={runePuzzle.ornament} powder={runePuzzle.powder}
+      initialBoard={draft ? evaluateCraftBoard(draft.placements, modifierId, leaderShape, runePuzzle, secondaryId) : runeBoard}
       onRemoveBlockedCell={point => {
         const result = removeCraftBlockedCell(point)
         if (result.ok) setRunePuzzle(useAppStore.getState().craftDraft!.puzzle)
@@ -135,7 +137,8 @@ export default function CraftScreen() {
       onPlacementsChange={placements => {
         const current = useAppStore.getState().craftDraft
         if (!current) { console.error('진행 중인 세공판을 찾지 못했습니다.'); return false }
-        const board = evaluateCraftBoard(placements, current.modifierId, current.leaderShape, current.puzzle)
+        const nextSecondaryId = getSecondPriorityMaterialId(current.materialIds, current.ratios, current.modifierId)
+        const board = evaluateCraftBoard(placements, current.modifierId, current.leaderShape, current.puzzle, nextSecondaryId)
         const glowPaint = 'powder' in current.puzzle && (current.glowPaint?.points.length ?? 0) > (board.powderAmount ?? 0)
           ? null : current.glowPaint
         return saveCraftDraft({ ...current, placements, glowPaint }).ok
@@ -146,12 +149,13 @@ export default function CraftScreen() {
 
   if (stage === 'stir') {
     const [first, second, third] = selectedSlots
-    if (first && second && third && modifierId && targetTenths !== null) {
+    if (first && second && third && modifierId && targetTenths !== null && draft?.puzzle.frameMark) {
       return (
         <CraftStirScreen
           materialIds={[first, second, third]}
           ratios={ratios}
           targetTenths={targetTenths}
+          frame={draft.puzzle.frameMark.frame}
           runeBoard={runeBoard ?? undefined}
           initialGlowPaint={draft?.glowPaint ?? null}
           onGlowPaintChange={glowPaint => {
@@ -185,6 +189,7 @@ export default function CraftScreen() {
       </div>
       <div className="absolute inset-0 bg-black/25" />
       <TopBar onBack={() => setScreen('main')} />
+      <ChapterOneQuest />
       {craftError && <p role="alert" className="absolute bottom-1 left-4 right-4 z-20 text-center text-xs text-red-200">{craftError}</p>}
       <div className="absolute inset-0 z-[3] opacity-60 pointer-events-none">
         <ParticlesCanvas density={0.00007} baseAlpha={0.2} swingAlpha={0.7} sizeScale={1.35} />

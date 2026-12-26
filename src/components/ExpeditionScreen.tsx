@@ -34,6 +34,7 @@ export default function ExpeditionScreen() {
   const isViewportHeight800 = useSceneViewportHeight() === 800
   const setScreen = useAppStore(s => s.setScreen)
   const level = useAppStore(s => s.level)
+  const chapterOneComplete = useAppStore(s => s.chapterOne.phase === 'complete')
   const mana = useAppStore(s => s.mana)
   const maxMana = useAppStore(s => s.maxMana)
   const manaUpdatedAt = useAppStore(s => s.manaUpdatedAt)
@@ -46,7 +47,7 @@ export default function ExpeditionScreen() {
   const [entryTarget, setEntryTarget] = useState<EntryTarget | null>(null)
   const entryActionLockRef = useRef(false)
   const a = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`
-  const isUnlocked = (stage: number) => level >= DUNGEONS[stage - 1]?.unlockLv
+  const isUnlocked = (stage: number) => level >= DUNGEONS[stage - 1]?.unlockLv || (stage === 2 && chapterOneComplete)
   const hasMana = mana > 0
   const playLockSfx = () => {
     try {

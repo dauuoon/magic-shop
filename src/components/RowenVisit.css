@@ -271,6 +271,30 @@ body:has(.rowen-visit-overlay) .dev-remote-panel {
   gap: 2px;
 }
 
+.rowen-chapter-people {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 6px;
+}
+.rowen-chapter-people > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #563b37;
+  font-size: 12px;
+  font-weight: 700;
+}
+.rowen-chapter-people .appraiser-idle-sprite {
+  display: block;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  border-radius: 50%;
+  background-color: #f1d2a8;
+  box-shadow: 0 0 0 1px #825a4a66;
+}
+
 .rowen-visit-items {
   min-height: 0;
   overflow-y: auto;

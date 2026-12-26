@@ -6,13 +6,13 @@ const cellsTouch = (first: RunePoint[], second: RunePoint[]) =>
     Math.abs(x - otherX) + Math.abs(y - otherY) === 1))
 
 export function getNewRuneConnections(
-  placements: RunePlacement[], piece: RunePlacement, leaderId: string, leaderShape: RuneLeaderShape,
+  placements: RunePlacement[], piece: RunePlacement, leaderId: string, leaderShape: RuneLeaderShape, secondaryId?: string,
 ): string[] {
   const previous = placements.find(entry => entry.materialId === piece.materialId)
-  const cells = runeCells(piece, leaderId, leaderShape)
-  const previousCells = previous && runeCells(previous, leaderId, leaderShape)
+  const cells = runeCells(piece, leaderId, leaderShape, secondaryId)
+  const previousCells = previous && runeCells(previous, leaderId, leaderShape, secondaryId)
   return placements.filter(entry => entry.materialId !== piece.materialId).filter(entry => {
-    const otherCells = runeCells(entry, leaderId, leaderShape)
+    const otherCells = runeCells(entry, leaderId, leaderShape, secondaryId)
     return cellsTouch(cells, otherCells) && (!previousCells || !cellsTouch(previousCells, otherCells))
   }).map(entry => entry.materialId)
 }
@@ -24,10 +24,12 @@ export function getRuneConnectionScore(board: unknown): 0 | 1 | 2 {
     || !('size' in board) || !Number.isSafeInteger(board.size) || (board.size as number) < 1) return 0
 
   const version = 'version' in board ? board.version : undefined
-  if (version !== undefined && version !== 2 && version !== 3 && version !== 4 && version !== 5 && version !== 6) return 0
+  if (version !== undefined && version !== 2 && version !== 3 && version !== 4 && version !== 5 && version !== 6 && version !== 7) return 0
   const leaderId = version === undefined ? undefined : 'leaderId' in board ? board.leaderId : undefined
   if (version !== undefined && (typeof leaderId !== 'string' || !leaderId)) return 0
-  const leaderShape = version === 4 || version === 5 || version === 6 ? ('leaderShape' in board ? board.leaderShape : undefined) : 'corner'
+  const secondaryId = version === 7 && 'secondaryId' in board ? board.secondaryId : undefined
+  if (version === 7 && (typeof secondaryId !== 'string' || !secondaryId || secondaryId === leaderId)) return 0
+  const leaderShape = version === 4 || version === 5 || version === 6 || version === 7 ? ('leaderShape' in board ? board.leaderShape : undefined) : 'corner'
   if (leaderShape !== 'corner' && leaderShape !== 'line') return 0
 
   const ids = new Set<string>()
@@ -40,7 +42,7 @@ export function getRuneConnectionScore(board: unknown): 0 | 1 | 2 {
       || (!leaderId && raw.materialId in RUNE_SHAPES && !Object.prototype.hasOwnProperty.call(RUNE_SHAPES, raw.materialId))) return 0
     ids.add(raw.materialId)
     const placement: RunePlacement = { materialId: raw.materialId, anchor: [raw.anchor[0], raw.anchor[1]], turns: raw.turns }
-    const cells = runeCells(placement, leaderId as string | undefined, leaderShape as RuneLeaderShape)
+    const cells = runeCells(placement, leaderId as string | undefined, leaderShape as RuneLeaderShape, secondaryId as string | undefined)
     for (const [x, y] of cells) {
       const key = `${x},${y}`
       if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y) || x < 0 || y < 0
@@ -49,7 +51,7 @@ export function getRuneConnectionScore(board: unknown): 0 | 1 | 2 {
     }
     pieces.push(cells)
   }
-  if (leaderId && pieces.length === 3 && !ids.has(leaderId as string)) return 0
+  if (leaderId && pieces.length === 3 && (!ids.has(leaderId as string) || (secondaryId && !ids.has(secondaryId as string)))) return 0
 
   let edges = 0
   for (let i = 0; i < pieces.length; i += 1) {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent } from 'react'
-import { createCraftedItem, getCraftNamePreview, SELECTABLE_STONE_FRAMES, STONE_FRAMES } from '../data/itemCrafting'
+import { createCraftedItem, getCraftNamePreview } from '../data/itemCrafting'
 import type { CraftRatios, StoneFrame } from '../data/itemCrafting'
 import { MATERIAL_COLOR_STOPS } from '../data/materialColors'
 import { CRAFT_LIQUID_SIZE, CraftLiquid, getMixTenths } from '../lib/craftLiquid'
@@ -26,6 +26,7 @@ type Props = {
   materialIds: [string, string, string]
   ratios: CraftRatios
   targetTenths: number
+  frame: StoneFrame
   runeBoard?: RuneBoard
   initialGlowPaint?: GlowPaint | null
   onGlowPaintChange?: (paint: GlowPaint | null) => boolean
@@ -60,7 +61,7 @@ const vibrate = (duration: number) => {
   }
 }
 
-export default function CraftStirScreen({ materialIds, ratios, targetTenths, runeBoard, initialGlowPaint = null, onGlowPaintChange, onBack, onFinish }: Props) {
+export default function CraftStirScreen({ materialIds, ratios, targetTenths, frame, runeBoard, initialGlowPaint = null, onGlowPaintChange, onBack, onFinish }: Props) {
   const [glowPaint, setGlowPaint] = useState<GlowPaint | null>(initialGlowPaint)
   const legacyPowderCapacity = useRef(initialGlowPaint?.points.length ?? 0)
   const [isPainting, setIsPainting] = useState(false)
@@ -95,9 +96,8 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, run
   const finishLockRef = useRef(false)
   const [isStirring, setIsStirring] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
-  const [frame, setFrame] = useState<(typeof SELECTABLE_STONE_FRAMES)[number]>('classic')
   const [framePreview, setFramePreview] = useState<{ liquidSnapshot: string; mixTenths: number } | null>(null)
-  const [frameStep, setFrameStep] = useState<'frame' | 'powder' | 'ornament'>('frame')
+  const [frameStep, setFrameStep] = useState<'powder' | 'ornament' | 'finish'>('finish')
   const [ornamentPosition, setOrnamentPosition] = useState<OrnamentPosition>()
   const [isOrnamentDragging, setIsOrnamentDragging] = useState(false)
   const [canFinish, setCanFinish] = useState(false)
@@ -668,15 +668,18 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, run
       return
     }
     setFramePreview({ liquidSnapshot, mixTenths: getMixTenths(currentMix) })
-    setFrameStep('frame')
+    setFrameStep(hasPowder ? 'powder' : runeBoard?.ornament ? 'ornament' : 'finish')
   }
 
   const powderCapacity = runeBoard && 'powderMark' in runeBoard ? runeBoard.powderAmount ?? 0 : legacyPowderCapacity.current
   const hasPowder = powderCapacity > 0
   const confirmFrame = () => {
     if (finishLockRef.current || !framePreview || isOrnamentDragging || isPainting) return
-    if (frameStep === 'frame' && hasPowder) { setFrameStep('powder'); return }
-    if (frameStep !== 'ornament' && runeBoard?.ornament) { setFrameStep('ornament'); return }
+    if (frameStep === 'powder') {
+      setFrameStep(runeBoard?.ornament ? 'ornament' : 'finish')
+      return
+    }
+    if (frameStep === 'ornament') { setFrameStep('finish'); return }
     finishLockRef.current = true
     const result = onFinish(framePreview.liquidSnapshot, framePreview.mixTenths, frame, ornamentPosition, glowPaint)
     if (!result.ok) {
@@ -754,8 +757,8 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, run
           onKeyDown={(event) => { if (event.key === 'Escape') setFramePreview(null) }}>
           <div className="frame-picker-panel">
             <div className="frame-picker-content">
-              <h2 id="craft-frame-title" className="frame-picker-title">{frameStep === 'ornament' ? '장식 위치 선택' : frameStep === 'powder' ? '가루 바르기' : '틀 선택'}</h2>
-              <button type="button" className="frame-picker-close" aria-label="틀 선택 닫기" onClick={() => setFramePreview(null)}>×</button>
+              <h2 id="craft-frame-title" className="frame-picker-title">{frameStep === 'ornament' ? '장식 위치 선택' : frameStep === 'powder' ? '가루 바르기' : '완성 미리보기'}</h2>
+              <button type="button" className="frame-picker-close" aria-label="미리보기 닫기" onClick={() => setFramePreview(null)}>×</button>
               {frameStep === 'ornament' && runeBoard?.ornament ? <OrnamentPositionPicker materialIds={materialIds}
                 modifierMaterialId={runeBoard.leaderId ?? materialIds[0]} liquidSnapshot={framePreview.liquidSnapshot}
                 runeBoard={runeBoard} glowType={glowPaint?.type} glowPoints={glowPaint?.points} frame={frame} position={ornamentPosition} onChange={setOrnamentPosition}
@@ -770,20 +773,8 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, run
                   <CraftedItemIcon materialIds={materialIds} modifierMaterialId={runeBoard?.leaderId ?? materialIds[0]}
                     liquidSnapshot={framePreview.liquidSnapshot} runeBoard={runeBoard ? { ...runeBoard, ornament: undefined } : undefined} glowType={glowPaint?.type} glowPoints={glowPaint?.points} frame={frame} className="h-full w-full" />
                 </div>}
-              {frameStep === 'frame' && <>
-              <div className="frame-picker-options" aria-label="틀 모양">
-              {SELECTABLE_STONE_FRAMES.map((option) => (
-                <button key={option} type="button" aria-label={`${STONE_FRAMES[option].name} 틀`} aria-pressed={frame === option} autoFocus={frame === option}
-                  onClick={() => setFrame(option)} className="frame-picker-option">
-                  <CraftedItemIcon materialIds={materialIds} modifierMaterialId={runeBoard?.leaderId ?? materialIds[0]}
-                    liquidSnapshot={framePreview.liquidSnapshot} runeBoard={runeBoard ? { ...runeBoard, ornament: undefined } : undefined} glowType={glowPaint?.type} glowPoints={glowPaint?.points} frame={option} className="frame-picker-option-preview" />
-                  <span>{STONE_FRAMES[option].name}</span>
-                </button>
-              ))}
-              </div>
-              </>}
-              {frameStep !== 'frame' && <button type="button" className="frame-picker-back" onClick={() => setFrameStep(frameStep === 'ornament' && hasPowder ? 'powder' : 'frame')}>{frameStep === 'ornament' && hasPowder ? '가루 다시 바르기' : '틀 다시 고르기'}</button>}
-              <button type="button" onClick={confirmFrame} disabled={isOrnamentDragging || isPainting} className="frame-picker-confirm" style={{ backgroundImage: `url("${a('assets/particle/btn_bg_purple.png')}")` }}>{frameStep === 'frame' && hasPowder ? '가루 바르기' : frameStep !== 'ornament' && runeBoard?.ornament ? '장식 위치 정하기' : '완성하기'}</button>
+              {frameStep === 'finish' && (hasPowder || runeBoard?.ornament) && <button type="button" className="frame-picker-back" onClick={() => setFrameStep(runeBoard?.ornament ? 'ornament' : 'powder')}>{runeBoard?.ornament ? '장식 위치 다시 정하기' : '가루 다시 바르기'}</button>}
+              <button type="button" onClick={confirmFrame} disabled={isOrnamentDragging || isPainting} className="frame-picker-confirm" style={{ backgroundImage: `url("${a('assets/particle/btn_bg_purple.png')}")` }}>{frameStep === 'powder' ? (runeBoard?.ornament ? '장식 위치 정하기' : '완성 미리보기') : frameStep === 'ornament' ? '완성 미리보기' : '완성하기'}</button>
             </div>
           </div>
         </div>

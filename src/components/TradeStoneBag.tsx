@@ -16,6 +16,7 @@ const asset = (path: string) => `${import.meta.env.BASE_URL}${path}`
 type Drag = { id: string | null; pointerId: number; startX: number; startY: number; mode: 'pending' | 'swipe' | 'stone'; size: number; x: number; y: number; scale: number }
 type Visual = { id: string; x: number; y: number; size: number }
 type Flight = Visual & { targetX: number; targetY: number; targetSize: number }
+export const CHAPTER_ONE_LETTER_ID = '__chapter-one-letter__'
 
 export function TradeStoneIcon({ item, className, animateGlow = false }: { item: CraftedItemDef; className: string; animateGlow?: boolean }) {
   return <CraftedItemIcon materialIds={item.craftedMaterialIds} modifierMaterialId={item.modifierMaterialId}
@@ -42,7 +43,8 @@ export function StonePriceTag({ appraisal, inBag = false, rarity }: {
     : inBag ? <span className="trade-unappraised">미감정</span> : null
 }
 
-export default function TradeStoneBag({ items, selectedId, appraisals, targetRef, onSelect, reservedId, disabled = false, showBackground = true }: {
+export default function TradeStoneBag({ items, selectedId, appraisals, targetRef, onSelect, reservedId, disabled = false, showBackground = true,
+  storyLetter = false, selectedStoryLetter = false, onSelectStoryLetter }: {
   items: [string, CraftedItemDef][]
   selectedId: string | null
   appraisals: Record<string, StoneAppraisal>
@@ -51,6 +53,9 @@ export default function TradeStoneBag({ items, selectedId, appraisals, targetRef
   reservedId?: string
   disabled?: boolean
   showBackground?: boolean
+  storyLetter?: boolean
+  selectedStoryLetter?: boolean
+  onSelectStoryLetter?: () => void
 }) {
   const [page, setPage] = useState(0)
   const [dragVisual, setDragVisual] = useState<Visual | null>(null)
@@ -62,7 +67,8 @@ export default function TradeStoneBag({ items, selectedId, appraisals, targetRef
   const flying = useRef(false)
   const lastPlacedId = useRef<string | null>(null)
   const reducedMotion = useReducedMotion()
-  const pageCount = Math.max(1, Math.ceil(items.length / 3))
+  const entryCount = items.length + Number(storyLetter)
+  const pageCount = Math.max(1, Math.ceil(entryCount / 3))
   const currentPage = Math.min(page, pageCount - 1)
   const changePage = (nextPage: number) => {
     const next = Math.max(0, Math.min(pageCount - 1, nextPage))
@@ -82,9 +88,9 @@ export default function TradeStoneBag({ items, selectedId, appraisals, targetRef
   }, [])
 
   useEffect(() => {
-    const index = items.findIndex(([id]) => id === selectedId)
+    const index = selectedId === CHAPTER_ONE_LETTER_ID && storyLetter ? items.length : items.findIndex(([id]) => id === selectedId)
     if (index >= 0) setPage(Math.floor(index / 3))
-  }, [selectedId, items])
+  }, [selectedId, items, storyLetter])
 
   useEffect(() => {
     if (!selectedId || !items.some(([id]) => id === selectedId)) { lastPlacedId.current = null; return }
@@ -115,6 +121,7 @@ export default function TradeStoneBag({ items, selectedId, appraisals, targetRef
   const startDrag = (event: PointerEvent<HTMLDivElement>) => {
     if (!event.isPrimary || event.button !== 0 || flying.current) return
     if (!(event.target instanceof Element)) return
+    if (event.target.closest('[data-story-letter]')) return
     const button = event.target.closest<HTMLButtonElement>('[data-stone-id]')
     const id = button?.dataset.stoneId ?? null
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -189,13 +196,22 @@ export default function TradeStoneBag({ items, selectedId, appraisals, targetRef
               <span className="sale-bag-icon"><TradeStoneIcon item={item} className="h-[64px] w-[64px]" /></span>
               {id === reservedId ? <span className="sale-bag-locked">경매 진행 중</span> : <StonePriceTag appraisal={appraisals[id]} inBag />}
             </button>)}
+            {storyLetter && Math.floor(items.length / 3) === index && Math.abs(index - currentPage) <= 1
+              && <button type="button" data-story-letter aria-pressed={selectedStoryLetter} aria-label="숲속에서 발견한 편지"
+                disabled={disabled} data-suppress-tap-sfx="true" draggable={false} tabIndex={index === currentPage ? 0 : -1}
+                className={`sale-bag-item is-story-letter ${selectedStoryLetter ? 'is-selected' : ''}`}
+                onClick={() => onSelectStoryLetter?.()}>
+                <span className="sale-bag-icon"><img src={asset('assets/particle/post_icon.png')} alt="" draggable={false} /></span>
+                <span>숲속의 편지</span>
+              </button>}
           </div>)}
         </motion.div>
       </div>
       {pageCount > 1 && <button type="button" className="sale-page-arrow" data-suppress-tap-sfx="true"
         aria-label="다음 마법석" disabled={currentPage >= pageCount - 1} onClick={() => changePage(currentPage + 1)} />}
       {pageCount > 1 && <span className="sale-page-number" aria-live="polite">{currentPage + 1} / {pageCount}</span>}
-      {items.length === 0 && <p className="trade-bag-empty">가방에 마법석이 없어요.</p>}
+      {storyLetter && <span className="sr-only">숲속에서 발견한 편지가 마법석 가방에 들어 있어요.</span>}
+      {items.length === 0 && !storyLetter && <p className="trade-bag-empty">가방에 마법석이 없어요.</p>}
     </section>
     {visual && visualItem && createPortal(flight
       ? <motion.div className="sale-drag-stone" aria-hidden

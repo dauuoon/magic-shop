@@ -1,7 +1,7 @@
-import { createCraftedItem, isValidCraftRatios } from '../data/itemCrafting'
+import { createCraftedItem, isStoneFrame, isValidCraftRatios } from '../data/itemCrafting'
 import type { CraftRatios } from '../data/itemCrafting'
 import { isMagicStoneTarget } from '../data/magicStoneBalance'
-import { evaluateCraftBoard, parsePuzzlePlacements, parseRunePuzzle } from './runeBoard'
+import { evaluateCraftBoard, getSecondPriorityMaterialId, parsePuzzlePlacements, parseRunePuzzle, upgradeRunePuzzle } from './runeBoard'
 import type { RuneLeaderShape, RunePlacement, RunePuzzle } from './runeBoard'
 import { isGlowType, LEGACY_GLOW_POINTS, parseGlowPaint } from '../data/glowPowder'
 import type { GlowPaint } from '../data/glowPowder'
@@ -25,14 +25,20 @@ export function parseCraftDraft(value: unknown): CraftDraft | null {
     || !value.ratios.every((ratio: unknown) => typeof ratio === 'number')
     || !('modifierId' in value) || typeof value.modifierId !== 'string'
     || !('leaderShape' in value) || (value.leaderShape !== 'corner' && value.leaderShape !== 'line')
+    || ('frame' in value && value.frame !== null && !isStoneFrame(value.frame))
     || !('targetTenths' in value) || typeof value.targetTenths !== 'number' || !isMagicStoneTarget(value.targetTenths)
     || !('puzzle' in value) || !('placements' in value)) return null
   const materialIds: [string, string, string] = [value.materialIds[0], value.materialIds[1], value.materialIds[2]]
   const ratios: CraftRatios = [value.ratios[0], value.ratios[1], value.ratios[2]]
   if (!isValidCraftRatios(ratios) || !createCraftedItem(materialIds, ratios, () => 0, value.modifierId)) return null
-  const puzzle = parseRunePuzzle(value.puzzle, value.leaderShape)
+  const parsedPuzzle = parseRunePuzzle(value.puzzle, value.leaderShape)
+  if (!parsedPuzzle) return null
+  const migrated = !parsedPuzzle.frameMark
+  const puzzle = migrated ? upgradeRunePuzzle(value.puzzle, value.leaderShape,
+    'frame' in value && isStoneFrame(value.frame) ? value.frame : 'classic') : parsedPuzzle
   if (!puzzle) return null
-  const placements = parsePuzzlePlacements(value.placements, materialIds, value.modifierId, value.leaderShape, puzzle)
+  const secondaryId = getSecondPriorityMaterialId(materialIds, ratios, value.modifierId)
+  const placements = migrated ? [] : parsePuzzlePlacements(value.placements, materialIds, value.modifierId, value.leaderShape, puzzle, secondaryId)
   if (!placements) return null
   let paint: GlowPaint | null = null
   if ('glowPaint' in value && value.glowPaint != null) {
@@ -42,8 +48,9 @@ export function parseCraftDraft(value: unknown): CraftDraft | null {
     && 'type' in value.powderCoating && isGlowType(value.powderCoating.type)) {
     paint = { type: value.powderCoating.type, points: LEGACY_GLOW_POINTS }
   }
-  if (paint && 'powder' in puzzle
-    && paint.points.length > (evaluateCraftBoard(placements, value.modifierId, value.leaderShape, puzzle).powderAmount ?? 0)) return null
+  const powderCapacity = migrated ? parsedPuzzle.powder?.amount
+    : evaluateCraftBoard(placements, value.modifierId, value.leaderShape, puzzle, secondaryId).powderAmount
+  if (paint && parsedPuzzle.powder && paint.points.length > (powderCapacity ?? 0)) return null
   return { materialIds, ratios, modifierId: value.modifierId, leaderShape: value.leaderShape, puzzle, placements,
     targetTenths: value.targetTenths, ...(paint ? { glowPaint: paint } : {}) }
 }

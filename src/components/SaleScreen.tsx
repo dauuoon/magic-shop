@@ -15,11 +15,12 @@ import { SCENE_DESIGN_HEIGHT } from '../lib/screenEditor'
 import { playSlideSound } from '../lib/slideSound'
 import useAppStore from '../lib/store'
 import StoneAppraisalCard, { EngravingIcon, FramePreferenceIcon } from './StoneAppraisalCard'
-import TradeStoneBag, { StonePriceTag, TradeStoneIcon } from './TradeStoneBag'
+import TradeStoneBag, { CHAPTER_ONE_LETTER_ID, StonePriceTag, TradeStoneIcon } from './TradeStoneBag'
 import TopBar from './TopBar'
 import AppraiserAffinityHearts from './AppraiserAffinityHearts'
 import PreferenceDiscoveryToast from './PreferenceDiscoveryToast'
 import type { PreferenceNotice } from './PreferenceDiscoveryToast'
+import './AppraiserIdleSprite.css'
 import './SaleScreen.css'
 
 const asset = (path: string) => `${import.meta.env.BASE_URL}${path}`
@@ -28,6 +29,8 @@ type Reaction = { expression: Expression; speech: string; tone: 'neutral' | 'pos
 const expressionNames: Record<Expression, string> = {
   idle: '기본', focus: '감정 집중', interest: '흥미', accepted: '감정 성공', rejected: '감정 완료',
 }
+const SERENA_CHAPTER_CLUE = '봉인은 깨지지 않았어요. 별 재료를 중심으로 만든 마법석을 가까이 대면 반응할 것 같아요.'
+const EDWIN_CHAPTER_CLUE = '장식 문양이 아니라 방향 표식입니다. 별 재료가 중심이 되도록 만들고, 숲의 우편함에 가져가 보세요.'
 
 export function getInspectedFeature(x: number, y: number, hasEngraving: boolean, ornament?: { x: number; y: number }): Exclude<BuyerFeature, 'material' | 'powder'> | null {
   if (ornament && Math.hypot(x - ornament.x, y - ornament.y) <= .14) return 'ornament'
@@ -71,7 +74,9 @@ export default function SaleScreen() {
   const appraisals = useAppStore(state => state.stoneAppraisals)
   const auction = useAppStore(state => state.auction)
   const buyerId = useAppStore(state => state.buyerId)
+  const chapterOne = useAppStore(state => state.chapterOne)
   const selectAppraiser = useAppStore(state => state.selectAppraiser)
+  const askChapterOneAppraiser = useAppStore(state => state.askChapterOneAppraiser)
   const relationships = useAppStore(state => state.appraiserRelationships)
   const selectedId = useAppStore(state => state.tradeItemId)
   const setSelectedId = useAppStore(state => state.setTradeItemId)
@@ -83,6 +88,9 @@ export default function SaleScreen() {
   const [marketError, setMarketError] = useState('')
   const [expiryError, setExpiryError] = useState('')
   const [switchError, setSwitchError] = useState('')
+  const [chapterError, setChapterError] = useState('')
+  const [selectedChapterLetter, setSelectedChapterLetter] = useState(false)
+  const [letterZoomOpen, setLetterZoomOpen] = useState(false)
   const [preferenceNotice, setPreferenceNotice] = useState<PreferenceNotice | null>(null)
   const [reaction, setReaction] = useState<Reaction>({ expression: 'idle', speech: getAppraiserClue(buyerId, relationships[buyerId]), tone: 'neutral' })
   const [sceneHeight, setSceneHeight] = useState(SCENE_DESIGN_HEIGHT)
@@ -92,6 +100,7 @@ export default function SaleScreen() {
   const targetRef = useRef<HTMLDivElement>(null)
   const visited = useRef(false)
   const stones = useMemo(() => getOwnedTradeStones(craftedItems, inventory), [craftedItems, inventory])
+  const chapterLetterAvailable = chapterOne.phase === 'clues'
   const reservedId = auction.active?.status === 'pending' ? auction.active.itemId : undefined
   const selected = stones.find(([id]) => id === selectedId && id !== reservedId)
   const displayBuyer = selected ? appraisals[selected[0]]?.buyerId ?? buyerId : buyerId
@@ -113,6 +122,14 @@ export default function SaleScreen() {
     const unappraised = selected && !appraisals[selected[0]] ? selected[1] : undefined
     setDirection(step)
     setSwitchError('')
+    if (chapterOne.phase === 'clues' && selectedChapterLetter) {
+      const hasAsked = next === 'serena' ? chapterOne.serenaClue : chapterOne.edwinClue
+      const clue = next === 'serena' ? SERENA_CHAPTER_CLUE : EDWIN_CHAPTER_CLUE
+      setReaction({ expression: hasAsked ? 'interest' : 'focus',
+        speech: hasAsked ? clue : '편지의 봉인을 보여주시면 표식을 살펴볼게요.',
+        tone: hasAsked ? 'positive' : 'neutral' })
+      return
+    }
     setReaction({ expression: unappraised ? 'focus' : 'idle', speech: getAppraiserClue(next, relationships[next], unappraised), tone: 'neutral' })
   }
 
@@ -140,8 +157,34 @@ export default function SaleScreen() {
     else setMarketError('장터 방문을 저장하지 못했어요. 다시 방문해 주세요.')
   }, [visitMarket])
   useEffect(() => {
-    if (!selected) setReaction({ expression: 'idle', speech: getAppraiserClue(buyerId, relationships[buyerId]), tone: 'neutral' })
-  }, [selectedId, buyerId, Boolean(selected), relationships])
+    if (chapterOne.phase !== 'clues') {
+      setSelectedChapterLetter(false)
+      setLetterZoomOpen(false)
+      setChapterError('')
+    }
+  }, [chapterOne.phase])
+  useEffect(() => {
+    if (!selected && !selectedChapterLetter) {
+      const speech = chapterOne.phase === 'clues'
+        ? '가방에서 숲속의 편지를 골라 감정대에 올려 주세요.'
+        : chapterOne.phase === 'craft'
+          ? '두 감정사의 단서를 모았어요. 공방에서 별 재료를 중심으로 만들어 주세요.'
+          : getAppraiserClue(buyerId, relationships[buyerId])
+      setReaction({ expression: 'idle', speech, tone: 'neutral' })
+    }
+  }, [selectedId, selectedChapterLetter, buyerId, Boolean(selected), relationships, chapterOne.phase])
+  const askAboutChapterLetter = () => {
+    if (displayBuyer !== 'serena' && displayBuyer !== 'edwin') return
+    const alreadyAsked = displayBuyer === 'serena' ? chapterOne.serenaClue : chapterOne.edwinClue
+    if (alreadyAsked) return
+    const result = askChapterOneAppraiser(displayBuyer)
+    if (!result.ok) {
+      setChapterError(result.reason === 'storage' ? '편지에 관한 단서를 저장하지 못했어요. 다시 시도해 주세요.' : '지금은 편지를 감정할 수 없어요.')
+      return
+    }
+    setChapterError('')
+    setReaction({ expression: 'interest', speech: displayBuyer === 'serena' ? SERENA_CHAPTER_CLUE : EDWIN_CHAPTER_CLUE, tone: 'positive' })
+  }
   const finishExpiredAppraisals = () => {
     setExpiryError('')
     const state = useAppStore.getState()
@@ -206,17 +249,56 @@ export default function SaleScreen() {
           <div className="sale-actions"><button type="button" onClick={finishExpiredAppraisals}>가격표 저장 다시 시도</button></div>
         </div>}
         <div ref={targetRef} className="trade-stone-target" aria-hidden />
-        {selected ? <AppraiseStone key={selected[0]} id={selected[0]} item={selected[1]} ready={ready} onReaction={setReaction}
+        {selectedChapterLetter && chapterLetterAvailable ? <div className="sale-placed-stone sale-placed-letter" role="group" aria-label="감정대에 올려둔 숲속에서 발견한 편지">
+          <div className="sale-letter-paper">
+            <img src={asset('assets/particle/post_icon.png')} alt="" draggable={false} />
+            <span>숲속의 편지</span>
+          </div>
+          <button type="button" className="sale-letter-zoom" aria-label="편지 확대해서 보기" onClick={() => setLetterZoomOpen(true)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5" /></svg>
+          </button>
+        </div>
+          : selected ? <AppraiseStone key={selected[0]} id={selected[0]} item={selected[1]} ready={ready} onReaction={setReaction}
           onDiscover={discoveries => setPreferenceNotice({ text: `${BUYERS[discoveries[0].buyerId].name}의 취향 발견 · ${discoveries.map(discovery => discovery.label).join(' · ')}` })} />
           : (selectedId === reservedId && reservedId || stones.length > 0) ? <div className="sale-counter-empty">
             <span>{selectedId === reservedId && reservedId ? '경매가 진행 중인 마법석이에요.' : '✦ 마법석을 올려주세요 ✦'}</span>
           </div> : null}
+        {selectedChapterLetter && chapterLetterAvailable && <button type="button" className="sale-letter-ask"
+          disabled={(displayBuyer === 'serena' && chapterOne.serenaClue) || (displayBuyer === 'edwin' && chapterOne.edwinClue)}
+          onClick={askAboutChapterLetter}>
+          {(displayBuyer === 'serena' ? chapterOne.serenaClue : chapterOne.edwinClue)
+            ? '이 감정사의 단서는 이미 확인했어요'
+            : <><span className={`sale-letter-person-portrait appraiser-idle-sprite is-${displayBuyer}`}
+              style={{ backgroundImage: `url("${asset(BUYERS[displayBuyer].idlePortrait)}")` }} />
+              {BUYERS[displayBuyer].name}에게 편지 표식을 물어본다</>}
+        </button>}
+        {chapterError && <p role="alert" className="sale-letter-error">{chapterError}</p>}
         <div className="sale-bottom is-empty">
-          <TradeStoneBag items={stones} selectedId={selected?.[0] ?? null} appraisals={appraisals} targetRef={targetRef}
-            reservedId={reservedId} disabled={pendingAppraisal} onSelect={setSelectedId} />
+          <TradeStoneBag items={stones}
+            selectedId={selected?.[0] ?? (selectedChapterLetter ? CHAPTER_ONE_LETTER_ID : null)}
+            appraisals={appraisals} targetRef={targetRef} reservedId={reservedId} disabled={pendingAppraisal}
+            onSelect={id => { setSelectedChapterLetter(false); setSelectedId(id) }}
+            storyLetter={chapterLetterAvailable} selectedStoryLetter={selectedChapterLetter}
+            onSelectStoryLetter={() => {
+              setSelectedId(null)
+              setSelectedChapterLetter(value => !value)
+              setChapterError('')
+              setReaction({ expression: 'interest', speech: '편지의 봉인과 표식을 살펴볼게요.', tone: 'neutral' })
+            }} />
         </div>
       </section>
     </main>
+    {letterZoomOpen && <div className="sale-letter-zoom-overlay" role="dialog" aria-modal="true" aria-labelledby="sale-letter-zoom-title"
+      onClick={() => setLetterZoomOpen(false)} onKeyDown={event => { if (event.key === 'Escape') setLetterZoomOpen(false) }}>
+      <section className="sale-letter-zoom-panel" onClick={event => event.stopPropagation()}>
+        <button type="button" aria-label="편지 확대 닫기" className="sale-letter-zoom-close" onClick={() => setLetterZoomOpen(false)}>×</button>
+        <h2 id="sale-letter-zoom-title">숲속에서 발견한 편지</h2>
+        <div className="sale-letter-zoom-paper">
+          <img src={asset('assets/particle/post_icon.png')} alt="" draggable={false} />
+          <p>받는 사람의 이름은 보이지 않습니다.<br />봉인과 낯선 표식이 남아 있습니다.</p>
+        </div>
+      </section>
+    </div>}
     <PreferenceDiscoveryToast notice={preferenceNotice} />
   </div>
 }
