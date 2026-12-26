@@ -1,6 +1,7 @@
 import { isStoneFrame } from './itemCrafting'
 import type { StoneFrame } from './itemCrafting'
 import { REGIONS } from './regions'
+import { CRAFTING_MATERIALS } from './items'
 import type { RelationshipStage } from './appraiserRelationships'
 
 export const ROWEN = {
@@ -36,13 +37,26 @@ export const ROWEN_CONVERSATION_LINES: Record<RelationshipStage, readonly string
   ],
 }
 
-export const ROWEN_VISIT_CHANCE = 0.2
-export const ROWEN_VISITS_PER_REGION = 3
+export const ROWEN_VISIT_CHANCE = 0.4
 export const ROWEN_REWARD = 100
+export const ROWEN_MATERIAL_REWARD = 50
+export const ROWEN_MATERIAL_COUNT = 3
+export const ROWEN_REQUEST_AFFINITY = 0.1
+export const ROWEN_GIFT_CHANCE = 0.25
+
+export type RowenRequest =
+  | { regionId: string; frame: StoneFrame }
+  | { regionId: string; materialId: string; amount: number }
+
+export type RowenGift =
+  | { kind: 'auctionTicket'; amount: 1 }
+  | { kind: 'material'; materialId: string; amount: 3 }
 
 export type RowenState = {
   visits: Record<string, number>
-  request: { regionId: string; frame: StoneFrame } | null
+  request: RowenRequest | null
+  gift?: RowenGift
+  met?: boolean
 }
 
 export function parseRowenState(value: unknown): RowenState {
@@ -57,16 +71,33 @@ export function parseRowenState(value: unknown): RowenState {
   if (raw.visits && typeof raw.visits === 'object' && !Array.isArray(raw.visits)) {
     for (const region of REGIONS) {
       const count = (raw.visits as Record<string, unknown>)[region.id]
-      if (typeof count === 'number' && Number.isInteger(count) && count >= 0 && count <= ROWEN_VISITS_PER_REGION) visits[region.id] = count
+      if (typeof count === 'number' && Number.isSafeInteger(count) && count >= 0) visits[region.id] = count
     }
   }
   let request: RowenState['request'] = null
   if (raw.request && typeof raw.request === 'object' && !Array.isArray(raw.request)) {
     const candidate = raw.request as Record<string, unknown>
-    if (typeof candidate.regionId === 'string' && REGIONS.some(region => region.id === candidate.regionId) && isStoneFrame(candidate.frame)) {
-      // Older requests could ask for a frame that is no longer craftable.
-      request = { regionId: candidate.regionId, frame: candidate.frame === 'circle' ? 'classic' : candidate.frame }
-    } else console.warn('로웬 의뢰 기록이 올바르지 않습니다.')
+    if (typeof candidate.regionId === 'string' && REGIONS.some(region => region.id === candidate.regionId)) {
+      if (isStoneFrame(candidate.frame)) {
+        request = { regionId: candidate.regionId, frame: candidate.frame === 'circle' ? 'classic' : candidate.frame }
+      } else if (typeof candidate.materialId === 'string' && CRAFTING_MATERIALS.some(item => item.id === candidate.materialId)
+        && typeof candidate.amount === 'number' && Number.isSafeInteger(candidate.amount) && candidate.amount > 0) {
+        request = { regionId: candidate.regionId, materialId: candidate.materialId, amount: candidate.amount }
+      }
+    }
+    if (!request) console.warn('로웬 의뢰 기록이 올바르지 않습니다.')
   }
-  return { visits, request }
+  let gift: RowenGift | undefined
+  if (raw.gift !== undefined) {
+    if (raw.gift && typeof raw.gift === 'object' && !Array.isArray(raw.gift)) {
+      const candidate = raw.gift as Record<string, unknown>
+      if (candidate.kind === 'auctionTicket' && candidate.amount === 1) gift = { kind: 'auctionTicket', amount: 1 }
+      if (candidate.kind === 'material' && candidate.amount === 3 && typeof candidate.materialId === 'string'
+        && CRAFTING_MATERIALS.some(item => item.id === candidate.materialId)) {
+        gift = { kind: 'material', materialId: candidate.materialId, amount: 3 }
+      }
+    }
+    if (!gift) console.warn('로웬 선물 기록이 올바르지 않습니다.')
+  }
+  return { visits, request, ...(gift ? { gift } : {}), ...(raw.met === true ? { met: true } : {}) }
 }

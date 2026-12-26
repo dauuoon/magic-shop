@@ -4,7 +4,7 @@ import { TUTORIAL_STEPS, type TutorialStep } from '../data/tutorial'
 import useAppStore from '../lib/store'
 
 type Props = {
-  onComplete: () => void
+  onComplete: () => boolean
 }
 
 export default function TutorialOverlay({ onComplete }: Props) {
@@ -13,6 +13,7 @@ export default function TutorialOverlay({ onComplete }: Props) {
   const [currentStep, setCurrentStep] = useState(0)
   const [highlightRect, setHighlightRect] = useState<DOMRect | null>(null)
   const [isExiting, setIsExiting] = useState(false)
+  const [completionError, setCompletionError] = useState('')
   const containerRef = useRef<HTMLDivElement | null>(null)
 
   const step = TUTORIAL_STEPS[currentStep]
@@ -76,10 +77,14 @@ export default function TutorialOverlay({ onComplete }: Props) {
 
   const handleNext = () => {
     if (isLastStep) {
+      setCompletionError('')
       setIsExiting(true)
       // Wait for exit animation, then complete
       setTimeout(() => {
-        onComplete()
+        if (!onComplete()) {
+          setIsExiting(false)
+          setCompletionError('완료 보상을 저장하지 못했어요. 다시 눌러 주세요.')
+        }
       }, 600)
     } else {
       const nextStep = currentStep + 1
@@ -225,6 +230,7 @@ export default function TutorialOverlay({ onComplete }: Props) {
             <p className="text-[#4A3A6F] text-center text-base md:text-lg leading-relaxed font-medium whitespace-pre-line">
               {step.text}
             </p>
+            {completionError && <p role="alert" className="mt-3 text-center text-sm font-semibold text-[#96365c]">{completionError}</p>}
 
             {/* Button group */}
             <div className="mt-6 flex items-center justify-center gap-2">

@@ -89,9 +89,17 @@ body:has(.rowen-visit-overlay) .dev-remote-panel {
   object-fit: contain;
 }
 
-.rowen-visit-reward span {
+.rowen-visit-reward > span {
   transform: translateY(-1px);
 }
+
+.rowen-visit-reward > .rowen-visit-affinity {
+  margin-left: 4px;
+  color: #f2c5a0;
+}
+
+.rowen-visit-reward > .rowen-visit-affinity .appraiser-affinity-hearts { gap: 1px; }
+.rowen-visit-reward > .rowen-visit-affinity .appraiser-affinity-hearts > span { font-size: 16px; }
 
 .rowen-visit-portrait {
   position: absolute;
@@ -120,7 +128,7 @@ body:has(.rowen-visit-overlay) .dev-remote-panel {
   align-items: flex-start;
   overflow-y: auto;
   color: #4a2e20;
-  font-size: 22px;
+  font-size: 19px;
   line-height: 1.1;
 }
 
@@ -137,7 +145,7 @@ body:has(.rowen-visit-overlay) .dev-remote-panel {
   padding: 0 12px 4px;
   color: #f9e3bf;
   background: #895b3e;
-  font-size: 23px;
+  font-size: 20px;
   line-height: 1.3;
 }
 
@@ -193,15 +201,15 @@ body:has(.rowen-visit-overlay) .dev-remote-panel {
 .rowen-visit-next {
   position: relative;
   align-self: flex-end;
-  width: 31px;
-  height: 31px;
+  width: 25px;
+  height: 25px;
   flex-shrink: 0;
-  margin: -6px 0 0;
+  margin: -3px 0 0;
   padding: 0;
   border-radius: 8px;
   background: #4a2e20;
   color: #fff0d6;
-  font-size: 25px;
+  font-size: 20px;
   font-weight: 700;
   line-height: 1;
 }
@@ -209,12 +217,12 @@ body:has(.rowen-visit-overlay) .dev-remote-panel {
 .rowen-visit-next::after {
   content: '';
   position: absolute;
-  inset: -7px -7px 0;
+  inset: -10px;
 }
 
 .rowen-visit-next span {
   display: block;
-  transform: translateY(-4px);
+  transform: translateY(-2px);
 }
 
 .rowen-visit-actions {
@@ -243,6 +251,7 @@ body:has(.rowen-visit-overlay) .dev-remote-panel {
   outline: 2px solid #fff0bd;
   outline-offset: 2px;
 }
+.rowen-visit-actions button:disabled { opacity: .5; }
 
 .rowen-visit-request button:focus-visible {
   outline: 2px solid #5f3924;

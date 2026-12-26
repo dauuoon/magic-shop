@@ -309,16 +309,141 @@ test('appraisal and auction share the same base-price card and plain parenthesiz
   })
 })
 
-test('exploration tickets use the draft 3 percent chance', async () => {
+test('exploration tickets use a 10 percent chance', async () => {
   await withStore({}, async ({ vite }) => {
     const { rollExplorationAuctionTickets } = await vite.ssrLoadModule('/src/data/drops.ts')
     assert.equal(rollExplorationAuctionTickets(0), 1)
-    assert.equal(rollExplorationAuctionTickets(.029999), 1)
-    assert.equal(rollExplorationAuctionTickets(.03), 0)
+    assert.equal(rollExplorationAuctionTickets(.099999), 1)
+    assert.equal(rollExplorationAuctionTickets(.1), 0)
     assert.equal(rollExplorationAuctionTickets(.999999), 0)
     const rewards = Array.from({ length: 2000 }, (_, index) => rollExplorationAuctionTickets((index + .5) / 2000))
-    assert.equal(rewards.reduce((sum, count) => sum + count, 0), 60)
+    assert.equal(rewards.reduce((sum, count) => sum + count, 0), 200)
   })
+})
+
+test('auction dialogue reflects actual matching features and each bidder voice', async () => {
+  await withStore({}, async ({ vite }) => {
+    const { getAuctionBidderSpeech } = await vite.ssrLoadModule('/src/data/trade.ts')
+    const matched = stone(id(1), {
+      craftedMaterialIds: ['flower', 'star', 'wind'], frame: 'classic',
+      runeBoard: { ...board, effects: ['glow'], ornament: 'butterfly' }, glowType: 'starlight',
+    })
+    const expected = ['꽃 재료', '별 재료', '육각형 틀', '광채 각인', '나비 장식', '오로라 가루']
+    expected.forEach((detail, index) => assert.ok(getAuctionBidderSpeech(matched, 'heart', index).includes(detail)))
+    assert.notEqual(getAuctionBidderSpeech(matched, 'heart', 0), getAuctionBidderSpeech(matched, 'heart', 6))
+    assert.notEqual(getAuctionBidderSpeech(matched, 'heart', 0), getAuctionBidderSpeech(matched, 'magic', 0))
+    const unmatched = stone(id(2), { craftedMaterialIds: ['flower', 'leaf', 'water'], frame: 'rounded' })
+    assert.match(getAuctionBidderSpeech(unmatched, 'epic', 0), /사각형 틀/)
+    assert.match(getAuctionBidderSpeech(unmatched, 'epic', 1), /꽃 재료/)
+    assert.doesNotMatch(getAuctionBidderSpeech(unmatched, 'epic', 0), /육각형|보호|보석/)
+  })
+})
+
+test('barter proposals match selected value and exclude offered materials', async () => {
+  await withStore({}, async ({ vite }) => {
+    const { BARTER_OFFERS, getBarterProposal, getBarterProposals } = await vite.ssrLoadModule('/src/data/barter.ts')
+    const ticket = BARTER_OFFERS.find(offer => offer.kind === 'auctionTicket')
+    assert.deepEqual(getBarterProposals(10, { soil: 1 }), [])
+    for (let total = 10; total <= 250; total++) {
+      for (const offer of getBarterProposals(total, { soil: 1 })) {
+        const bundleException = offer.kind === 'auctionTicket' && total >= 240 && total <= 270
+        assert.ok(bundleException || (total - offer.value >= 5 && total - offer.value <= 10))
+        assert.notEqual(offer.itemId, 'soil')
+        assert.notEqual(offer.kind, 'refreshTicket')
+      }
+    }
+    for (const total of [84, 85, 86, 87, 88, 89, 90, 91]) {
+      assert.equal(getBarterProposals(total, { soil: 1 }).some(offer => offer.kind === 'auctionTicket'), total >= 85 && total <= 90)
+    }
+    for (const seed of BARTER_OFFERS) {
+      assert.equal(getBarterProposal(seed, 85, { soil: 7, star: 1 }).kind, 'auctionTicket')
+      assert.equal(getBarterProposal(seed, 90, { soil: 9 }).kind, 'auctionTicket')
+    }
+    assert.deepEqual(getBarterProposal(ticket, 90, { soil: 8, flower: 1 }),
+      getBarterProposal(ticket, 90, { flower: 1, soil: 8 }))
+  })
+})
+
+test('auction ticket exception covers every value from 240 through 270', async () => {
+  await withStore({}, async ({ vite }) => {
+    const { BARTER_OFFERS, getBarterProposal } = await vite.ssrLoadModule('/src/data/barter.ts')
+    for (let total = 239; total <= 271; total++) {
+      for (const seed of BARTER_OFFERS) {
+        const offer = getBarterProposal(seed, total, { soil: 1 })
+        if (total >= 240 && total <= 270) {
+          assert.deepEqual(offer, { id: 'auction-ticket:3', kind: 'auctionTicket', amount: 3, value: 210 })
+        } else {
+          assert.notEqual(offer?.kind, 'auctionTicket')
+        }
+      }
+    }
+  })
+})
+
+test('empty barter scale starts level', async () => {
+  await withStore({
+    barter: {
+      day: '2026-01-01',
+      offer: { id: 'auction-ticket', kind: 'auctionTicket', amount: 1, requiredValue: 160, weight: 2 },
+      completed: false,
+      refreshTickets: 0,
+    },
+  }, async ({ vite }) => {
+    const { default: Screen } = await vite.ssrLoadModule('/src/components/ExchangeScreen.tsx')
+    const html = renderToStaticMarkup(React.createElement(Screen))
+    assert.match(html, /class="exchange-beam-wrap" style="transform:none"/)
+    assert.match(html, /가방에서 교환할 물건을 올려 주세요/)
+    assert.match(html, /disabled="" aria-label="올린 물건 초기화"/)
+    assert.doesNotMatch(html, /가방에서 물건을 탭하거나|새로고침권/)
+  })
+})
+
+test('auction ticket bundles use discounted values and take priority at each boundary', async () => {
+  await withStore({}, async ({ vite }) => {
+    const { BARTER_OFFERS, getBarterProposal, getBarterProposals } = await vite.ssrLoadModule('/src/data/barter.ts')
+    for (const [amount, value] of [[2, 140], [3, 210], [4, 280]]) {
+      for (const total of [value + 4, value + 5, value + 10, value + 11]) {
+        const proposal = getBarterProposals(total, { soil: 1 }).find(offer => offer.kind === 'auctionTicket')
+        if (total - value >= 5 && total - value <= 10) {
+          assert.deepEqual(proposal, { id: `auction-ticket:${amount}`, kind: 'auctionTicket', amount, value })
+          for (const seed of BARTER_OFFERS) {
+            assert.deepEqual(getBarterProposal(seed, total, { soil: 1 }), proposal)
+          }
+        } else {
+          assert.equal(proposal, undefined)
+        }
+      }
+    }
+  })
+})
+
+test('auction ticket bundles are paid and persisted atomically', async () => {
+  for (const [amount, soil] of [[2, 15], [3, 22]]) {
+    await withStore({ inventory: { soil } }, async ({ store, vite, fail, reload, saved }) => {
+      const { BARTER_OFFERS } = await vite.ssrLoadModule('/src/data/barter.ts')
+      const offer = BARTER_OFFERS.find(entry => entry.kind === 'auctionTicket')
+      const day = store.getState().gameDay.date
+      store.setState({ barter: { day, offer, completed: false, refreshTickets: 0 } })
+      const selection = { soil }
+      const before = saved.get(key)
+      fail(true)
+      assert.equal(store.getState().completeBarter(`auction-ticket:${amount}`, selection, day).reason, 'storage')
+      assert.equal(saved.get(key), before)
+      assert.equal(store.getState().inventory.soil, soil)
+      assert.equal(store.getState().auction.tickets, 0)
+      assert.equal(store.getState().ticketRewardQueue.length, 0)
+      fail(false)
+      assert.equal(store.getState().completeBarter(`auction-ticket:${amount}`, selection, day).ok, true)
+      assert.equal(store.getState().auction.tickets, amount)
+      assert.equal(store.getState().inventory.soil, 0)
+      assert.equal(store.getState().ticketRewardQueue[0].count, amount)
+      assert.equal(store.getState().completeBarter(`auction-ticket:${amount}`, selection, day).reason, 'completed')
+      const restored = (await reload()).store.getState()
+      assert.equal(restored.auction.tickets, amount)
+      assert.equal(restored.inventory.soil, 0)
+      assert.equal(restored.barter.completed, true)
+    })
+  }
 })
 
   test('barter commits mixed items and the prize once, or changes nothing when saving fails', async () => {
@@ -327,27 +452,27 @@ test('exploration tickets use the draft 3 percent chance', async () => {
     const offer = { id: 'auction-ticket', kind: 'auctionTicket', amount: 3, requiredValue: 160, weight: 1 }
     await withStore({
       coins: 777, inventory: { soil: 8, [id(1)]: 1 },
-      craftedItems: { [id(1)]: stone(id(1)) }, stoneAppraisals: { [id(1)]: completed(80) },
+      craftedItems: { [id(1)]: stone(id(1)) }, stoneAppraisals: { [id(1)]: completed(10) },
       barter: { day: localDay, offer, completed: false, refreshTickets: 0 },
     }, async ({ store, reload, fail, saved }) => {
       const before = saved.get(key)
       fail(true)
-      assert.deepEqual(store.getState().completeBarter(offer.id, { soil: 8, [id(1)]: 1 }), { ok: false, reason: 'storage' })
+      assert.deepEqual(store.getState().completeBarter('auction-ticket:1', { soil: 8, [id(1)]: 1 }), { ok: false, reason: 'storage' })
       assert.equal(saved.get(key), before)
       assert.equal(store.getState().inventory.soil, 8)
       assert.equal(store.getState().auction.tickets, 0)
       assert.deepEqual(store.getState().ticketRewardQueue, [])
       fail(false)
-      assert.deepEqual(store.getState().completeBarter(offer.id, { soil: 8, [id(1)]: 1 }), { ok: true })
-      assert.deepEqual(store.getState().completeBarter(offer.id, { soil: 8, [id(1)]: 1 }), { ok: false, reason: 'completed' })
-      assert.deepEqual(store.getState().ticketRewardQueue.map(reward => reward.count), [3])
+      assert.deepEqual(store.getState().completeBarter('auction-ticket:1', { soil: 8, [id(1)]: 1 }), { ok: true })
+      assert.deepEqual(store.getState().completeBarter('auction-ticket:1', { soil: 8, [id(1)]: 1 }), { ok: false, reason: 'completed' })
+      assert.deepEqual(store.getState().ticketRewardQueue.map(reward => reward.count), [1])
       store.getState().dismissTicketReward()
       assert.deepEqual(store.getState().ticketRewardQueue, [])
-      assert.equal(store.getState().auction.tickets, 3)
+      assert.equal(store.getState().auction.tickets, 1)
       const restored = (await reload()).store.getState()
       assert.equal(restored.inventory.soil, 0)
       assert.equal(restored.inventory[id(1)], 0)
-      assert.equal(restored.auction.tickets, 3)
+      assert.equal(restored.auction.tickets, 1)
       assert.deepEqual(restored.ticketRewardQueue, [])
       assert.equal(restored.coins, 777)
       assert.equal(restored.barter.completed, true)
@@ -367,46 +492,38 @@ test('exploration tickets use the draft 3 percent chance', async () => {
       assert.equal(getBarterItemValue(id(2), state.craftedItems, state.stoneAppraisals, state.auction), null)
       assert.equal(getBarterItemValue(id(1), state.craftedItems, { [id(1)]: completed(125) }, state.auction), 125)
       assert.equal(getBarterItemValue(id(1), state.craftedItems, {}, { ...state.auction, active: { status: 'pending', itemId: id(1) } }), null)
-      const offer = BARTER_OFFERS.find(entry => entry.id === 'refresh-ticket')
+      const offer = BARTER_OFFERS.find(entry => entry.id === 'auction-ticket')
       store.setState({ barter: { day: localDay(), offer, completed: false, refreshTickets: 0 } })
-      assert.equal(store.getState().completeBarter(offer.id, { [id(2)]: 1 }).reason, 'invalid')
-      assert.equal(store.getState().completeBarter(offer.id, { [id(1)]: 1 }).ok, true)
-      store.setState({ barter: { day: localDay(), offer, completed: false, refreshTickets: 1 } })
-      assert.equal(store.getState().completeBarter(offer.id, { soil: 8 }).ok, true)
-      assert.equal(store.getState().barter.refreshTickets, 2)
-      const materialOffer = BARTER_OFFERS.find(entry => entry.id === 'material-flower')
-      store.setState({ barter: { day: localDay(), offer: materialOffer, completed: false, refreshTickets: 2 } })
+      assert.equal(store.getState().completeBarter('auction-ticket:1', { [id(2)]: 1 }).reason, 'invalid')
+      assert.equal(store.getState().completeBarter('auction-ticket:1', { [id(1)]: 1, soil: 1 }).ok, true)
+      store.setState({ barter: { day: localDay(), offer, completed: false, refreshTickets: 2 } })
       const flowersBefore = store.getState().inventory.flower ?? 0
-      assert.equal(store.getState().completeBarter(materialOffer.id, { soil: 5 }).ok, true)
+      assert.equal(store.getState().completeBarter('material-flower:4', { soil: 5 }).ok, true)
       assert.equal(store.getState().inventory.flower, flowersBefore + 4)
     })
   })
 
-  test('barter persists daily offers and atomically refreshes without repeating the prior offer', async () => {
-    await withStore({ inventory: { soil: 10 } }, async ({ store, reload, fail, vite }) => {
-      const { BARTER_OFFERS, pickBarterOffer } = await vite.ssrLoadModule('/src/data/barter.ts')
-      const { localDay } = await vite.ssrLoadModule('/src/data/mail.ts')
-      assert.equal(store.getState().ensureBarter().ok, true)
-      const first = store.getState().barter
-      assert.deepEqual((await reload()).store.getState().barter, first)
-      const ticketOffer = BARTER_OFFERS.find(offer => offer.kind === 'refreshTicket')
-      assert.notEqual(pickBarterOffer(ticketOffer, () => 0).kind, 'refreshTicket')
-      store.setState({ barter: { ...first, offer: ticketOffer, refreshTickets: 1 } })
-      fail(true)
-      assert.equal(store.getState().refreshBarter(ticketOffer.id).reason, 'storage')
-      assert.equal(store.getState().barter.refreshTickets, 1)
-      fail(false)
-      assert.equal(store.getState().refreshBarter(ticketOffer.id).ok, true)
-      assert.equal(store.getState().barter.refreshTickets, 0)
-      assert.notEqual(store.getState().barter.offer.kind, 'refreshTicket')
-      assert.equal(store.getState().inventory.soil, 10)
-      assert.deepEqual((await reload()).store.getState().barter, store.getState().barter)
-      store.setState({ barter: { ...store.getState().barter, day: '2000-01-01', completed: true } })
-      assert.equal(store.getState().ensureBarter().ok, true)
-      assert.equal(store.getState().barter.day, localDay())
-      assert.equal(store.getState().barter.completed, false)
-    })
+test('legacy refresh tickets remain saved but cannot be offered or spent', async () => {
+  const date = new Date()
+  const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+  const offer = { id: 'refresh-ticket', kind: 'refreshTicket', amount: 1, requiredValue: 80, weight: 2 }
+  await withStore({
+    inventory: { soil: 10 },
+    barter: { day, offer, completed: false, refreshTickets: 3, refreshedSelection: 'legacy' },
+  }, async ({ store, reload, vite }) => {
+    const { getBarterProposal, pickBarterOffer } = await vite.ssrLoadModule('/src/data/barter.ts')
+    assert.equal(store.getState().barter.refreshTickets, 3)
+    assert.equal(getBarterProposal(store.getState().barter.offer, 90, { soil: 9 }).id, 'auction-ticket:1')
+    for (let i = 0; i < 100; i++) assert.notEqual(pickBarterOffer(undefined, () => i / 100).kind, 'refreshTicket')
+    assert.equal(store.getState().completeBarter('refresh-ticket:1', { soil: 9 }, day).reason, 'changed')
+    assert.equal(store.getState().inventory.soil, 10)
+    assert.equal(store.getState().completeBarter('auction-ticket:1', { soil: 9 }, day).ok, true)
+    const restored = (await reload()).store.getState()
+    assert.equal(restored.barter.refreshTickets, 3)
+    assert.equal(restored.barter.refreshedSelection, 'legacy')
+    assert.equal(restored.auction.tickets, 1)
   })
+})
 
 test('ticket rewards persist without altering an active auction and failed saves can be retried', async () => {
   await withStore({
@@ -744,6 +861,7 @@ test('personal auction record changes only on a saved successful sale and surviv
     assert.equal(store.getState().auction.highestSalePrice, 150)
     assert.equal(store.getState().auction.tickets, ticketsAfterEntry + 1)
     assert.deepEqual(store.getState().ticketRewardQueue.map(reward => reward.count), [1])
+    assert.equal(store.getState().ticketRewardQueue[0].title, '최고 낙찰가 갱신 보상')
     const coins = store.getState().coins
     assert.equal(store.getState().settleAuction().ok, true)
     assert.equal(store.getState().coins, coins)
@@ -1517,7 +1635,7 @@ test('ordinary experience still accumulates and combines pending level-up reward
     const { EXP_TO_NEXT } = await vite.ssrLoadModule('/src/data/levels.ts')
     const { getLevelUpRewardsForLevel } = await vite.ssrLoadModule('/src/data/economy.ts')
     for (const level of [2, 19, 20, 49, 50, 79, 80, 99]) {
-      assert.deepEqual(getLevelUpRewardsForLevel(level), { gold: 50, mana: 1 })
+      assert.deepEqual(getLevelUpRewardsForLevel(level), { gold: 20, mana: level % 2 === 0 ? 1 : 0 })
     }
     store.getState().gainExp(EXP_TO_NEXT[1] - 1)
     assert.equal(store.getState().level, 1)
@@ -1532,6 +1650,8 @@ test('ordinary experience still accumulates and combines pending level-up reward
     assert.equal(pending.newLevel, 3)
     assert.equal(pending.rewards.gold, getLevelUpRewardsForLevel(2).gold + getLevelUpRewardsForLevel(3).gold)
     assert.equal(pending.rewards.mana, getLevelUpRewardsForLevel(2).mana + getLevelUpRewardsForLevel(3).mana)
+    assert.equal(pending.rewards.gold, 40)
+    assert.equal(pending.rewards.mana, 1)
     store.setState({ level: 99, expInLevel: 0 })
     store.getState().gainExp(10)
     assert.equal(store.getState().level, 99)
@@ -1906,6 +2026,31 @@ test('exchange preserves stock before six hours and refreshes expired stock for 
       assert.equal(store.getState().coins, 900)
       assert.equal(store.getState().exchange.offers.every(o => !o.purchased), true)
     } finally { Date.now = now }
+  })
+})
+
+test('level thresholds are raised by 20 percent and total experience matches level 99', async () => {
+  await withStore({}, async ({ vite }) => {
+    const { EXP_TO_NEXT } = await vite.ssrLoadModule('/src/data/levels.ts')
+    const { TOTAL_EXP_TO_MAX } = await vite.ssrLoadModule('/src/data/constants.ts')
+    assert.deepEqual([1, 10, 20, 30, 40, 50, 60, 70, 80, 90].map(level => EXP_TO_NEXT[level]),
+      [36, 66, 108, 174, 252, 366, 540, 780, 1080, 1500])
+    assert.equal(Object.values(EXP_TO_NEXT).reduce((total, amount) => total + amount, 0), TOTAL_EXP_TO_MAX)
+  })
+})
+
+test('codex tabs no longer show unread markers', async () => {
+  await withStore({ appraiserRelationships: {
+    edwin: { affinity: 0, stage: 'firstMeeting', discoveredPreferenceIds: ['material:soil'], seenPreferenceIds: [] },
+  } }, async ({ store, vite }) => {
+    store.setState({ bookTab: '전체' })
+    const { hasUnreadPreferences } = await vite.ssrLoadModule('/src/data/appraiserRelationships.ts')
+    assert.equal(hasUnreadPreferences(store.getState().appraiserRelationships.edwin), true)
+    const { default: BookScreen } = await vite.ssrLoadModule('/src/components/BookScreen.tsx')
+    const html = renderToStaticMarkup(React.createElement(BookScreen))
+    const tabs = html.match(/<div class="mx-auto mt-\[20px\] mb-2 grid w-\[94%\] grid-cols-4 gap-1">[\s\S]*?<\/div>/)?.[0]
+    assert.ok(tabs)
+    assert.doesNotMatch(tabs, />N<\/span>/)
   })
 })
 

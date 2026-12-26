@@ -215,6 +215,40 @@ export function getBidderPreferenceMatchCount(item: CraftedItemDef, bidderId: Bi
     + Number(item.glowType === profile.preferredPowder)
 }
 
+const BIDDER_AUCTION_LINES: Record<BidderId, { matched: [(detail: string) => string, (detail: string) => string]; other: (detail: string) => string }> = {
+  heart: { matched: [detail => `${detail}, 정말 사랑스러워요!`, detail => `와, ${detail}! 제 컬렉션에 잘 어울리겠어요.`], other: detail => `${detail}도 매력 있네요! 자세히 보고 싶어요.` },
+  glow: { matched: [detail => `${detail}의 은은한 매력이 돋보이는군요.`, detail => `${detail}, 오래도록 감상하고 싶습니다.`], other: detail => `${detail}에 눈길이 가는군요.` },
+  epic: { matched: [detail => `${detail}, 제법 가치가 있어 보이는구려.`, detail => `${detail}의 가치를 알아보는 눈은 아직 있소.`], other: detail => `${detail}도 천천히 살펴볼 만하오.` },
+  ward: { matched: [detail => `${detail}, 오래 곁에 두고 싶어요.`, detail => `${detail} 덕분에 마음이 놓이는걸요.`], other: detail => `${detail}에 정성이 담겨 있네요.` },
+  square: { matched: [detail => `${detail}, 단정해서 마음에 들어요.`, detail => `${detail}의 조화가 좋네요. 한 번 더 부를게요.`], other: detail => `${detail}부터 차근차근 살펴볼게요.` },
+  magic: { matched: [detail => `${detail}! 정말 신비롭지 않나요?`, detail => `어머, ${detail}! 놓칠 수 없겠어요!`], other: detail => `${detail}! 어떤 이야기가 숨어 있을까요?` },
+  kian: { matched: [detail => `${detail}, 먼 길에도 함께하고 싶네요.`, detail => `${detail}에서 여행의 설렘이 느껴져요.`], other: detail => `${detail}, 인상적이네요. 조금 더 살펴볼게요.` },
+  silas: { matched: [detail => `${detail}, 별빛처럼 오래 바라보고 싶군요.`, detail => `${detail}에 고요한 아름다움이 깃들었네요.`], other: detail => `${detail}의 모습을 천천히 감상해 보지요.` },
+}
+
+export function getAuctionBidderSpeech(item: CraftedItemDef, bidderId: BidderId, bidIndex: number): string {
+  const profile = BIDDER_PROFILES[bidderId]
+  const matches: string[] = []
+  for (const id of item.craftedMaterialIds) {
+    const material = CRAFTING_MATERIALS.find(entry => entry.id === id)
+    if (material && profile.preferredMaterials.some(preferred => preferred === id)) matches.push(`${material.name} 재료`)
+  }
+  const frame = item.frame ?? 'classic'
+  if (frame === profile.preferredFrame) matches.push(`${STONE_FRAMES[frame].name} 틀`)
+  for (const effect of item.runeBoard?.effects ?? []) {
+    if (profile.preferredEffects.some(preferred => preferred === effect)) matches.push(`${RUNE_EFFECT_NAMES[effect]} 각인`)
+  }
+  const ornament = item.runeBoard?.ornament
+  if (ornament && profile.preferredOrnaments.some(preferred => preferred === ornament)) matches.push(`${STONE_ORNAMENTS[ornament].name} 장식`)
+  if (item.glowType && item.glowType === profile.preferredPowder) matches.push(`${GLOW_POWDERS[item.glowType].name} 가루`)
+  const index = Math.max(0, Math.floor(bidIndex))
+  const voice = BIDDER_AUCTION_LINES[bidderId]
+  if (matches.length) return voice.matched[Math.floor(index / matches.length) % voice.matched.length](matches[index % matches.length])
+  const material = CRAFTING_MATERIALS.find(entry => entry.id === item.craftedMaterialIds[0])
+  const details = [`${STONE_FRAMES[frame].name} 틀`, ...(material ? [`${material.name} 재료`] : [])]
+  return voice.other(details[index % details.length])
+}
+
 export function getAuctionParticipants(item?: CraftedItemDef, random = Math.random): AuctionParticipant[] {
   return TRADE_SETTINGS.participants.map(participant => {
     const matches = item && isBidderId(participant.id) ? getBidderPreferenceMatchCount(item, participant.id) : 0

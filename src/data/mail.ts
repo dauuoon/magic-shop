@@ -1,11 +1,29 @@
-import { getRelationshipStage, PERSON_IDS } from './appraiserRelationships'
-import type { RelationshipStage } from './appraiserRelationships'
-import { getPersonConversationLines } from './appraiserConversations'
+import { getAppraiserHeartCount, PERSON_IDS } from './appraiserRelationships'
+import type { AppraiserRelationships } from './appraiserRelationships'
 import type { PersonId } from './trade'
+import { CRAFTING_MATERIALS } from './items'
+import { REGIONS } from './regions'
 
 export const MAIL_POSTAGE = 100
 export const MAIL_AFFINITY = .25
 export const MAIL_MAX_LENGTH = 500
+export const PERSON_GIFT_CHANCE = 0.05
+
+export type PersonGiftReward =
+  | { kind: 'material'; materialId: string; amount: 3 }
+  | { kind: 'mana'; amount: 1 }
+  | { kind: 'gold'; amount: 100 }
+  | { kind: 'auctionTicket'; amount: 1 }
+
+export type PersonGift = {
+  id: string
+  person: PersonId
+  date: string
+  delivery: 'mail' | 'visit'
+  reward: PersonGiftReward
+  claimed: boolean
+  visitPending: boolean
+}
 
 export type Letter = {
   id: string
@@ -16,9 +34,47 @@ export type Letter = {
   arrivalDay: string
   reply: string
   read: boolean
+  materialRequest?: { materialId: string; amount: number; accepted: boolean; claimed: boolean }
 }
 
-export type Mailbox = { letters: Letter[] }
+export type Mailbox = { letters: Letter[]; gifts?: PersonGift[] }
+
+function parseLetterMaterialAttachment(value: unknown): Letter['materialRequest'] | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)
+    || !('materialId' in value) || !('amount' in value) || !('accepted' in value) || !('claimed' in value)) return null
+  if (typeof value.materialId !== 'string' || !CRAFTING_MATERIALS.some(material => material.id === value.materialId)
+    || typeof value.amount !== 'number' || !Number.isSafeInteger(value.amount) || value.amount < 1
+    || typeof value.accepted !== 'boolean' || typeof value.claimed !== 'boolean'
+    || (value.claimed && !value.accepted)) return null
+  return { materialId: value.materialId, amount: value.amount, accepted: value.accepted, claimed: value.claimed }
+}
+
+export function personGiftLabel(reward: PersonGiftReward): string {
+  if (reward.kind === 'material') return `${CRAFTING_MATERIALS.find(item => item.id === reward.materialId)?.name ?? reward.materialId} ${reward.amount}개`
+  if (reward.kind === 'mana') return `마나 ${reward.amount}`
+  if (reward.kind === 'gold') return `${reward.amount}G`
+  return `경매권 ${reward.amount}장`
+}
+
+export function rollPersonGift(day: string, level: number, relationships: AppraiserRelationships, random = Math.random): PersonGift | null {
+  const eligible = PERSON_IDS.filter(id => getAppraiserHeartCount(relationships[id].affinity) >= 2)
+  if (!eligible.length || random() >= PERSON_GIFT_CHANCE) return null
+  const person = eligible[Math.floor(random() * eligible.length)]
+  const delivery = random() < 0.5 ? 'mail' : 'visit'
+  const roll = random()
+  const high = getAppraiserHeartCount(relationships[person].affinity) >= 3
+  let reward: PersonGiftReward
+  if (roll < (high ? 0.1 : 0.6)) {
+    const region = [...REGIONS].reverse().find(entry => entry.unlockLevel <= level)
+    if (!region) throw new Error('인물 선물을 위한 해금 지역이 없습니다.')
+    const materials = region.dropTable.filter(drop => drop.weight >= 10 && CRAFTING_MATERIALS.some(item => item.id === drop.itemId))
+    if (!materials.length) throw new Error(`인물 선물을 위한 재료가 없습니다: ${region.id}`)
+    reward = { kind: 'material', materialId: materials[Math.floor(random() * materials.length)].itemId, amount: 3 }
+  } else if (roll < (high ? 0.2 : 0.9)) reward = { kind: 'mana', amount: 1 }
+  else if (roll < (high ? 0.6 : 0.97)) reward = { kind: 'gold', amount: 100 }
+  else reward = { kind: 'auctionTicket', amount: 1 }
+  return { id: `gift-${day}`, person, date: day, delivery, reward, claimed: false, visitPending: delivery === 'visit' }
+}
 
 export function localDay(date = new Date()): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
@@ -42,20 +98,47 @@ export function parseMailbox(value: unknown): Mailbox {
   }
   const letters: Letter[] = []
   for (const entry of value.letters) {
+    const rawRequest = entry && typeof entry === 'object' && 'materialRequest' in entry ? entry.materialRequest : undefined
+    const request = rawRequest === undefined ? undefined : parseLetterMaterialAttachment(rawRequest)
     if (!entry || typeof entry !== 'object' || typeof entry.id !== 'string' || !entry.id
       || letters.some(letter => letter.id === entry.id) || !PERSON_IDS.includes(entry.person)
       || typeof entry.text !== 'string' || !entry.text.trim() || entry.text.length > MAIL_MAX_LENGTH
       || (entry.giftName !== null && typeof entry.giftName !== 'string')
       || !isDay(entry.sentDay) || !isDay(entry.arrivalDay)
       || (entry.arrivalDay !== addCalendarDays(entry.sentDay, 1) && entry.arrivalDay !== addCalendarDays(entry.sentDay, 2))
-      || typeof entry.reply !== 'string' || !entry.reply || typeof entry.read !== 'boolean') {
+      || typeof entry.reply !== 'string' || !entry.reply || typeof entry.read !== 'boolean'
+      || (rawRequest !== undefined && !request)) {
       console.warn('저장된 편지를 복원하지 못했습니다.')
       continue
     }
     letters.push({ id: entry.id, person: entry.person, text: entry.text, giftName: entry.giftName,
-      sentDay: entry.sentDay, arrivalDay: entry.arrivalDay, reply: entry.reply, read: entry.read })
+      sentDay: entry.sentDay, arrivalDay: entry.arrivalDay, reply: entry.reply, read: entry.read,
+      ...(request ? { materialRequest: request } : {}) })
   }
-  return { letters }
+  const gifts: PersonGift[] = []
+  const rawGifts = 'gifts' in value ? value.gifts : undefined
+  if (rawGifts !== undefined && !Array.isArray(rawGifts)) console.warn('저장된 선물 기록이 올바르지 않습니다.')
+  if (Array.isArray(rawGifts)) {
+    for (const entry of rawGifts) {
+      if (!entry || typeof entry !== 'object' || typeof entry.id !== 'string' || entry.id !== `gift-${entry.date}`
+        || gifts.some(gift => gift.id === entry.id) || !PERSON_IDS.includes(entry.person) || !isDay(entry.date)
+        || (entry.delivery !== 'mail' && entry.delivery !== 'visit') || typeof entry.claimed !== 'boolean'
+        || typeof entry.visitPending !== 'boolean' || (entry.delivery === 'mail' && entry.visitPending)
+        || (entry.claimed && entry.visitPending) || !entry.reward || typeof entry.reward !== 'object') {
+        console.warn('저장된 선물을 복원하지 못했습니다.')
+        continue
+      }
+      const reward = entry.reward as Record<string, unknown>
+      const valid = (reward.kind === 'material' && reward.amount === 3 && typeof reward.materialId === 'string'
+        && CRAFTING_MATERIALS.some(item => item.id === reward.materialId))
+        || (reward.kind === 'mana' && reward.amount === 1)
+        || (reward.kind === 'gold' && reward.amount === 100)
+        || (reward.kind === 'auctionTicket' && reward.amount === 1)
+      if (!valid) { console.warn('저장된 선물 보상이 올바르지 않습니다.'); continue }
+      gifts.push(entry as PersonGift)
+    }
+  }
+  return { letters, ...(gifts.length ? { gifts } : {}) }
 }
 
 export function mailSendBlock(mail: Mailbox, today = localDay()): 'waiting' | 'cooldown' | 'daily' | null {
@@ -63,6 +146,62 @@ export function mailSendBlock(mail: Mailbox, today = localDay()): 'waiting' | 'c
   if (mail.letters.some(letter => letter.sentDay === today)) return 'daily'
   if (mail.letters.some(letter => letter.arrivalDay <= today && addCalendarDays(letter.arrivalDay, 2) > today)) return 'cooldown'
   return null
+}
+
+const MATERIAL_REQUEST_INTENT = /(?:부탁|주세요|주라|줘요|줘|줄래|주실|주시면|주면|달라|보내\s*(?:줘|주세요|주라)|구해\s*(?:줘|주세요|주라)|얻고\s*싶|받고\s*싶|줄\s*수)/u
+const MATERIAL_REQUEST_WORDS: Record<string, number> = {
+  한: 1, 하나: 1, 두: 2, 둘: 2, 세: 3, 셋: 3, 네: 4, 넷: 4,
+  다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9, 열: 10,
+}
+
+function readRequestAmount(text: string, start: number, end: number): number | null {
+  const quantity = '(\\d+|하나|한|둘|두|셋|세|넷|네|다섯|여섯|일곱|여덟|아홉|열)'
+  const after = text.slice(end, end + 24)
+  const afterMatch = after.match(new RegExp(`^(?:(?:이|가|은|는|을|를|도|만|좀)\\s*)*\\s*${quantity}\\s*개`, 'u'))
+  const before = text.slice(Math.max(0, start - 16), start)
+  const beforeMatch = before.match(new RegExp(`${quantity}\\s*개(?:의)?\\s*$`, 'u'))
+  const raw = afterMatch?.[1] ?? beforeMatch?.[1]
+  if (!raw) return 1
+  const amount = /^\d+$/.test(raw) ? Number(raw) : MATERIAL_REQUEST_WORDS[raw]
+  return amount && Number.isSafeInteger(amount) ? amount : null
+}
+
+export function parseLetterMaterialRequest(text: string): { materialId: string; amount: number } | null {
+  const intents = [...text.matchAll(new RegExp(MATERIAL_REQUEST_INTENT.source, 'gu'))]
+  if (!intents.length) return null
+  const matches: Array<{ materialId: string; start: number; end: number; distance: number }> = []
+  for (const material of CRAFTING_MATERIALS) {
+    let start = text.indexOf(material.name)
+    while (start >= 0) {
+      const end = start + material.name.length
+      const before = text[start - 1]
+      const after = text[end]
+      const validBoundary = (!before || !/[가-힣]/u.test(before))
+        && (!after || !/[가-힣]/u.test(after) || /^(?:이|가|은|는|을|를|도|만|좀|주세요|주라|줘|달라|부탁|보내|구해|얻고|받고)/u.test(text.slice(end)))
+      if (validBoundary) {
+        const distance = Math.min(...intents.map(intent => Math.abs((intent.index ?? 0) - end)))
+        const requestedHere = intents.some(intent => {
+          const intentIndex = intent.index ?? 0
+          return intentIndex >= end && intentIndex - end <= 32
+            && /^[\s\d개이가은는을를도만좀재료보내구해한둘두셋세넷네다섯여섯일곱여덟아홉열]*$/u.test(text.slice(end, intentIndex))
+        })
+        if (requestedHere && distance <= 32) matches.push({ materialId: material.id, start, end, distance })
+      }
+      start = text.indexOf(material.name, end)
+    }
+  }
+  matches.sort((left, right) => left.distance - right.distance || left.start - right.start)
+  const match = matches[0]
+  if (!match) return null
+  const amount = readRequestAmount(text, match.start, match.end)
+  return amount === null ? null : { materialId: match.materialId, amount }
+}
+
+export function rollLetterMaterialRequest(
+  request: { materialId: string; amount: number }, affinity: number, random = Math.random,
+): NonNullable<Letter['materialRequest']> {
+  const chance = Math.min(100, Math.max(0, affinity)) / 100
+  return { ...request, accepted: random() < chance, claimed: false }
 }
 
 type Topic = 'sad' | 'thanks' | 'question' | 'greeting' | 'positive' | 'general'
@@ -104,12 +243,18 @@ const POSITIVE_REPLIES: Record<PersonId, string> = {
   rowen: '기쁜 마음을 전해 주셔서 고마워요! 덕분에 발걸음이 가벼워졌어요.',
 }
 
-export function createLetterReply(person: PersonId, affinity: number, text: string, giftName: string | null): string {
-  const stage: RelationshipStage = getRelationshipStage(affinity).id
-  const lines = getPersonConversationLines(person, stage)
-  const greeting = lines[0].split('\n')[0]
+export function createLetterReply(
+  person: PersonId, _affinity: number, text: string, giftName: string | null,
+  materialRequest?: { materialId: string; amount: number; accepted: boolean },
+): string {
   const voice = VOICES[person]
   const topic = classifyLetter(text)
   const response = topic === 'positive' ? POSITIVE_REPLIES[person] : voice[topic]
-  return [greeting, response, giftName ? `${giftName} — ${voice.gift}` : ''].filter(Boolean).join('\n\n')
+  const requestedMaterial = materialRequest && CRAFTING_MATERIALS.find(item => item.id === materialRequest.materialId)
+  const materialResponse = requestedMaterial
+    ? materialRequest.accepted
+      ? `부탁하신 ${requestedMaterial.name} ${materialRequest.amount}개를 함께 보냈어요. 아래에서 받아 주세요.`
+      : `아쉽지만 부탁하신 ${requestedMaterial.name} ${materialRequest.amount}개는 이번에 보내지 못했어요.`
+    : ''
+  return [response, materialResponse, giftName ? `${giftName} — ${voice.gift}` : ''].filter(Boolean).join('\n\n')
 }

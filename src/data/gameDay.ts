@@ -27,6 +27,19 @@ export type GameDay = {
   weather: Weather
 }
 
+export function isExplorationResult(result: ExplorationResult): boolean {
+  const isReward = (reward: ExplorationResult['etcRewards'][number]) => reward && typeof reward.id === 'string'
+    && typeof reward.name === 'string' && typeof reward.iconSrc === 'string'
+    && Number.isSafeInteger(reward.count) && reward.count > 0
+    && ['common', 'rare', 'epic', 'legendary'].includes(reward.rarity)
+  return Boolean(result && typeof result === 'object'
+    && [result.exp, result.gold, result.materials, result.mana, result.auctionTickets]
+      .every(amount => Number.isSafeInteger(amount) && amount >= 0)
+    && Array.isArray(result.itemRewards) && result.itemRewards.every(reward =>
+      isReward(reward) && (reward.category === '재료' || reward.category === '기타'))
+    && Array.isArray(result.etcRewards) && result.etcRewards.every(isReward))
+}
+
 export function initialGameDay(visitDays: string[] | null | undefined): GameDay {
   return { day: Math.max(1, visitDays?.length ?? 0), date: localDay(), activities: 0, pending: null, weather: 'clear' }
 }
@@ -42,17 +55,7 @@ export function parseGameDay(value: unknown): GameDay | null {
   if (day.activities !== 3 || !day.pending || typeof day.pending !== 'object') return null
   const pending = day.pending
   if (pending.kind === 'exploration') {
-    const result = pending.result
-    const isReward = (reward: ExplorationResult['etcRewards'][number]) => reward && typeof reward.id === 'string'
-      && typeof reward.name === 'string' && typeof reward.iconSrc === 'string'
-      && Number.isSafeInteger(reward.count) && reward.count > 0
-      && ['common', 'rare', 'epic', 'legendary'].includes(reward.rarity)
-    if (![1, 2, 3, 4, 5].includes(pending.stage) || !result || typeof result !== 'object'
-      || ![result.exp, result.gold, result.materials, result.mana, result.auctionTickets]
-        .every(amount => Number.isSafeInteger(amount) && amount >= 0)
-      || !Array.isArray(result.itemRewards) || !result.itemRewards.every(reward =>
-        isReward(reward) && (reward.category === '재료' || reward.category === '기타'))
-      || !Array.isArray(result.etcRewards) || !result.etcRewards.every(isReward)) return null
+    if (![1, 2, 3, 4, 5].includes(pending.stage) || !isExplorationResult(pending.result)) return null
   } else if (pending.kind === 'craft') {
     if (typeof pending.itemId !== 'string' || !Array.isArray(pending.materialIds)
       || pending.materialIds.length !== 3 || !pending.materialIds.every(id => typeof id === 'string')) return null

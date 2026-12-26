@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent } from 'react'
-import { GLOW_POWDERS, isStoneSurface, MAX_GLOW_POINTS } from '../data/glowPowder'
+import { GLOW_POWDERS, getGlowPowderPointLimit, GLOW_POWDER_PERCENT_PER_POINT, isStoneSurface, MAX_GLOW_POINTS } from '../data/glowPowder'
 import type { GlowPaint, GlowPoint, GlowType } from '../data/glowPowder'
 import type { StoneFrame } from '../data/itemCrafting'
 import type { RuneBoard } from '../lib/runeBoard'
@@ -8,6 +8,7 @@ import CraftedItemIcon from './CraftedItemIcon'
 import StoneGlitter from './StoneGlitter'
 
 const SAMPLE_POINTS: GlowPoint[] = [[48, 72], [70, 125], [86, 62], [104, 100], [125, 53], [145, 130], [158, 85]]
+const POWDER_POINT_SPACING = 24
 
 type Props = {
   materialIds: [string, string, string]
@@ -29,8 +30,11 @@ export default function StonePowderPainter({ materialIds, modifierMaterialId, li
   const previewRef = useRef<HTMLDivElement>(null)
   const soundRef = useRef<HTMLAudioElement | null>(null)
   const dragRef = useRef<{ id: number; before: GlowPaint | null; points: GlowPoint[]; last: GlowPoint | null; sounded: boolean } | null>(null)
-  const limit = Math.min(capacity, MAX_GLOW_POINTS)
-  const remaining = Math.max(0, limit - (working?.points.length ?? 0))
+  const paintFrameRef = useRef(0)
+  const pendingPaintRef = useRef<GlowPaint | null>(null)
+  const powderLimit = Math.min(capacity, MAX_GLOW_POINTS)
+  const limit = getGlowPowderPointLimit(powderLimit)
+  const remaining = Math.max(0, powderLimit - (working?.points.length ?? 0) * GLOW_POWDER_PERCENT_PER_POINT)
   useEffect(() => () => onDraggingChange(false), [onDraggingChange])
   useEffect(() => {
     const sound = new Audio(`${import.meta.env.BASE_URL}assets/sound/twinkle2.mp3`)
@@ -38,12 +42,28 @@ export default function StonePowderPainter({ materialIds, modifierMaterialId, li
     soundRef.current = sound
     return () => { sound.pause(); soundRef.current = null }
   }, [])
-  const pointAt = (event: PointerEvent<HTMLDivElement>): GlowPoint | null => {
+  const pointAt = (clientX: number, clientY: number): GlowPoint | null => {
     const rect = previewRef.current?.querySelector('.crafted-item-icon')?.getBoundingClientRect()
     if (!rect?.width || !rect.height) return null
-    const x = (event.clientX - rect.left) / rect.width
-    const y = (event.clientY - rect.top) / rect.height
+    const x = (clientX - rect.left) / rect.width
+    const y = (clientY - rect.top) / rect.height
     return isStoneSurface(x, y, frame) ? [Math.round(x * 1000), Math.round(y * 1000)] : null
+  }
+  const queuePaintPreview = (type: GlowType, points: GlowPoint[]) => {
+    pendingPaintRef.current = { type, points: [...points] }
+    if (paintFrameRef.current) return
+    paintFrameRef.current = window.requestAnimationFrame(() => {
+      paintFrameRef.current = 0
+      const next = pendingPaintRef.current
+      pendingPaintRef.current = null
+      if (next) setWorking(next)
+    })
+  }
+  const flushPaintPreview = (next: GlowPaint | null) => {
+    if (paintFrameRef.current) window.cancelAnimationFrame(paintFrameRef.current)
+    paintFrameRef.current = 0
+    pendingPaintRef.current = null
+    setWorking(next)
   }
   const updateBrush = (event: PointerEvent<HTMLDivElement>, point: GlowPoint | null) => {
     const rect = previewRef.current?.getBoundingClientRect()
@@ -59,7 +79,7 @@ export default function StonePowderPainter({ materialIds, modifierMaterialId, li
     } else {
       const [x, y] = drag.last
       const distance = Math.hypot(point[0] - x, point[1] - y)
-      const steps = Math.floor(distance / 20)
+      const steps = Math.floor(distance / POWDER_POINT_SPACING)
       for (let i = 1; i <= steps && drag.points.length < limit; i++) {
         const ratio = i / steps
         drag.points.push([Math.round(x + (point[0] - x) * ratio), Math.round(y + (point[1] - y) * ratio)])
@@ -71,7 +91,7 @@ export default function StonePowderPainter({ materialIds, modifierMaterialId, li
       soundRef.current.currentTime = 0
       void soundRef.current.play().catch((error: unknown) => console.warn('가루 효과음을 재생하지 못했습니다.', error))
     }
-    setWorking({ type: selected, points: [...drag.points] })
+    queuePaintPreview(selected, drag.points)
   }
   const start = (event: PointerEvent<HTMLDivElement>) => {
     if (!selected || !limit || !event.isPrimary || event.button !== 0 || dragRef.current) return
@@ -79,7 +99,7 @@ export default function StonePowderPainter({ materialIds, modifierMaterialId, li
       setMessage('가루를 모두 사용했어요. 지우면 다시 바를 수 있어요.')
       return
     }
-    const point = pointAt(event)
+    const point = pointAt(event.clientX, event.clientY)
     updateBrush(event, point)
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -91,27 +111,36 @@ export default function StonePowderPainter({ materialIds, modifierMaterialId, li
   }
   const move = (event: PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current
-    const point = pointAt(event)
+    const point = pointAt(event.clientX, event.clientY)
     updateBrush(event, point)
-    if (drag?.id === event.pointerId) addPoint(drag, point)
+    if (drag?.id !== event.pointerId) return
+    const coalesced = event.nativeEvent.getCoalescedEvents?.() ?? []
+    for (const sample of coalesced) addPoint(drag, pointAt(sample.clientX, sample.clientY))
+    addPoint(drag, point)
   }
   const end = (event: PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current
     if (!drag || drag.id !== event.pointerId || !selected) return
+    if (event.type === 'pointerup' || event.type === 'lostpointercapture') {
+      addPoint(drag, pointAt(event.clientX, event.clientY))
+    }
     dragRef.current = null
     onDraggingChange(false)
     if (event.pointerType !== 'mouse' || event.type !== 'pointerup') setBrush(null)
-    if (event.type !== 'pointerup') { setWorking(drag.before); return }
-    if (drag.points.length === (drag.before?.points.length ?? 0)) { setWorking(drag.before); return }
+    if (event.type !== 'pointerup' && event.type !== 'lostpointercapture') { flushPaintPreview(drag.before); return }
+    if (drag.points.length === (drag.before?.points.length ?? 0)) { flushPaintPreview(drag.before); return }
     const next = { type: selected, points: drag.points }
     if (!onChange(next)) {
-      setWorking(drag.before)
+      flushPaintPreview(drag.before)
       setMessage('반짝이 가루를 저장하지 못했어요. 다시 시도해 주세요.')
     } else {
-      setWorking(next)
+      flushPaintPreview(next)
       if (drag.points.length >= limit) setMessage('가루를 모두 사용했어요. 지우면 다시 바를 수 있어요.')
     }
   }
+  useEffect(() => () => {
+    if (paintFrameRef.current) window.cancelAnimationFrame(paintFrameRef.current)
+  }, [])
   const clear = () => {
     if (!onChange(null)) { setMessage('반짝이 가루를 지우지 못했어요. 다시 시도해 주세요.'); return }
     setWorking(null)

@@ -43,14 +43,14 @@ async function withStore(run) {
   }
 }
 
-test('visits use probability, current unlocked region, random frame and per-region limit', async () => {
+test('visits use 40 percent probability and continue beyond the old region limit', async () => {
   await withStore(async ({ store, reload, vite }) => {
     const { addCalendarDays } = await vite.ssrLoadModule('/src/data/mail.ts')
-    Math.random = () => 0.2
+    Math.random = () => 0.4
     assert.deepEqual(store.getState().tryRowenVisit(), { ok: true, appeared: false })
     assert.deepEqual(store.getState().tryRowenVisit(), { ok: true, appeared: false })
     store.setState(state => ({ gameDay: { ...state.gameDay, date: addCalendarDays(state.gameDay.date, 1) } }))
-    const sequence = [0.1, 0.5]
+    const sequence = [0.3999, 0.9, 0.5]
     Math.random = () => sequence.shift() ?? 0
     assert.deepEqual(store.getState().tryRowenVisit(), { ok: true, appeared: true })
     assert.deepEqual(store.getState().rowen, {
@@ -59,9 +59,12 @@ test('visits use probability, current unlocked region, random frame and per-regi
     assert.deepEqual(store.getState().tryRowenVisit(), { ok: true, appeared: false })
     const { store: restored } = await reload()
     assert.deepEqual(restored.getState().rowen, store.getState().rowen)
-    restored.setState({ rowen: { visits: { wind_canyon: 3 }, request: null } })
-    Math.random = () => 0
-    assert.deepEqual(restored.getState().tryRowenVisit(), { ok: true, appeared: false })
+    restored.setState({ rowen: { visits: { wind_canyon: 3 }, request: null }, rowenVisitDay: null })
+    const next = [0, 0.9, 0]
+    Math.random = () => next.shift() ?? 0
+    assert.deepEqual(restored.getState().tryRowenVisit(), { ok: true, appeared: true })
+    assert.equal(restored.getState().rowen.visits.wind_canyon, 4)
+    assert.equal((await reload()).store.getState().rowen.visits.wind_canyon, 4)
   })
 })
 
@@ -71,13 +74,69 @@ test('new requests choose only craftable frames', async () => {
     const frames = []
     for (const roll of [0, 0.499, 0.5, 0.999]) {
       store.setState({ rowen: { visits: {}, request: null }, rowenVisitDay: null })
-      const sequence = [0, roll]
+      const sequence = [0, 0.9, roll]
       Math.random = () => sequence.shift() ?? 0
       assert.equal(store.getState().tryRowenVisit().appeared, true)
       frames.push(store.getState().rowen.request.frame)
     }
     assert.deepEqual(frames, ['classic', 'classic', 'rounded', 'rounded'])
     assert.ok(frames.every(frame => SELECTABLE_STONE_FRAMES.includes(frame)))
+  })
+})
+
+test('material requests select common materials in the current unlocked region', async () => {
+  await withStore(async ({ store }) => {
+    const materials = []
+    for (const roll of [0, 0.249, 0.25, 0.5, 0.999]) {
+      store.setState({ rowen: { visits: {}, request: null }, rowenVisitDay: null })
+      const sequence = [0, 0, roll]
+      Math.random = () => sequence.shift() ?? 0
+      assert.equal(store.getState().tryRowenVisit().appeared, true)
+      const request = store.getState().rowen.request
+      assert.equal(request.regionId, 'wind_canyon')
+      assert.equal(request.amount, 3)
+      materials.push(request.materialId)
+    }
+    assert.deepEqual(materials, ['wind', 'wind', 'water', 'leaf', 'star'])
+  })
+})
+
+test('material delivery persists the request and atomically exchanges three items for 50 gold', async () => {
+  await withStore(async ({ store, reload, fail, saved, vite }) => {
+    const sequence = [0, 0, 0]
+    Math.random = () => sequence.shift() ?? 0
+    store.setState(state => ({ inventory: { ...state.inventory, wind: 2, water: 3 } }))
+    assert.equal(store.getState().tryRowenVisit().appeared, true)
+    assert.deepEqual(store.getState().rowen.request, { regionId: 'wind_canyon', materialId: 'wind', amount: 3 })
+    assert.deepEqual((await reload()).store.getState().rowen.request, store.getState().rowen.request)
+    assert.equal(store.getState().advanceGameDay(store.getState().gameDay.day).ok, true)
+    assert.deepEqual(store.getState().rowen.request, { regionId: 'wind_canyon', materialId: 'wind', amount: 3 })
+    assert.equal(store.getState().rowen.visits.wind_canyon, 1)
+    assert.equal(store.getState().completeRowenRequest('water').reason, 'invalidItem')
+    assert.equal(store.getState().completeRowenRequest('wind').reason, 'invalidItem')
+    store.setState(state => ({ inventory: { ...state.inventory, wind: 5 } }))
+    const before = saved.get(key)
+    fail(true)
+    assert.equal(store.getState().completeRowenRequest('wind').reason, 'storage')
+    assert.equal(saved.get(key), before)
+    assert.equal(store.getState().inventory.wind, 5)
+    assert.equal(store.getState().coins, 50)
+    assert.equal(store.getState().appraiserRelationships.rowen.affinity, 0)
+    fail(false)
+    assert.deepEqual(store.getState().completeRowenRequest('wind'), { ok: true })
+    assert.equal(store.getState().inventory.wind, 2)
+    assert.equal(store.getState().coins, 100)
+    assert.equal(store.getState().appraiserRelationships.rowen.affinity, 0.1)
+    assert.equal(store.getState().completeRowenRequest('wind').reason, 'invalidItem')
+    assert.equal(store.getState().tryRowenVisit().appeared, false)
+    const restored = (await reload()).store.getState()
+    assert.equal(restored.inventory.wind, 2)
+    assert.equal(restored.coins, 100)
+    assert.equal(restored.rowen.request, null)
+    assert.equal(restored.appraiserRelationships.rowen.affinity, 0.1)
+    const { addCalendarDays } = await vite.ssrLoadModule('/src/data/mail.ts')
+    store.setState(state => ({ gameDay: { ...state.gameDay, date: addCalendarDays(state.gameDay.date, 1) } }))
+    assert.equal(store.getState().tryRowenVisit().appeared, true)
   })
 })
 
@@ -109,7 +168,7 @@ test('legacy diamond requests remain completable without changing saved stones o
 
 test('delivery checks the requested frame and saves item, reward and completion atomically', async () => {
   await withStore(async ({ store, reload, fail, saved }) => {
-    let values = [0.1, 0.5]
+    let values = [0.1, 0.9, 0.5]
     Math.random = () => values.shift() ?? 0
     store.getState().tryRowenVisit()
     assert.deepEqual(store.getState().completeRowenRequest('missing'), { ok: false, reason: 'invalidItem' })
@@ -125,16 +184,93 @@ test('delivery checks the requested frame and saves item, reward and completion 
     assert.equal(saved.get(key), before)
     assert.equal(store.getState().coins, 50)
     assert.equal(store.getState().inventory[itemId], 1)
+    assert.equal(store.getState().appraiserRelationships.rowen.affinity, 0)
     fail(false)
     assert.deepEqual(store.getState().completeRowenRequest(itemId), { ok: true })
     assert.deepEqual(store.getState().completeRowenRequest(itemId), { ok: false, reason: 'invalidItem' })
     const { store: restored } = await reload()
     assert.equal(restored.getState().inventory[itemId], 0)
     assert.equal(restored.getState().coins, 150)
+    assert.equal(restored.getState().appraiserRelationships.rowen.affinity, 0.1)
     assert.equal(restored.getState().rowen.request, null)
     assert.equal(restored.getState().rowen.visits.wind_canyon, 1)
   })
 })
+
+  test('one full heart unlocks occasional gifts without replacing pending requests', async () => {
+    await withStore(async ({ store, reload, vite }) => {
+      const { getAppraiserHeartCount } = await vite.ssrLoadModule('/src/data/appraiserRelationships.ts')
+      const setAffinity = affinity => store.setState(state => ({
+        appraiserRelationships: { ...state.appraiserRelationships, rowen: { ...state.appraiserRelationships.rowen, affinity } },
+        rowen: { visits: {}, request: null }, rowenVisitDay: null,
+      }))
+      const roll = values => { Math.random = () => values.shift() ?? 0 }
+      assert.equal(getAppraiserHeartCount(33.33), 0)
+      setAffinity(33.33)
+      roll([0, 0, 0])
+      assert.equal(store.getState().tryRowenVisit().appeared, true)
+      assert.equal(store.getState().rowen.gift, undefined)
+      assert.equal(store.getState().rowen.request.materialId, 'wind')
+
+      setAffinity(33.34)
+      roll([0, 0, 0])
+      assert.equal(store.getState().tryRowenVisit().appeared, true)
+      assert.deepEqual(store.getState().rowen.gift, { kind: 'auctionTicket', amount: 1 })
+      assert.deepEqual((await reload()).store.getState().rowen.gift, store.getState().rowen.gift)
+      store.setState({ rowenVisitDay: null })
+      assert.equal(store.getState().tryRowenVisit().appeared, false)
+      assert.deepEqual(store.getState().rowen.gift, { kind: 'auctionTicket', amount: 1 })
+
+      setAffinity(33.34)
+      roll([0, 0.25, 0, 0])
+      assert.equal(store.getState().tryRowenVisit().appeared, true)
+      assert.equal(store.getState().rowen.gift, undefined)
+      assert.equal(store.getState().rowen.request.materialId, 'wind')
+      store.setState({ rowenVisitDay: null })
+      assert.equal(store.getState().tryRowenVisit().appeared, false)
+      assert.equal(store.getState().rowen.request.materialId, 'wind')
+
+      setAffinity(33.34)
+      Math.random = () => 0
+      assert.equal(store.getState().advanceGameDay(store.getState().gameDay.day).ok, true)
+      assert.ok(store.getState().dayNews.some(entry => entry.label === '로웬' && entry.value === '선물 도착'))
+      assert.equal(store.getState().rowenNoticePending, true)
+    })
+  })
+
+  test('gift claims persist atomically and cannot be claimed twice', async () => {
+    await withStore(async ({ store, reload, fail, saved }) => {
+      store.setState(state => ({
+        appraiserRelationships: { ...state.appraiserRelationships, rowen: { ...state.appraiserRelationships.rowen, affinity: 34 } },
+      }))
+      for (const [sequence, expected] of [
+        [[0, 0, 0], { kind: 'auctionTicket', amount: 1 }],
+        [[0, 0, 0.9, 0.5], { kind: 'material', materialId: 'leaf', amount: 3 }],
+      ]) {
+        store.setState({ rowen: { visits: {}, request: null }, rowenVisitDay: null })
+        Math.random = () => sequence.shift() ?? 0
+        assert.equal(store.getState().tryRowenVisit().appeared, true)
+        assert.deepEqual(store.getState().rowen.gift, expected)
+        const before = saved.get(key)
+        const tickets = store.getState().auction.tickets
+        const materialCount = store.getState().inventory.leaf ?? 0
+        fail(true)
+        assert.deepEqual(store.getState().claimRowenGift(), { ok: false, reason: 'storage' })
+        assert.equal(saved.get(key), before)
+        assert.deepEqual(store.getState().rowen.gift, expected)
+        assert.equal(store.getState().auction.tickets, tickets)
+        assert.equal(store.getState().inventory.leaf ?? 0, materialCount)
+        fail(false)
+        assert.deepEqual(store.getState().claimRowenGift(), { ok: true })
+        assert.equal(store.getState().rowenNoticePending, false)
+        assert.deepEqual(store.getState().claimRowenGift(), { ok: false, reason: 'noGift' })
+        const restored = (await reload()).store.getState()
+        assert.equal(restored.rowen.gift, undefined)
+        assert.equal(restored.auction.tickets, tickets + (expected.kind === 'auctionTicket' ? 1 : 0))
+        assert.equal(restored.inventory.leaf ?? 0, materialCount + (expected.kind === 'material' ? 3 : 0))
+      }
+    })
+  })
 
 test('rowen is in all and other tabs, with a shared detail screen, without joining trade roles', async () => {
   await withStore(async ({ vite }) => {
@@ -157,6 +293,27 @@ test('rowen is in all and other tabs, with a shared detail screen, without joini
     assert.match(detail, /아직 등록된 취향이 없어요/)
     assert.match(detail, /bidder-idle-sprite/)
     assert.ok(!APPRAISER_IDS.includes('rowen') && !BIDDER_IDS.includes('rowen'))
+  })
+})
+
+test('Rowen is no longer marked unmet after meeting, including older visit records', async () => {
+  await withStore(async ({ store, reload, vite, saved }) => {
+    const renderDetail = async server => {
+      const { AppraiserDetailScreen } = await server.ssrLoadModule('/src/components/SpiritDetailScreen.tsx')
+      return renderToStaticMarkup(React.createElement(AppraiserDetailScreen, { buyer: 'rowen' }))
+    }
+    assert.match(await renderDetail(vite), /관계 단계: 만나지 못함/)
+    const legacy = JSON.parse(saved.get(key))
+    legacy.rowen = { visits: { wind_canyon: 1 }, request: null }
+    saved.set(key, JSON.stringify(legacy))
+    const old = await reload()
+    assert.match(await renderDetail(old.vite), /관계 단계: 어색함/)
+    store.setState({ rowen: { visits: {}, request: null } })
+    assert.equal(store.getState().markRowenMet().ok, true)
+    const restored = await reload()
+    assert.match(await renderDetail(restored.vite), /관계 단계: 어색함/)
+    assert.equal(restored.store.getState().rowen.met, true)
+    assert.equal(restored.store.getState().appraiserRelationships.rowen.affinity, 0)
   })
 })
 
@@ -201,5 +358,41 @@ test('rowen conversations preserve old relationships and persist costs, affinity
     restored.setState({ coins: 9, appraiserConversations: { dayKey: '2000-01-01', counts: {}, usedLines: {} } })
     assert.deepEqual(restored.getState().talkToAppraiser('rowen'), { ok: false, reason: 'insufficientCoins' })
     assert.equal(restored.getState().appraiserRelationships.rowen.affinity, 0.3)
+  })
+})
+
+test('a reset game starts with no gold and tutorial completion grants 200 gold only once', async () => {
+  await withStore(async ({ store }) => {
+    store.getState().resetGameData()
+    assert.equal(store.getState().coins, 0)
+    assert.deepEqual(store.getState().completeTutorial(), { ok: true, reward: 200 })
+    assert.equal(store.getState().coins, 200)
+    assert.deepEqual(store.getState().completeTutorial(), { ok: true, reward: 0 })
+    assert.equal(store.getState().coins, 200)
+  })
+})
+
+test('tutorial reward remains claimed after reload and tutorial reset', async () => {
+  await withStore(async ({ store, reload }) => {
+    assert.deepEqual(store.getState().completeTutorial(), { ok: true, reward: 200 })
+    const restored = (await reload()).store
+    assert.equal(restored.getState().coins, 250)
+    assert.equal(restored.getState().tutorialCompleted, true)
+    assert.equal(restored.getState().tutorialRewardClaimed, true)
+    restored.getState().resetTutorial()
+    assert.deepEqual(restored.getState().completeTutorial(), { ok: true, reward: 0 })
+    assert.equal(restored.getState().coins, 250)
+  })
+})
+
+test('tutorial completion does not award gold when saving fails', async () => {
+  await withStore(async ({ store, fail }) => {
+    fail(true)
+    assert.deepEqual(store.getState().completeTutorial(), { ok: false, reason: 'storage' })
+    assert.equal(store.getState().coins, 50)
+    assert.equal(store.getState().tutorialCompleted, false)
+    fail(false)
+    assert.deepEqual(store.getState().completeTutorial(), { ok: true, reward: 200 })
+    assert.equal(store.getState().coins, 250)
   })
 })

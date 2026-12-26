@@ -6,14 +6,16 @@ import { isBidderId } from '../data/bidderProfiles'
 import { BUYERS, getBidder } from '../data/trade'
 import type { PersonId } from '../data/trade'
 import { ROWEN } from '../data/rowen'
-import { MAIL_MAX_LENGTH, MAIL_POSTAGE, mailSendBlock } from '../data/mail'
+import { CRAFTING_MATERIALS } from '../data/items'
+import { MAIL_MAX_LENGTH, MAIL_POSTAGE, mailSendBlock, personGiftLabel } from '../data/mail'
 import useAppStore from '../lib/store'
 import CraftedItemIcon from './CraftedItemIcon'
 import BidderIdleSprite from './BidderIdleSprite'
+import GoldAmount from './GoldAmount'
 import './AppraiserIdleSprite.css'
 import './Mailbox.css'
 
-const personName = (person: PersonId) => person === 'rowen' ? ROWEN.name
+export const personName = (person: PersonId) => person === 'rowen' ? ROWEN.name
   : isBidderId(person) ? getBidder(person).name : BUYERS[person].name
 
 export function playMailboxSound(sound: 'paper' | 'send' | 'merchant_open') {
@@ -51,7 +53,7 @@ export default function Mailbox({ onClose, onOpenRowen }: { onClose: () => void;
   const reducedMotion = useReducedMotion()
   const isPresent = useIsPresent()
   const mail = useAppStore(state => state.mail)
-  const rowenRequest = useAppStore(state => state.rowen.request)
+  const rowenGift = useAppStore(state => state.rowen.gift)
   const relationships = useAppStore(state => state.appraiserRelationships)
   const inventory = useAppStore(state => state.inventory)
   const craftedItems = useAppStore(state => state.craftedItems)
@@ -59,9 +61,12 @@ export default function Mailbox({ onClose, onOpenRowen }: { onClose: () => void;
   const coins = useAppStore(state => state.coins)
   const sendLetter = useAppStore(state => state.sendLetter)
   const readLetter = useAppStore(state => state.readLetter)
+  const claimLetterMaterial = useAppStore(state => state.claimLetterMaterial)
+  const claimPersonGift = useAppStore(state => state.claimPersonGift)
   const [tab, setTab] = useState<'inbox' | 'write'>('inbox')
   const [person, setPerson] = useState<PersonId | ''>('')
   const [recipientOpen, setRecipientOpen] = useState(false)
+  const [materialTipOpen, setMaterialTipOpen] = useState(false)
   const [text, setText] = useState('')
   const [gift, setGift] = useState('')
   const [giftOpen, setGiftOpen] = useState(false)
@@ -71,6 +76,8 @@ export default function Mailbox({ onClose, onOpenRowen }: { onClose: () => void;
   const recipientButtonRef = useRef<HTMLButtonElement>(null)
   const restoreGiftFocus = useRef(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedGiftId, setSelectedGiftId] = useState<string | null>(null)
+  const [materialReward, setMaterialReward] = useState<{ materialId: string; amount: number } | null>(null)
   const [error, setError] = useState('')
   const today = useAppStore(state => state.gameDay.date)
   const block = mailSendBlock(mail, today)
@@ -105,7 +112,8 @@ export default function Mailbox({ onClose, onOpenRowen }: { onClose: () => void;
   const closeMailbox = () => dismissMailbox(onClose)
   const changeTab = (next: 'inbox' | 'write') => {
     if (tab !== next) playMailboxSound('paper')
-    setTab(next); setGiftOpen(false); setRecipientOpen(false); setSelectedId(null); setError('')
+    setTab(next); setGiftOpen(false); setRecipientOpen(false); setMaterialTipOpen(false)
+    setSelectedId(null); setSelectedGiftId(null); setError('')
   }
   const openWriteTab = () => {
     if (window.matchMedia('(pointer: coarse)').matches) {
@@ -114,6 +122,7 @@ export default function Mailbox({ onClose, onOpenRowen }: { onClose: () => void;
     } else changeTab('write')
   }
   const selected = mail.letters.find(letter => letter.id === selectedId)
+  const selectedPersonGift = mail.gifts?.find(entry => entry.id === selectedGiftId)
   const openLetter = (id: string) => {
     const result = readLetter(id)
     if (!result.ok) { setError(result.reason === 'storage' ? '답장을 저장하지 못했어요. 다시 시도해 주세요.' : '아직 도착하지 않은 답장이에요.'); return }
@@ -129,6 +138,9 @@ export default function Mailbox({ onClose, onOpenRowen }: { onClose: () => void;
       event.preventDefault()
       if (recipientOpen) { setRecipientOpen(false); recipientButtonRef.current?.focus() }
       else if (giftOpen) closeGiftPicker()
+      else if (materialTipOpen) setMaterialTipOpen(false)
+      else if (materialReward) setMaterialReward(null)
+      else if (selectedGiftId) setSelectedGiftId(null)
       else if (selectedId) setSelectedId(null)
       else closeMailbox()
     }
@@ -153,13 +165,54 @@ export default function Mailbox({ onClose, onOpenRowen }: { onClose: () => void;
         <button type="button" aria-pressed={tab === 'write'} onClick={openWriteTab}>편지 쓰기</button>
       </div>
       <div className="mail-content">
-        {tab === 'inbox' && (selected ? <div className="mail-letter">
+        {tab === 'inbox' && (selectedPersonGift ? <div className="mail-letter">
+          <button type="button" className="mail-back" onClick={() => { setSelectedGiftId(null); setError('') }}>← 목록으로</button>
+          <section className="mail-letter-reply" aria-label="받은 선물">
+            <p className="mail-letter-label">✦ {selectedPersonGift.delivery === 'visit' ? '방문 선물' : '선물 편지'}</p>
+            <h3>To. 당신에게</h3>
+            <p className="mail-date">{selectedPersonGift.date} 도착</p>
+            <p className="mail-letter-text">늘 함께해 줘서 고마워요. 작은 선물을 준비했어요.</p>
+            <p className="font-bold">{selectedPersonGift.reward.kind === 'gold'
+              ? <GoldAmount amount={selectedPersonGift.reward.amount} /> : personGiftLabel(selectedPersonGift.reward)}
+              {selectedPersonGift.claimed && ' · 수령 완료'}</p>
+            <p className="mail-signature">From. <PersonPortrait person={selectedPersonGift.person} /> {personName(selectedPersonGift.person)}</p>
+            {!selectedPersonGift.claimed && <button type="button" className="mail-send" onClick={() => {
+              const result = claimPersonGift(selectedPersonGift.id)
+              setError(result.ok ? '' : result.reason === 'manaFull' ? '마나가 가득 찼어요. 사용한 뒤 받아 주세요.'
+                : result.reason === 'storage' ? '선물을 저장하지 못했어요. 다시 시도해 주세요.' : '받을 수 없는 선물이에요.')
+            }}>선물 받기</button>}
+            {error && <p role="alert" className="mail-error">{error}</p>}
+          </section>
+        </div> : selected ? <div className="mail-letter">
           <button type="button" className="mail-back" onClick={() => setSelectedId(null)}>← 목록으로</button>
           <section className="mail-letter-reply" aria-label="받은 답장">
             <p className="mail-letter-label">✦ 받은 답장</p>
             <h3>To. 당신에게</h3>
             <p className="mail-date">{selected.arrivalDay} 도착</p>
             <p className="mail-letter-text">{selected.reply}</p>
+            {selected.materialRequest && <div className="mail-material-attachment">
+              <p className="mail-letter-label">✦ 함께 온 재료</p>
+              {selected.materialRequest.accepted ? <>
+                <div className="mail-material-attachment-item">
+                  <img src={`${import.meta.env.BASE_URL}assets/item/it/it_${selected.materialRequest.materialId}.png`}
+                    alt="" draggable={false} />
+                  <strong>{CRAFTING_MATERIALS.find(item => item.id === selected.materialRequest?.materialId)?.name}
+                    ×{selected.materialRequest.amount}</strong>
+                </div>
+                {selected.materialRequest.claimed
+                  ? <p className="mail-material-claimed">수령 완료</p>
+                  : <button type="button" className="mail-send" onClick={() => {
+                    const result = claimLetterMaterial(selected.id)
+                    if (!result.ok) {
+                      setError(result.reason === 'storage' ? '동봉된 재료를 저장하지 못했어요. 다시 시도해 주세요.'
+                        : result.reason === 'inventoryFull' ? '재료 보유량이 가득 찼어요.' : '받을 수 없는 재료예요.')
+                      return
+                    }
+                    setError('')
+                    setMaterialReward({ materialId: result.materialId, amount: result.amount })
+                  }}>함께 동봉 받기</button>}
+              </> : <p className="mail-material-refused">요청한 재료를 동봉하지 못했어요.</p>}
+            </div>}
             <p className="mail-signature">From. <PersonPortrait person={selected.person} /> {personName(selected.person)}</p>
           </section>
           <section className="mail-letter-sent" aria-label="내가 보낸 편지">
@@ -169,9 +222,14 @@ export default function Mailbox({ onClose, onOpenRowen }: { onClose: () => void;
             {selected.giftName && <p className="mail-date">보낸 선물 · {selected.giftName}</p>}
           </section>
         </div> : <>
-          {rowenRequest && <button type="button" className="mail-list-item" onClick={() => dismissMailbox(onOpenRowen)}>
-            <strong>로웬의 부탁</strong><span>도착한 의뢰를 확인해 주세요</span>
+          {rowenGift && <button type="button" className="mail-list-item" onClick={() => dismissMailbox(onOpenRowen)}>
+            <strong>로웬의 선물</strong><span>도착한 선물을 확인해 주세요</span>
           </button>}
+          {[...(mail.gifts ?? [])].reverse().map(entry => <button key={entry.id} type="button" className="mail-list-item"
+            onClick={() => { setSelectedGiftId(entry.id); setError('') }}>
+            <strong><PersonPortrait person={entry.person} /> {personName(entry.person)}의 선물{!entry.claimed ? ' · 새 선물' : ''}</strong>
+            <span>{entry.date} 도착 · {entry.claimed ? '수령 완료' : '선물 확인'}</span>
+          </button>)}
           {[...mail.letters].reverse().map(letter => {
             const arrived = letter.arrivalDay <= today
             return <button key={letter.id} type="button" className="mail-list-item" disabled={!arrived}
@@ -180,7 +238,7 @@ export default function Mailbox({ onClose, onOpenRowen }: { onClose: () => void;
               <span>{arrived ? `${letter.arrivalDay} 도착` : '1~2일 뒤 도착 예정'}</span>
             </button>
           })}
-          {!rowenRequest && !mail.letters.length && <p className="mail-empty">아직 도착한 우편이 없어요.</p>}
+          {!rowenGift && !mail.letters.length && !mail.gifts?.length && <p className="mail-empty">아직 도착한 우편이 없어요.</p>}
         </>)}
         {tab === 'write' && (giftOpen ? <section className="mail-gift-picker" aria-label="선물할 마법석 선택">
           <div className="mail-gift-picker-header">
@@ -231,6 +289,15 @@ export default function Mailbox({ onClose, onOpenRowen }: { onClose: () => void;
           <textarea ref={messageRef} id="mail-message" value={text} onChange={event => setText(event.target.value)} maxLength={MAIL_MAX_LENGTH}
             placeholder="전하고 싶은 이야기를 적어 주세요." rows={7} />
           <span className="mail-help mail-char-count">{text.length} / {MAIL_MAX_LENGTH}</span>
+          <div className="mail-tip">
+            <button type="button" className="mail-tip-button" aria-label="재료 요청 TIP"
+              aria-expanded={materialTipOpen} aria-controls="mail-material-tip"
+              aria-describedby={materialTipOpen ? 'mail-material-tip' : undefined}
+              onClick={() => setMaterialTipOpen(open => !open)}>TIP</button>
+            {materialTipOpen && <p id="mail-material-tip" className="mail-tip-tooltip" role="tooltip">
+              친한 사이라면 편지에 재료 이야기를 살짝 꺼내 봐도 좋겠죠?
+            </p>}
+          </div>
           <div className="mail-compose-footer">
             <div className="mail-gift-slot">
               <button ref={giftButtonRef} type="button" className="mail-gift-button"
@@ -246,12 +313,20 @@ export default function Mailbox({ onClose, onOpenRowen }: { onClose: () => void;
           </div>
           {block && <p className="mail-help">{sendErrors[block]}</p>}
           <button type="submit" className="mail-send" disabled={Boolean(block) || !person || !text.trim() || coins < MAIL_POSTAGE}>
-            편지 보내기 · {MAIL_POSTAGE}G
+            편지 보내기 · <GoldAmount amount={MAIL_POSTAGE} />
           </button>
           {coins < MAIL_POSTAGE && <p className="mail-help">우편비가 부족해요.</p>}
         </form>)}
         {error && <p className="mail-error" role="alert">{error}</p>}
       </div>
+      {materialReward && <div className="mail-material-reward-overlay">
+        <section className="mail-material-reward" role="dialog" aria-labelledby="mail-material-reward-title">
+          <p id="mail-material-reward-title">재료 획득</p>
+          <img src={`${import.meta.env.BASE_URL}assets/item/it/it_${materialReward.materialId}.png`} alt="" draggable={false} />
+          <strong>{CRAFTING_MATERIALS.find(item => item.id === materialReward.materialId)?.name} ×{materialReward.amount}</strong>
+          <button type="button" autoFocus onClick={() => setMaterialReward(null)}>확인</button>
+        </section>
+      </div>}
     </motion.section>
   </motion.div>
 }

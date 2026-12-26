@@ -140,7 +140,7 @@ test('third auction settlement waits for result dismissal and saves the day atom
       fail(false)
       assert.equal(restored.getState().dismissAuction().ok, true)
       assert.equal(restored.getState().gameDay.day, 2)
-      assert.equal(restored.getState().screen, 'main')
+      assert.equal(restored.getState().screen, 'auction')
       assert.equal(restored.getState().dayTransition, 2)
       assert.equal(restored.getState().dismissAuction().reason, 'noAuction')
       assert.equal((await load()).store.getState().coins, 250)
@@ -150,28 +150,62 @@ test('third auction settlement waits for result dismissal and saves the day atom
 test('third barter saves payment, reward and new day together and rejects a repeated old offer', async () => {
   await withStore({}, async ({ store, vite, load, saved, fail }) => {
     const { BARTER_OFFERS } = await vite.ssrLoadModule('/src/data/barter.ts')
-    const offer = BARTER_OFFERS.find(entry => entry.kind === 'refreshTicket')
+    const offer = BARTER_OFFERS.find(entry => entry.kind === 'auctionTicket')
     const day = store.getState().gameDay.date
     store.setState(state => ({
       gameDay: { ...state.gameDay, activities: 2 },
-      barter: { day, offer, completed: false, refreshTickets: 0 },
+      barter: { day, offer, completed: false, refreshTickets: 3 },
     }))
+    const flowersBefore = store.getState().inventory.flower ?? 0
     const before = saved.get(key)
     fail(true)
-    assert.equal(store.getState().completeBarter(offer.id, { soil: 8 }, day).reason, 'storage')
+    assert.equal(store.getState().completeBarter('material-flower:4', { soil: 5 }, day).reason, 'storage')
     assert.equal(saved.get(key), before)
     assert.equal(store.getState().inventory.soil, 30)
     fail(false)
-    assert.equal(store.getState().completeBarter(offer.id, { soil: 8 }, day).ok, true)
+    assert.equal(store.getState().completeBarter('material-flower:4', { soil: 5 }, day).ok, true)
     assert.equal(store.getState().gameDay.day, 2)
     assert.equal(store.getState().dayTransition, 2)
-    assert.equal(store.getState().inventory.soil, 22)
-    assert.equal(store.getState().barter.refreshTickets, 1)
-    assert.equal(store.getState().completeBarter(offer.id, { soil: 8 }, day).reason, 'changed')
+    assert.equal(store.getState().inventory.soil, 25)
+    assert.equal(store.getState().inventory.flower, flowersBefore + 4)
+    assert.equal(store.getState().barter.refreshTickets, 3)
+    assert.equal(store.getState().completeBarter('material-flower:4', { soil: 5 }, day).reason, 'changed')
     const restored = (await load()).store.getState()
     assert.equal(restored.gameDay.day, 2)
-    assert.equal(restored.inventory.soil, 22)
-    assert.equal(restored.barter.refreshTickets, 1)
+    assert.equal(restored.inventory.soil, 25)
+    assert.equal(restored.inventory.flower, flowersBefore + 4)
+    assert.equal(restored.barter.refreshTickets, 3)
+  })
+})
+
+test('third barter retains ticket and level-up rewards until their popups are confirmed', async () => {
+  const pendingLevelUp = { previousLevel: 1, newLevel: 2, title: '초보', titleChanged: false,
+    popupKey: '1-2', rewards: { gold: 25, mana: 1, unlockedRegions: [] } }
+  await withStore({ pendingLevelUp }, async ({ store, vite, load, fail }) => {
+    const { BARTER_OFFERS } = await vite.ssrLoadModule('/src/data/barter.ts')
+    const offer = BARTER_OFFERS.find(entry => entry.kind === 'auctionTicket')
+    const day = store.getState().gameDay.date
+    store.setState(state => ({
+      screen: 'exchange',
+      gameDay: { ...state.gameDay, activities: 2 },
+      barter: { day, offer, completed: false, refreshTickets: 0 },
+    }))
+    assert.equal(store.getState().completeBarter('auction-ticket:1', { soil: 9 }, day).ok, true)
+    assert.equal(store.getState().screen, 'exchange')
+    assert.equal(store.getState().dayTransition, 2)
+    assert.equal(store.getState().ticketRewardQueue[0].count, 1)
+    store.getState().showPendingLevelUp()
+    assert.equal(store.getState().showLevelUpPopup, true)
+    fail(true)
+    assert.equal(store.getState().claimPendingLevelUpRewards().ok, false)
+    assert.equal(store.getState().showLevelUpPopup, true)
+    assert.equal(store.getState().dayTransition, 2)
+    fail(false)
+    assert.equal((await load()).store.getState().pendingLevelUp.rewards.gold, 25)
+    assert.equal(store.getState().claimPendingLevelUpRewards().ok, true)
+    store.getState().dismissTicketReward()
+    assert.equal(store.getState().pendingLevelUp, null)
+    assert.equal(store.getState().ticketRewardQueue.length, 0)
   })
 })
 
@@ -252,5 +286,40 @@ test('manual next day cannot bypass a pending third result', async () => {
     store.setState(state => ({ gameDay: { ...state.gameDay, activities: 3, pending: { kind: 'appraisal', itemId: 'stone' } } }))
     assert.equal(store.getState().advanceGameDay(store.getState().gameDay.day).ok, false)
     assert.equal(store.getState().gameDay.activities, 3)
+  })
+
+  test('day news reports only events newly occurring on that day', async () => {
+    await withStore({}, async ({ store, vite }) => {
+      const { addCalendarDays } = await vite.ssrLoadModule('/src/data/mail.ts')
+      const { BARTER_OFFERS } = await vite.ssrLoadModule('/src/data/barter.ts')
+      const today = store.getState().gameDay.date
+      const tomorrow = addCalendarDays(today, 1)
+      const letter = (id, arrivalDay) => ({ id, person: 'heart', text: '안녕', giftName: null,
+        sentDay: addCalendarDays(arrivalDay, -1), arrivalDay, reply: '안녕하세요', read: false })
+      store.setState({
+        rowen: { visits: {}, request: null }, rowenNoticePending: false,
+        barter: { day: today, offer: BARTER_OFFERS[0], completed: true, refreshTickets: 0 },
+        mail: { letters: [letter('old', today), letter('new', tomorrow)] },
+      })
+      const rolls = [0.7, 0, 0, 0.9, 0]
+      Math.random = () => rolls.shift() ?? 0
+      const currentDay = store.getState().gameDay.day
+      assert.equal(store.getState().advanceGameDay(currentDay).ok, true)
+      assert.deepEqual(store.getState().dayNews, [
+        { label: '날씨', value: '비' }, { label: '로웬', value: '새 부탁 도착' },
+        { label: '우편', value: '새 답장 도착' }, { label: '교환소', value: '이용 가능' },
+      ])
+      store.getState().clearDayTransition(currentDay)
+      assert.equal(store.getState().dayNews.length, 4)
+      store.getState().clearDayTransition(currentDay + 1)
+      assert.deepEqual(store.getState().dayNews, [])
+      Math.random = () => 0
+      assert.equal(store.getState().advanceGameDay(currentDay + 1).ok, true)
+      assert.deepEqual(store.getState().dayNews, [{ label: '날씨', value: '맑음' }])
+      store.getState().clearDayTransition(currentDay + 2)
+      Math.random = () => 0.9
+      assert.equal(store.getState().advanceGameDay(currentDay + 2).ok, true)
+      assert.deepEqual(store.getState().dayNews, [{ label: '날씨', value: '눈&바람' }])
+    })
   })
 })

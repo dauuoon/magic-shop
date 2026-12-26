@@ -3,7 +3,7 @@ import './TicketRewardPopup.css'
 
 const ticketImage = `${import.meta.env.BASE_URL}assets/particle/ticket.png`
 
-export default function TicketRewardPopup({ count, onClose }: { count: number; onClose: () => void }) {
+export default function TicketRewardPopup({ count, title = '경매권 획득', onClose }: { count: number; title?: string; onClose: () => void }) {
   useEffect(() => {
     const timer = window.setTimeout(() => {
       const sound = new Audio(`${import.meta.env.BASE_URL}assets/sound/gamesuccess.mp3`)
@@ -20,7 +20,7 @@ export default function TicketRewardPopup({ count, onClose }: { count: number; o
       }
     }}>
     <div className="ticket-reward-panel">
-      <h2 id="ticket-reward-title">경매권 획득</h2>
+      <h2 id="ticket-reward-title">{title}</h2>
       <div className="ticket-reward-art" aria-hidden="true">
         <div className="ticket-reward-rays" />
         <div className="ticket-reward-glow" />

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent, ReactNode } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { AUCTION_GAUGE_MAXIMUM, auctionGaugePosition, getAuctionParticipants, getOwnedTradeStones, getUpcomingAuctionBid, hasPendingGuaranteedBidders, isDramaticAuctionBid, participantMatches, TRADE_SETTINGS } from '../data/trade'
+import { AUCTION_GAUGE_MAXIMUM, auctionGaugePosition, getAuctionBidderSpeech, getAuctionParticipants, getOwnedTradeStones, getUpcomingAuctionBid, hasPendingGuaranteedBidders, isDramaticAuctionBid, TRADE_SETTINGS } from '../data/trade'
 import type { AuctionBid, AuctionParticipant } from '../data/trade'
 import { SCENE_DESIGN_HEIGHT } from '../lib/screenEditor'
 import useAppStore from '../lib/store'
@@ -393,9 +393,10 @@ export default function AuctionScreen() {
   const winner = active?.participants.find(participant => participant.id === active.result.winnerId)
   const canStrike = active?.status === 'pending'
   const waitingForBidders = Boolean(active && hasPendingGuaranteedBidders(active))
-  const speakerDetails = speaker && TRADE_SETTINGS.participants.find(candidate => candidate.id === speaker.id)
   const speech = active?.extraBidOutcome === 'none' ? '팻말을 든 사람이 없어요.'
-    : speaker ? (item && participantMatches(item, speaker) ? speaker.line ?? speakerDetails?.line ?? '찾고 있던 마법석이에요.' : '이 마법석을 눈여겨보고 있어요.')
+    : speaker ? (item && isBidderId(speaker.id)
+      ? getAuctionBidderSpeech(item, speaker.id, bids.filter(bid => bid.participantId === speaker.id).length - 1)
+      : speaker.line ?? '이 마법석을 눈여겨보고 있어요.')
       : '마음에 드는 마법석을 골라 경매를 시작해 주세요.'
   const latestBids = participants.flatMap(participant => {
     const bid = [...bids].reverse().find(entry => entry.participantId === participant.id)
@@ -457,7 +458,7 @@ export default function AuctionScreen() {
     {item && <section className={`auction-stage ${active ? 'has-auction' : ''} ${cleared ? 'is-cleared' : ''}`} aria-label="가격과 거래 조작">
       {active && <><div className="auction-price-header"><strong>최고 입찰가{leader && <> · <span className="auction-leader"><Portrait participant={leader} />{leader.name}</span></>}</strong>
         <div className="auction-price" ref={priceRef}><div className="auction-price-row"><b className={lastBid ? 'auction-price-highlight' : undefined}>{lastBid ? <><GoldAmount amount={current}>{dramaticBid ? current.toLocaleString() : <AnimatedNumber value={current} reducedMotion={reducedMotion} />}</GoldAmount><span key={bids.length} className="auction-price-spark" aria-hidden /></> : '—'}</b>
-          {dramaticBid?.phase === 'reveal' && <span className="auction-increase" role="status">+{dramaticBid.increase.toLocaleString()}G</span>}</div>
+          {dramaticBid?.phase === 'reveal' && <span className="auction-increase" role="status"><GoldAmount amount={dramaticBid.increase}>+{dramaticBid.increase.toLocaleString()}</GoldAmount></span>}</div>
           {lastBid && !cleared && <small>기준까지 <GoldAmount amount={minimum - current} /></small>}</div>
       </div>
       <div className="auction-gauge" aria-label="입찰자별 호가와 낙찰 기준선">

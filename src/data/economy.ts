@@ -16,19 +16,20 @@ export const CRAFT_FAILURE_EXP = 12 as const
 export const CRAFT_FAILURE_GOLD_MIN = 5 as const
 export const CRAFT_FAILURE_GOLD_MAX = 10 as const
 export const CRAFT_HINT_COSTS = [50, 100, 200] as const
+export const TUTORIAL_COMPLETION_GOLD_REWARD = 200 as const
 
 export const LEVEL_UP_REWARD_TIERS = [
-  { minLevel: 1, maxLevel: 19, gold: 50, mana: 1 },
-  { minLevel: 20, maxLevel: 49, gold: 50, mana: 1 },
-  { minLevel: 50, maxLevel: 79, gold: 50, mana: 1 },
-  { minLevel: 80, maxLevel: 99, gold: 50, mana: 1 },
+  { minLevel: 1, maxLevel: 19, gold: 20, mana: 1 },
+  { minLevel: 20, maxLevel: 49, gold: 20, mana: 1 },
+  { minLevel: 50, maxLevel: 79, gold: 20, mana: 1 },
+  { minLevel: 80, maxLevel: 99, gold: 20, mana: 1 },
 ] as const
 
 export function getLevelUpRewardsForLevel(level: number): { gold: number; mana: number } {
   const lv = Math.max(1, Math.min(99, Math.floor(level)))
   const fallback = LEVEL_UP_REWARD_TIERS[LEVEL_UP_REWARD_TIERS.length - 1]
   const range = LEVEL_UP_REWARD_TIERS.find((r) => lv >= r.minLevel && lv <= r.maxLevel) ?? fallback
-  return { gold: range.gold, mana: range.mana }
+  return { gold: range.gold, mana: lv % 2 === 0 ? range.mana : 0 }
 }
 
 export const CRAFTING_COST_TIERS: readonly CraftingCostTier[] = [

@@ -4,7 +4,7 @@ import SoftGlow from './SoftGlow'
 import ParticlesCanvas from './ParticlesCanvas'
 import TopBar from './TopBar'
 import PeopleCodex from './PeopleCodex'
-import { APPRAISER_IDS, OTHER_PERSON_IDS, PERSON_IDS, getPersonPreferences, hasUnreadPreferences } from '../data/appraiserRelationships'
+import { APPRAISER_IDS, OTHER_PERSON_IDS, PERSON_IDS, getPersonPreferences } from '../data/appraiserRelationships'
 import { BIDDER_IDS } from '../data/bidderProfiles'
 
 export default function BookScreen() {
@@ -79,7 +79,6 @@ export default function BookScreen() {
               }
             >
               {`${label}(${people.length})`}
-              {people.some(id => hasUnreadPreferences(relationships[id])) && <span className="ml-1 text-[#ff8995]" aria-label="새 인물 기록">N</span>}
             </button>
           ))}
         </div>

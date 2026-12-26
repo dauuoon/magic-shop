@@ -416,7 +416,7 @@ test('painted glitter paths persist independently of the marked block and remain
     vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
     let { default: store } = await vite.ssrLoadModule('/src/lib/store.ts')
     const { evaluateCraftBoard } = await vite.ssrLoadModule('/src/lib/runeBoard.ts')
-    const { isStoneSurface, parseGlowPaint, MAX_GLOW_POINTS } = await vite.ssrLoadModule('/src/data/glowPowder.ts')
+    const { isStoneSurface, parseGlowPaint, getGlowPowderPointLimit, MAX_GLOW_POINTS } = await vite.ssrLoadModule('/src/data/glowPowder.ts')
     const { parseCraftDraft } = await vite.ssrLoadModule('/src/lib/craftDraft.ts')
     const board = evaluateCraftBoard(placements, 'flower', 'corner', puzzle)
     store.setState({ inventory: { flower: 6, wind: 6, star: 6 } })
@@ -444,6 +444,7 @@ test('painted glitter paths persist independently of the marked block and remain
       assert.deepEqual(store.getState().craftedItems[result.itemId].glowPoints, paint.points)
     }
     assert.equal(parseGlowPaint({ type: 'ember', points: Array(MAX_GLOW_POINTS + 1).fill([500, 500]) }), null)
+    assert.deepEqual([10, 30, 60, 90].map(getGlowPowderPointLimit), [5, 15, 30, 45])
     assert.equal(parseGlowPaint({ type: 'ember', points: [[-1, 500]] }), null)
     assert.equal(isStoneSurface(.5, .5, 'classic'), true)
     assert.equal(isStoneSurface(0, 0, 'classic'), false)
@@ -510,7 +511,9 @@ test('stone bag detail orders feature tags and omits the redundant labels', asyn
     assert.doesNotMatch(detail, />기타<\/span>|육각형 틀|세공 ·|세공 효과 ·|미감정|경매 출품 · 경매권 1장/)
     assert.match(detail, />경매 출품<\/button>/)
     state.stoneAppraisals = { [id]: { status: 'completed', buyerId: 'edwin', basePrice: 100, finalPrice: 100, bonusFeature: null, bonusAmount: 0, outcome: 'different' } }
-    assert.match(renderToStaticMarkup(React.createElement(InventoryScreen)).replace(/<!--.*?-->/g, ''), /감정가 100G/)
+    const appraised = renderToStaticMarkup(React.createElement(InventoryScreen)).replace(/<!--.*?-->/g, '')
+    assert.match(appraised, /aria-label="100골드"/)
+    assert.match(appraised, /assets\/particle\/money\.png/)
   } finally {
     await vite.close()
   }

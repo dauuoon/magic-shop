@@ -1,7 +1,7 @@
 import type { RegionDef } from '../types/game'
 import { EXPEDITION_REWARD_DRAFT } from './drops'
 
-export const REGIONS: readonly RegionDef[] = [
+const BASE_REGIONS: readonly RegionDef[] = [
   {
     id: 'starlight_forest',
     name: '별빛 숲속',
@@ -553,3 +553,19 @@ export const REGIONS: readonly RegionDef[] = [
     ],
   },
 ] as const
+
+export const REGIONS: readonly RegionDef[] = BASE_REGIONS.map(region => ({
+  ...region,
+  discoveryTotals: { ...region.discoveryTotals, spirit: 4 },
+  eventTemplates: [
+    ...region.eventTemplates,
+    {
+      id: 'spirit_material_trail',
+      kind: 'spirit',
+      gameType: 'constellation',
+      title: '재료를 모으는 정령',
+      description: '정령과 함께 같은 재료를 이어 모아보세요.',
+      reward: {},
+    },
+  ],
+}))

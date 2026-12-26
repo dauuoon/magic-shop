@@ -59,8 +59,12 @@ export default function ItemCraftResultScreen() {
 
   const navigate = (screen: 'craft' | 'sale') => {
     if (!isRevealed) return
-    if (pending?.kind === 'craft' && !confirmDayResult().ok) {
-      setDayError('다음 날을 저장하지 못했어요. 다시 시도해 주세요.')
+    if (pending?.kind === 'craft') {
+      if (!confirmDayResult().ok) {
+        setDayError('다음 날을 저장하지 못했어요. 다시 시도해 주세요.')
+        return
+      }
+      clearCraftResult()
       return
     }
     clearCraftResult()

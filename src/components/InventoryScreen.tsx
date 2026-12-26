@@ -12,6 +12,7 @@ import { GLOW_POWDERS } from '../data/glowPowder'
 import { STONE_ORNAMENTS } from '../data/stoneOrnaments'
 import { getAppraisalBonusLabel } from '../data/trade'
 import CraftedItemIcon from './CraftedItemIcon'
+import GoldAmount from './GoldAmount'
 import { REGIONS } from '../data/regions'
 import { formatRuneEffects } from '../lib/runeBoard'
 import { EXPEDITION_SKIP_TRACE_COST } from '../data/progression'
@@ -404,7 +405,7 @@ export default function InventoryScreen() {
                   {isCraftedItem(selectedItem) && selectedItem.liquidSnapshot && (() => {
                     const appraisal = stoneAppraisals[selectedItem.id]
                     return appraisal?.status === 'completed' && <p className="mt-2 text-[12px] text-[#f4d395]">
-                      감정가 {appraisal.finalPrice.toLocaleString()}G{appraisal.bonusFeature && <> · {getAppraisalBonusLabel(selectedItem, appraisal)} +{appraisal.bonusAmount}G</>}
+                      감정가 <GoldAmount amount={appraisal.finalPrice} />{appraisal.bonusFeature && <> · {getAppraisalBonusLabel(selectedItem, appraisal)} <GoldAmount amount={appraisal.bonusAmount} prefix="+" /></>}
                     </p>
                   })()}
                   {isCraftedItem(selectedItem) && selectedItem.liquidSnapshot && selectedCount > 0 && (

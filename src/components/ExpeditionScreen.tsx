@@ -7,7 +7,7 @@ import ParticlesCanvas from './ParticlesCanvas'
 import TopBar from './TopBar'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { MANA_PER_EXPLORE } from '../data/constants'
-import { TRACE_ITEM_BY_STAGE } from '../data/items'
+import { ITEMS, TRACE_ITEM_BY_STAGE } from '../data/items'
 import { EXPEDITION_SKIP_TRACE_COST } from '../data/progression'
 
 type MapScreen = 'map1' | 'map2' | 'map3' | 'map4' | 'map5'
@@ -41,6 +41,7 @@ export default function ExpeditionScreen() {
   const recomputeMana = useAppStore(s => s.recomputeMana)
   const spendMana = useAppStore(s => s.spendMana)
   const setActiveHiddenStage = useAppStore(s => s.setActiveHiddenStage)
+  const requestExpeditionSkip = useAppStore(s => s.requestExpeditionSkip)
   const acknowledgeExpeditionMapUnlockNotifications = useAppStore(s => s.acknowledgeExpeditionMapUnlockNotifications)
   const [entryTarget, setEntryTarget] = useState<EntryTarget | null>(null)
   const entryActionLockRef = useRef(false)
@@ -59,7 +60,8 @@ export default function ExpeditionScreen() {
 
   const requestEnter = (stage: 1 | 2 | 3 | 4 | 5, screen: MapScreen) => {
     if (!isUnlocked(stage)) { playLockSfx(); return }
-    if (!hasMana) { playLockSfx(); return }
+    const canSkip = (inventory[TRACE_ITEM_BY_STAGE[stage]] ?? 0) >= EXPEDITION_SKIP_TRACE_COST
+    if (!hasMana && !canSkip) { playLockSfx(); return }
     setEntryTarget({ stage, screen })
   }
 
@@ -77,6 +79,17 @@ export default function ExpeditionScreen() {
       playLockSfx()
       entryActionLockRef.current = false
     }
+  }
+
+  const confirmSkip = () => {
+    if (!entryTarget || entryActionLockRef.current) return
+    const stage = entryTarget.stage
+    if ((inventory[TRACE_ITEM_BY_STAGE[stage]] ?? 0) < EXPEDITION_SKIP_TRACE_COST) return
+    entryActionLockRef.current = true
+    setActiveHiddenStage(null)
+    requestExpeditionSkip(stage)
+    setScreen(entryTarget.screen)
+    setEntryTarget(null)
   }
 
   useEffect(() => {
@@ -281,9 +294,12 @@ export default function ExpeditionScreen() {
           a={a}
           mapName={DUNGEONS[entryTarget.stage - 1]?.name ?? `${entryTarget.stage}단계`}
           manaCost={DUNGEONS[entryTarget.stage - 1]?.manaCost ?? MANA_PER_EXPLORE}
+          traceItemId={TRACE_ITEM_BY_STAGE[entryTarget.stage]}
           skipCount={Math.floor((inventory[TRACE_ITEM_BY_STAGE[entryTarget.stage]] ?? 0) / EXPEDITION_SKIP_TRACE_COST)}
+          canEnter={hasMana}
           onCancel={() => setEntryTarget(null)}
           onConfirmNormal={confirmNormalEnter}
+          onConfirmSkip={confirmSkip}
         />
       )}
     </div>
@@ -294,17 +310,24 @@ function MapEntryModal({
   a,
   mapName,
   manaCost,
+  traceItemId,
   skipCount,
+  canEnter,
   onCancel,
   onConfirmNormal,
+  onConfirmSkip,
 }: {
   a: (p: string) => string
   mapName: string
   manaCost: number
+  traceItemId: string
   skipCount: number
+  canEnter: boolean
   onCancel: () => void
   onConfirmNormal: () => void
+  onConfirmSkip: () => void
 }) {
+  const trace = ITEMS.find(item => item.id === traceItemId)
   return (
     <div className="absolute inset-0 z-[40] bg-black/65 backdrop-blur-[2px] flex items-center justify-center px-5">
       <div className="relative w-full max-w-[426px] shadow-[0_18px_50px_rgba(0,0,0,0.45)] text-center">
@@ -323,9 +346,19 @@ function MapEntryModal({
                 <img src={a('assets/particle/gem.png')} alt="마나" className="w-4 h-4 translate-y-[2px]" draggable={false} />
                 <span>-{manaCost}개</span>
               </div>
-              <p className="text-[12px] text-[#efdcaf]">입장 후 탐험 스킵 {skipCount}회 사용 가능</p>
+              <button type="button" disabled={skipCount < 1} onClick={() => {
+                playTapSfx()
+                onConfirmSkip()
+              }} data-suppress-tap-sfx="true"
+                className="mb-3 flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[#d6b77a]/50 bg-[rgba(67,48,65,0.78)] px-3 text-[13px] font-bold text-[#efdcaf] disabled:opacity-45">
+                <span>탐험 스킵</span>
+                <img src={a(trace?.icon ?? `assets/item/it/it_${traceItemId}.png`)} alt={trace?.name ?? '지역 흔적'}
+                  className="h-6 w-6 object-contain" draggable={false} />
+                <span>-{EXPEDITION_SKIP_TRACE_COST}</span>
+                <span className="text-white/70">({skipCount}회)</span>
+              </button>
 
-          <div className="mt-2 flex items-center justify-center gap-3">
+          <div className="mt-1 flex items-center justify-center gap-3">
                 <button
                   type="button"
                   onClick={() => {
@@ -351,7 +384,8 @@ function MapEntryModal({
                     onConfirmNormal()
                   }}
                   data-suppress-tap-sfx="true"
-                  className="relative h-11 w-[132px] rounded-lg overflow-hidden border border-[#e4cda1]/40 bg-[rgba(132,99,56,0.45)] text-white transition-transform duration-100 active:scale-95"
+                  disabled={!canEnter}
+                  className="relative h-11 w-[132px] rounded-lg overflow-hidden border border-[#e4cda1]/40 bg-[rgba(132,99,56,0.45)] text-white transition-transform duration-100 active:scale-95 disabled:opacity-45"
                 >
                   <img
                     src={a('assets/particle/btn_bg_brown.png')}

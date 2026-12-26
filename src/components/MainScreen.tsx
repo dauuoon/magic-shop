@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { useState, useRef, useEffect, useSyncExternalStore } from 'react'
+import { useState, useRef, useEffect, useSyncExternalStore, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import useAppStore from '../lib/store'
 import { DEFAULT_SCENE_PROJECT, getEditorProject, getLayerImage, getLayerStyle, resolveSceneAsset, SCENE_ELEMENT_IMPORT_REVISION, subscribeToEditorProject, useSceneDesignWidth, useSceneViewportWidth } from '../lib/screenEditor'
@@ -14,6 +14,7 @@ import RowenVisit from './RowenVisit'
 import AnimatedNumber from './AnimatedNumber'
 import { playCoinSound } from '../lib/coinSound'
 import Mailbox, { playMailboxSound } from './Mailbox'
+import PersonGiftVisit from './PersonGiftVisit'
 
 export default function MainScreen() {
   const a = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`
@@ -24,7 +25,15 @@ export default function MainScreen() {
   const appraisals = useAppStore(s => s.stoneAppraisals)
   const seenAuctionItemIds = useAppStore(s => s.seenAuctionItemIds)
   const rowenRequest = useAppStore(s => s.rowen.request)
+  const rowenGift = useAppStore(s => s.rowen.gift)
   const mail = useAppStore(s => s.mail)
+  const rowenNoticePending = useAppStore(s => s.rowenNoticePending)
+  const tutorialCompleted = useAppStore(s => s.tutorialCompleted)
+  const showLevelUpPopup = useAppStore(s => s.showLevelUpPopup)
+  const pendingLevelUp = useAppStore(s => s.pendingLevelUp)
+  const dayTransition = useAppStore(s => s.dayTransition)
+  const ticketRewardPending = useAppStore(s => s.ticketRewardQueue.length > 0)
+  const screen = useAppStore(s => s.screen)
   const gameDay = useAppStore(s => s.gameDay)
   const gameDayError = useAppStore(s => s.gameDayError)
   const ensureGameDay = useAppStore(s => s.ensureGameDay)
@@ -43,11 +52,14 @@ export default function MainScreen() {
   const [rowenVisitOpen, setRowenVisitOpen] = useState(false)
   const [rowenEntry, setRowenEntry] = useState<'menu' | 'event'>('menu')
   const [mailOpen, setMailOpen] = useState(false)
+  const [personVisitId, setPersonVisitId] = useState<string | null>(null)
   const mailDay = gameDay.date
   const [dayNotice, setDayNotice] = useState('')
-  const [rowenCoinGain, setRowenCoinGain] = useState<{ id: number; from: number; to: number; x: number; y: number; targetX: number; targetY: number } | null>(null)
+  const [coinGain, setCoinGain] = useState<{ id: number; from: number; to: number; x: number; y: number; targetX: number; targetY: number } | null>(null)
   const coinTargetRef = useRef<HTMLImageElement>(null)
   const coinSequence = useRef(0)
+  const previousCoins = useRef(coins)
+  const previousTutorialCompleted = useRef(tutorialCompleted)
   const reducedMotion = useReducedMotion()
   const [customPageId, setCustomPageId] = useState<string | null>(null)
   const [pressedLayerId, setPressedLayerId] = useState<string | null>(null)
@@ -63,13 +75,34 @@ export default function MainScreen() {
   const hasUnappraisedStone = stones.some(([id]) => appraisals[id]?.status !== 'completed')
   const hasUnseenAuctionStone = stones.some(([id]) => !seenAuctionItemIds.includes(id))
   const hasUnreadMail = mail.letters.some(letter => !letter.read && letter.arrivalDay <= mailDay)
+    || (mail.gifts?.some(gift => !gift.claimed && gift.date <= mailDay) ?? false)
   const hasArrivedMail = mail.letters.some(letter => letter.arrivalDay <= mailDay)
+    || (mail.gifts?.some(gift => gift.date <= mailDay) ?? false)
+  const pendingPersonVisit = mail.gifts?.find(gift => gift.visitPending && gift.date <= mailDay)
   const getMainLayer = (id: string) => {
     const savedLayer = mainPage?.layers.find(layer => layer.id === id)
     if (savedLayer) return savedLayer
     const hasImportedLayer = mainPage?.elementImportRevision === SCENE_ELEMENT_IMPORT_REVISION && mainPage.layers.some(layer => layer.sourceSelector && layer.groupName === coreNameById[id])
     return hiddenCoreLayerIds.has(id) || hasImportedLayer ? undefined : defaultMainPage?.layers.find(layer => layer.id === id)
   }
+
+  const animateCoinGain = useCallback((from: number, source: HTMLElement | null, fallbackPosition?: { x: number; y: number }) => {
+    const to = useAppStore.getState().coins
+    if (to <= from) return
+    const start = source?.getBoundingClientRect()
+    const end = coinTargetRef.current?.getBoundingClientRect()
+    const origin = start
+      ? { x: start.left + start.width / 2, y: start.top + start.height / 2 }
+      : fallbackPosition
+    if (!origin || !end) {
+      console.warn('골드 보상 연출의 위치를 찾지 못했습니다.')
+      return
+    }
+    playCoinSound()
+    setCoinGain({ id: ++coinSequence.current, from, to,
+      x: origin.x, y: origin.y,
+      targetX: end.left + end.width / 2, targetY: end.top + end.height / 2 })
+  }, [])
 
   useEffect(() => {
     if (customPageId && customPageId !== '__game_main__' && !sceneProject.pages.some(page => page.id === customPageId)) setCustomPageId(null)
@@ -91,10 +124,26 @@ export default function MainScreen() {
   }, [recomputeMana])
 
   useEffect(() => {
-    if (!rowenCoinGain) return
-    const timer = window.setTimeout(() => setRowenCoinGain(null), 1500)
+    if (!coinGain) return
+    const timer = window.setTimeout(() => setCoinGain(null), 1500)
     return () => window.clearTimeout(timer)
-  }, [rowenCoinGain])
+  }, [coinGain])
+
+  useEffect(() => {
+    if (!previousTutorialCompleted.current && tutorialCompleted && coins > previousCoins.current) {
+      animateCoinGain(previousCoins.current, null, { x: window.innerWidth / 2, y: window.innerHeight * .82 })
+    }
+    previousCoins.current = coins
+    previousTutorialCompleted.current = tutorialCompleted
+  }, [tutorialCompleted, coins, animateCoinGain])
+
+  useEffect(() => {
+    if (!pendingPersonVisit || personVisitId || rowenNoticePending || rowenVisitOpen || mailOpen || currentCustomPage
+      || !tutorialCompleted || screen !== 'main' || showLevelUpPopup || pendingLevelUp || dayTransition !== null || ticketRewardPending) return
+    const timer = window.setTimeout(() => setPersonVisitId(pendingPersonVisit.id), 350)
+    return () => window.clearTimeout(timer)
+  }, [pendingPersonVisit, personVisitId, rowenNoticePending, rowenVisitOpen, mailOpen, currentCustomPage,
+    tutorialCompleted, screen, showLevelUpPopup, pendingLevelUp, dayTransition, ticketRewardPending])
 
   if (currentCustomPage) {
     return <RuntimeScenePage page={currentCustomPage} project={sceneProject} onNavigate={id => setCustomPageId(id === 'main' ? null : id)} onReturn={() => setCustomPageId(mainPage ? null : '__game_main__')} />
@@ -136,22 +185,24 @@ export default function MainScreen() {
       {/* side actions */}
       <SideActions>
         <SideActionPanel compact={isCompactViewport}>
-          <SideActionButton label="우편" icon="assets/particle/post_icon.png" badge={Boolean(rowenRequest) || hasUnreadMail} compact={isCompactViewport} suppressTapSfx onClick={() => { playMailboxSound('merchant_open'); setRowenEntry('menu'); setRowenVisitOpen(true) }} />
+          <SideActionButton label="우편" icon="assets/particle/post_icon.png" badge={Boolean(rowenRequest || rowenGift) || hasUnreadMail} compact={isCompactViewport} suppressTapSfx onClick={() => { playMailboxSound('merchant_open'); setRowenEntry('menu'); setRowenVisitOpen(true) }} />
           <SideActionButton label="감정" icon="assets/particle/magnific_icon.png" badge={hasUnappraisedStone} compact={isCompactViewport} onClick={() => openTrade('sale', 'main')} />
           <SideActionButton label="경매" icon="assets/particle/auction_icon.png" badge={hasUnseenAuctionStone} compact={isCompactViewport} onClick={() => openTrade('auction', 'main')} />
         </SideActionPanel>
       </SideActions>
 
-      <div className="absolute bottom-5 right-4 z-20 flex flex-col items-center gap-1">
+      <div className="absolute bottom-5 right-7 z-20 flex flex-col items-center gap-2">
+        <div className="flex gap-1.5" role="img" aria-label={`오늘 활동 ${gameDay.activities}/3`}>
+          {[0, 1, 2].map(index => <span key={index} className={`h-2.5 w-2.5 rounded-full border border-[#a5a2a3] ${index < gameDay.activities ? 'bg-[#e2c39a]' : 'bg-transparent'}`} />)}
+        </div>
         <button type="button" aria-label="다음 날" onClick={() => {
           if (gameDayError) setDayNotice(ensureGameDay().ok ? '일차를 저장했어요.' : '일차를 저장하지 못했어요.')
           else if (gameDay.pending) restoreDayResult()
           else setDayNotice(advanceGameDay(gameDay.day).ok ? '' : '다음 날을 저장하지 못했어요.')
-        }} className="flex h-[60px] w-[60px] items-center justify-center rounded-full border border-[#f1d392] text-[30px] text-white shadow-[inset_0_2px_5px_rgba(255,243,193,0.65),0_0_18px_rgba(221,169,80,0.45),0_4px_12px_rgba(0,0,0,0.4)]" style={{ background: 'radial-gradient(circle at 35% 20%, #f9df97 0%, #c9964c 31%, #855528 72%, #51351f 100%)' }}><span className="inline-block -translate-y-[2px] drop-shadow-[0_1px_3px_rgba(83,48,15,0.7)]">▶</span></button>
-        <span className="text-xs font-semibold text-[#e2c39a]">다음 날</span>
-        <div className="flex gap-1" role="img" aria-label={`오늘 활동 ${gameDay.activities}/3`}>
-          {[0, 1, 2].map(index => <span key={index} className={`h-1.5 w-1.5 rounded-full border-[0.5px] border-[#a5a2a3] ${index < gameDay.activities ? 'bg-[#e2c39a]' : 'bg-transparent'}`} />)}
-        </div>
+        }} className="flex h-[80px] w-[80px] flex-col items-center justify-center rounded-full border border-[#d0b777] text-white shadow-[inset_0_2px_5px_rgba(238,218,158,0.5),0_0_18px_rgba(151,111,47,0.38),0_4px_12px_rgba(0,0,0,0.4)]" style={{ background: 'radial-gradient(circle at 35% 20%, #e9d08d 0%, #b08342 31%, #74471f 72%, #422a18 100%)' }}>
+          <span className="inline-block -translate-y-[1px] text-[38px] leading-none text-white drop-shadow-[0_1px_3px_rgba(35,22,12,0.8)]">▶</span>
+          <span className="mt-1 text-[11px] font-bold leading-none text-white drop-shadow-[0_1px_2px_rgba(35,22,12,0.8)]">다음 날</span>
+        </button>
         {dayNotice && <span role="status" className="absolute bottom-full right-0 mb-2 whitespace-nowrap rounded-lg bg-[#1a1021]/90 px-3 py-2 text-xs text-[#f5dfb6]">{dayNotice}</span>}
       </div>
 
@@ -229,8 +280,8 @@ export default function MainScreen() {
             <span aria-hidden className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(closest-side,rgba(255,214,99,0.55),rgba(255,214,99,0)_70%)] blur-[6px]" />
             <img ref={coinTargetRef} src={a('assets/particle/money.png')} alt="coin" className="relative w-5 h-5 drop-shadow-[0_0_8px_rgba(227,189,135,0.35)]" />
           </span>
-          <span className={`text-white/90 font-semibold tabular-nums ${isCompactViewport ? 'text-[12px]' : 'text-[14px]'}`}>{rowenCoinGain?.to === coins
-            ? <AnimatedNumber key={rowenCoinGain.id} initialValue={rowenCoinGain.from} value={coins} duration={.8} reducedMotion={reducedMotion} />
+          <span className={`text-white/90 font-semibold tabular-nums ${isCompactViewport ? 'text-[12px]' : 'text-[14px]'}`}>{coinGain?.to === coins
+            ? <AnimatedNumber key={coinGain.id} initialValue={coinGain.from} value={coins} duration={.8} reducedMotion={reducedMotion} />
             : coins.toLocaleString()}</span>
         </motion.button>
 
@@ -398,28 +449,17 @@ export default function MainScreen() {
         {mailOpen && <Mailbox key="mailbox" onClose={() => setMailOpen(false)} onOpenRowen={() => { setMailOpen(false); setRowenEntry('event'); setRowenVisitOpen(true) }} />}
       </AnimatePresence>
       <RowenVisit open={rowenVisitOpen} setOpen={setRowenVisitOpen} entry={rowenEntry} hasArrivedMail={hasArrivedMail} hasUnreadMail={hasUnreadMail}
+        blocked={Boolean(personVisitId) || mailOpen}
         onAutoVisit={() => { setRowenEntry('event'); setRowenVisitOpen(true) }}
         onOpenMailbox={() => { playMailboxSound('paper'); setRowenVisitOpen(false); setMailOpen(true) }}
-        onReward={(from, source) => {
-        const to = useAppStore.getState().coins
-        if (to <= from) return
-        playCoinSound()
-        const start = source?.getBoundingClientRect()
-        const end = coinTargetRef.current?.getBoundingClientRect()
-        if (!start || !end) {
-          console.warn('로웬 보상 연출의 위치를 찾지 못했습니다.')
-          return
-        }
-        setRowenCoinGain({ id: ++coinSequence.current, from, to,
-          x: start.left + start.width / 2, y: start.top + start.height / 2,
-          targetX: end.left + end.width / 2, targetY: end.top + end.height / 2 })
-      }} />
-      {rowenCoinGain && !reducedMotion && createPortal(<div aria-hidden="true" className="pointer-events-none fixed inset-0 z-[9999]">
-        {Array.from({ length: 7 }, (_, index) => <motion.img key={`${rowenCoinGain.id}-${index}`}
+        onReward={(from, source) => animateCoinGain(from, source)} />
+      {personVisitId && <PersonGiftVisit id={personVisitId} onClose={() => setPersonVisitId(null)} />}
+      {coinGain && !reducedMotion && createPortal(<div aria-hidden="true" className="pointer-events-none fixed inset-0 z-[9999]">
+        {Array.from({ length: 7 }, (_, index) => <motion.img key={`${coinGain.id}-${index}`}
           src={a('assets/particle/money.png')} alt="" draggable={false} className="absolute left-0 top-0 h-[22px] w-[22px]"
-          initial={{ x: rowenCoinGain.x - 11, y: rowenCoinGain.y - 11, scale: .6, opacity: 0 }}
-          animate={{ x: [rowenCoinGain.x - 11, rowenCoinGain.x + (index % 3 - 1) * 16, rowenCoinGain.targetX - 11],
-            y: [rowenCoinGain.y - 11, rowenCoinGain.y + 24 + index % 2 * 12, rowenCoinGain.targetY - 11],
+          initial={{ x: coinGain.x - 11, y: coinGain.y - 11, scale: .6, opacity: 0 }}
+          animate={{ x: [coinGain.x - 11, coinGain.x + (index % 3 - 1) * 16, coinGain.targetX - 11],
+            y: [coinGain.y - 11, coinGain.y + 24 + index % 2 * 12, coinGain.targetY - 11],
             scale: [.6, 1, .65], opacity: [0, 1, 1, 0] }}
           transition={{ duration: .65, delay: index * .055, ease: 'easeIn' }} />)}
       </div>, document.body)}

@@ -135,7 +135,7 @@ export interface RegionDropTableEntry {
 export interface RegionEventTemplate {
   id: string
   kind: 'spirit' | 'regional' | 'treasure'
-  gameType?: 'timing' | 'matching' | 'fortune'
+  gameType?: 'timing' | 'matching' | 'fortune' | 'constellation'
   title: string
   description: string
   reward: Record<string, number | string | string[] | undefined>

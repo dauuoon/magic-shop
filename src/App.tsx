@@ -52,13 +52,18 @@ export default function App() {
   const setScreen = useAppStore(s => s.setScreen)
   const pendingLevelUp = useAppStore(s => s.pendingLevelUp)
   const showLevelUpPopup = useAppStore(s => s.showLevelUpPopup)
+  const showPendingLevelUp = useAppStore(s => s.showPendingLevelUp)
   const claimPendingLevelUpRewards = useAppStore(s => s.claimPendingLevelUpRewards)
   const ticketReward = useAppStore(s => s.ticketRewardQueue[0])
   const dismissTicketReward = useAppStore(s => s.dismissTicketReward)
   const tutorialCompleted = useAppStore(s => s.tutorialCompleted)
   const completeTutorial = useAppStore(s => s.completeTutorial)
   const dayTransition = useAppStore(s => s.dayTransition)
+  const dayNews = useAppStore(s => s.dayNews)
   const clearDayTransition = useAppStore(s => s.clearDayTransition)
+  const [visibleScreen, setVisibleScreen] = useState(screen)
+  const [dayOverlay, setDayOverlay] = useState<number | null>(null)
+  const [closingDayOverlay, setClosingDayOverlay] = useState(false)
   const [showTutorial, setShowTutorial] = useState(!tutorialCompleted)
   const [bgmEnabled, setBgmEnabled] = useState(() => {
     try { return localStorage.getItem('spiria.bgm-enabled.v1') !== 'false' } catch (error) {
@@ -102,10 +107,17 @@ export default function App() {
   }, [bgmEnabled])
 
   useEffect(() => {
-    if (dayTransition === null) return
-    const timer = window.setTimeout(() => clearDayTransition(dayTransition), 2000)
-    return () => window.clearTimeout(timer)
-  }, [dayTransition, clearDayTransition])
+    if (dayTransition === null || ticketReward || showLevelUpPopup) return
+    if (pendingLevelUp) {
+      showPendingLevelUp()
+      return
+    }
+    if (screen !== 'main') {
+      setScreen('main')
+      return
+    }
+    if (visibleScreen === 'main') setDayOverlay(dayTransition)
+  }, [dayTransition, ticketReward, showLevelUpPopup, pendingLevelUp, showPendingLevelUp, screen, setScreen, visibleScreen])
 
   useEffect(() => {
     const viewport = viewportRef.current
@@ -220,6 +232,7 @@ export default function App() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.35, ease: 'easeInOut' }}
+              onAnimationComplete={() => setVisibleScreen(screen)}
             >
               <div
                 className="absolute left-1/2 top-1/2 h-[873px] origin-center overflow-hidden"
@@ -241,8 +254,10 @@ export default function App() {
           {showTutorial && screen !== 'loading' && (
             <TutorialOverlay
               onComplete={() => {
+                const result = completeTutorial()
+                if (!result.ok) return false
                 setShowTutorial(false)
-                completeTutorial()
+                return true
               }}
             />
           )}
@@ -256,22 +271,46 @@ export default function App() {
         {/* Global tap SFX (plays on pointerdown / Enter / Space) */}
         <TapSfx />
 
-        {showLevelUpPopup && pendingLevelUp && (
-          <LevelUpPopup levelUp={pendingLevelUp} onClose={claimPendingLevelUpRewards} />
-        )}
         </div>
-        <div ref={node => { if (node) node.inert = dayTransition !== null }} style={{ display: 'contents' }}>
-          {ticketReward && <TicketRewardPopup key={ticketReward.id} count={ticketReward.count} onClose={dismissTicketReward} />}
+        <div ref={node => { if (node) node.inert = Boolean(ticketReward) || dayOverlay !== null }} style={{ display: 'contents' }}>
+          {showLevelUpPopup && pendingLevelUp && (
+            <LevelUpPopup levelUp={pendingLevelUp} onClose={claimPendingLevelUpRewards} />
+          )}
         </div>
-        {dayTransition !== null && (
-          <motion.div role="status" aria-live="assertive" className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/75"
-            initial={{ opacity: 0 }} animate={{ opacity: [0, 1, 1, 0] }}
-            transition={{ duration: 2, times: [0, 0.15, 0.85, 1] }}>
-            <div className="flex items-center gap-4 text-[26px] font-semibold tracking-[0.08em] text-[#eed6a4]">
+        <div ref={node => { if (node) node.inert = dayOverlay !== null }} style={{ display: 'contents' }}>
+          {ticketReward && <TicketRewardPopup key={ticketReward.id} count={ticketReward.count} title={ticketReward.title} onClose={dismissTicketReward} />}
+        </div>
+        {dayOverlay !== null && (
+          <motion.div role="dialog" aria-modal="true" aria-labelledby="day-transition-title"
+            className="fixed inset-0 z-[100000] flex flex-col items-center justify-center gap-6 bg-black/40 px-6 backdrop-blur-sm"
+            initial={{ opacity: 0 }} animate={{ opacity: closingDayOverlay ? 0 : 1 }}
+            transition={{ duration: 0.3 }}
+            onAnimationComplete={() => {
+              if (!closingDayOverlay) return
+              clearDayTransition(dayOverlay)
+              setDayOverlay(null)
+              setClosingDayOverlay(false)
+            }}>
+            <button type="button" autoFocus aria-label="오늘의 소식 닫기" className="absolute inset-0 h-full w-full cursor-pointer"
+              onClick={() => setClosingDayOverlay(true)} />
+            <div id="day-transition-title" className="pointer-events-none relative flex items-center gap-4 text-[36px] font-semibold tracking-[0.08em] text-[#eed6a4]">
               <span aria-hidden className="h-1 w-1 rounded-full bg-[#eed6a4]" />
-              {dayTransition}일차
+              {dayOverlay}일차
               <span aria-hidden className="h-1 w-1 rounded-full bg-[#eed6a4]" />
             </div>
+            {dayNews.length > 0 && <div className="pointer-events-none relative w-full max-w-[320px] rounded-xl border border-[#d6b77a88] bg-[#2c2029e6] px-4 py-3 text-[#f9e3bf]">
+              <div className="mb-2 flex items-center gap-2 text-sm font-bold">
+                오늘의 소식
+                <span aria-hidden className="grid h-4 w-4 place-items-center rounded-full bg-[#d34242] text-[10px] text-[#fff8e6]"><span className="-translate-y-[2px]">!</span></span>
+              </div>
+              <ul className="space-y-1 text-[13px] leading-snug">{dayNews.map(({ label, value }) =>
+                <li key={label} className="flex items-center">
+                  <span className="w-[3em] shrink-0 [text-align-last:justify]">{label}</span>
+                  <span aria-hidden className="mx-2 flex-1 border-b border-dashed border-[#d6b77a]/50" />
+                  <strong className="font-bold">{value}</strong>
+                </li>)}</ul>
+            </div>}
+            <p className="pointer-events-none absolute bottom-[calc(2rem+env(safe-area-inset-bottom))] text-xs text-[#f9e3bf] opacity-50">화면을 탭해 계속하기</p>
           </motion.div>
         )}
       </div>

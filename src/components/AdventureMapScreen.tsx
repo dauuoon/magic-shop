@@ -8,12 +8,14 @@ import { REGIONS } from '../data/regions'
 import ParticlesCanvas from './ParticlesCanvas'
 import SoftGlow from './SoftGlow'
 import { ITEMS, MATERIAL_ITEM_IDS, TRACE_ITEM_BY_STAGE } from '../data/items'
-import { EXPEDITION_REWARD_DRAFT, rollExplorationAuctionTickets } from '../data/drops'
+import { EXPEDITION_REWARD_DRAFT, getExplorationGold, pickExplorationSpiritGames, rollExplorationAuctionTickets, rollExplorationTraceCount } from '../data/drops'
 import { HIDDEN_STAGE_BALANCE } from '../data/hiddenStage'
 import { EXPEDITION_SKIP_TRACE_COST } from '../data/progression'
 import { getRarityByItemId, RESULT_RARITY_UI, SPIRIT_RARITY_TOKENS } from '../data/rarity'
 import type { SpiritRarity } from '../types/game'
 import type { ExplorationResult } from '../data/gameDay'
+import type { ExplorationRewardPlan } from '../data/constellation'
+import ConstellationGame from './ConstellationGame'
 
 type AdventureMapScreenProps = {
   stage: 1 | 2 | 3 | 4 | 5
@@ -168,6 +170,17 @@ const REGIONAL_EVENT_ASSET_BY_ID: Record<string, { imagePath: string; label: str
 }
 
 const SPIRIT_MINI_GAMES: Record<string, SpiritMiniGameSpec> = {
+  spirit_material_trail: {
+    eventId: 'spirit_material_trail',
+    mode: 'constellation',
+    title: '재료를 모으는 정령',
+    description: '정령과 함께 같은 재료를 이어 모아보세요.',
+    imagePath: 'assets/map/forest_wreath2.png',
+    actionLabel: '재료 잇기',
+    successText: '재료를 모았어요!',
+    failText: '',
+    clearText: '정령과 함께 재료를 모았습니다.',
+  },
   spirit_withered_starflower: {
     eventId: 'spirit_withered_starflower',
     mode: 'timing',
@@ -353,7 +366,7 @@ type FloatingToastTimingOptions = {
   gapMs?: number
 }
 
-type SpiritMiniGameMode = 'timing' | 'matching' | 'fortune'
+type SpiritMiniGameMode = 'timing' | 'matching' | 'fortune' | 'constellation'
 
 type SpiritMiniGameSpec = {
   eventId: string
@@ -371,18 +384,6 @@ type SpiritMiniGameSpec = {
 type ExplorationSpiritPlan = {
   spiritCount: number
   spiritStepTemplateByIndex: Record<number, { templateId: string; gameKey: string }>
-}
-
-type ExplorationRewardPlanItem = ExploreResult['itemRewards'][number] & {
-  countsByStep: number[]
-}
-
-type ExplorationRewardPlan = {
-  result: ExploreResult
-  expByStep: number[]
-  goldByStep: number[]
-  manaByStep: number[]
-  items: ExplorationRewardPlanItem[]
 }
 
 type PlannedMaterialReward = {
@@ -418,6 +419,11 @@ export default function AdventureMapScreen({
   const consumeItem = useAppStore((s) => s.consumeItem)
   const addCoins = useAppStore((s) => s.addCoins)
   const completeExploration = useAppStore((s) => s.completeExploration)
+  const constellationRun = useAppStore((s) => s.constellationRun)
+  const constellationDiscoveries = useAppStore((s) => s.constellationDiscoveries)
+  const startConstellation = useAppStore((s) => s.startConstellation)
+  const completeConstellation = useAppStore((s) => s.completeConstellation)
+  const clearConstellation = useAppStore((s) => s.clearConstellation)
   const pendingDayResult = useAppStore((s) => s.gameDay.pending)
   const confirmDayResult = useAppStore((s) => s.confirmDayResult)
   const addMana = useAppStore((s) => s.addMana)
@@ -426,20 +432,31 @@ export default function AdventureMapScreen({
   const markHiddenStageFirstClear = useAppStore((s) => s.markHiddenStageFirstClear)
   const markExplorationDiscovery = useAppStore((s) => s.markExplorationDiscovery)
   const completeExpeditionSkip = useAppStore((s) => s.completeExpeditionSkip)
-  const traceCount = useAppStore((s) => s.inventory[TRACE_ITEM_BY_STAGE[stage]] ?? 0)
+  const pendingExpeditionSkipStage = useAppStore((s) => s.pendingExpeditionSkipStage)
+  const clearPendingExpeditionSkip = useAppStore((s) => s.clearPendingExpeditionSkip)
   const explorationProgress = useAppStore((s) => s.explorationProgressByStage[stage])
   const explorationProgressByStage = useAppStore((s) => s.explorationProgressByStage)
   const a = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`
 
-  const restoredResult = pendingDayResult?.kind === 'exploration' && pendingDayResult.stage === stage ? pendingDayResult.result : null
-  const [used, setUsed] = useState(restoredResult ? TOTAL_EXPLORES : 0)
+  const restoredSnapshot = constellationRun?.stage === stage ? constellationRun.eventSnapshot : undefined
+  const restoredResult = pendingDayResult?.kind === 'exploration' && pendingDayResult.stage === stage ? pendingDayResult.result
+    : constellationRun?.stage === stage && !restoredSnapshot ? constellationRun.result : null
+  const [used, setUsed] = useState(restoredResult ? TOTAL_EXPLORES : restoredSnapshot?.used ?? 0)
   const [showExitConfirm, setShowExitConfirm] = useState(false)
   const [showSkipConfirm, setShowSkipConfirm] = useState(false)
   const [skipError, setSkipError] = useState('')
   const [showResult, setShowResult] = useState(Boolean(restoredResult))
   const [result, setResult] = useState<ExploreResult | null>(restoredResult)
   const [rewardError, setRewardError] = useState('')
-  const [activeEvent, setActiveEvent] = useState<ActiveEventState | null>(null)
+  const [showConstellation, setShowConstellation] = useState(constellationRun?.stage === stage && (!constellationRun.result || !!restoredSnapshot))
+  const [constellationError, setConstellationError] = useState('')
+  const constellationBaseResultRef = useRef<ExploreResult | null>(null)
+  const constellationCompletedRef = useRef<ExploreResult | null>(restoredSnapshot ? constellationRun?.result ?? null : null)
+  const [activeEvent, setActiveEvent] = useState<ActiveEventState | null>(restoredSnapshot ? {
+    id: 'spirit_material_trail', kind: 'spirit', title: '재료를 모으는 정령',
+    description: '정령과 함께 같은 재료를 이어 모아보세요.', clickCount: 0, targetClicks: 1,
+    resolved: false, rewardText: '',
+  } : null)
   const [showLevelUpBadge, setShowLevelUpBadge] = useState(false)
   const [floatingRewardToasts, setFloatingRewardToasts] = useState<FloatingRewardToast[]>([])
   const [treasureChestOpened, setTreasureChestOpened] = useState(false)
@@ -455,22 +472,22 @@ export default function AdventureMapScreen({
   const showResultRef = useRef(false)
   const treasureChestEventIdRef = useRef<string | null>(null)
   const spiritEventIdRef = useRef<string | null>(null)
-  const explorationRewardPlanRef = useRef<ExplorationRewardPlan | null>(null)
-  const pendingSpiritRewardStepRef = useRef<number | null>(null)
+  const explorationRewardPlanRef = useRef<ExplorationRewardPlan | null>(restoredSnapshot?.rewardPlan ?? null)
+  const pendingSpiritRewardStepRef = useRef<number | null>(restoredSnapshot ? restoredSnapshot.used - 1 : null)
   const pendingRegionalRewardStepRef = useRef<number | null>(null)
   const pendingTreasureRewardStepRef = useRef<number | null>(null)
   const exploreTapCooldownUntilRef = useRef(0)
-  const pendingFinalResultRef = useRef(false)
+  const pendingFinalResultRef = useRef(restoredSnapshot?.used === TOTAL_EXPLORES)
   const allMapsCompleteRef = useRef<boolean | null>(null)
   const regionalPressTimerRef = useRef<number | null>(null)
   const spiritMiniGameSuccessTimerRef = useRef<number | null>(null)
-  const spiritPlanRef = useRef<ExplorationSpiritPlan | null>(null)
-  const eventKindHistoryRef = useRef<ActiveEventState['kind'][]>([])
+  const spiritPlanRef = useRef<ExplorationSpiritPlan | null>(restoredSnapshot?.spiritPlan ?? null)
+  const eventKindHistoryRef = useRef<ActiveEventState['kind'][]>(restoredSnapshot?.eventHistory ?? [])
   const resultGrantLockRef = useRef(false)
   const auctionTicketRollRef = useRef<0 | 1 | null>(null)
   const skipLockRef = useRef(false)
   const hiddenRewardResultRef = useRef<ExploreResult | null>(null)
-  const merchantEncounteredRef = useRef(false)
+  const merchantEncounteredRef = useRef(restoredSnapshot?.merchantEncountered ?? false)
 
   const remaining = Math.max(0, TOTAL_EXPLORES - used)
   const isHiddenStage = activeHiddenStage === stage
@@ -485,7 +502,7 @@ export default function AdventureMapScreen({
     const totals = region?.discoveryTotals ?? { material: 1, spirit: 1, regional: 1, treasure: 1, merchant: 1 }
     const weights = region?.explorationRateWeights ?? { material: 30, spirit: 30, regional: 30, treasure: 10, merchant: 10 }
     const materialRatio = Math.min(1, explorationProgress.materialDiscovered / Math.max(1, totals.material))
-    const spiritRatio = Math.min(1, explorationProgress.spiritDiscovered / Math.max(1, totals.spirit))
+    const spiritRatio = Math.min(1, (Math.min(3, explorationProgress.spiritDiscovered) + Math.min(1, constellationDiscoveries[stage])) / Math.max(1, totals.spirit))
     const regionalRatio = Math.min(1, explorationProgress.regionalEventDiscovered / Math.max(1, totals.regional))
     const treasureRatio = Math.min(1, explorationProgress.treasureDiscovered / Math.max(1, totals.treasure))
     const merchantRatio = Math.min(1, explorationProgress.merchantDiscovered / Math.max(1, totals.merchant))
@@ -496,7 +513,7 @@ export default function AdventureMapScreen({
       + (treasureRatio * weights.treasure)
       + (merchantRatio * weights.merchant)
     return Math.round((rate / Math.max(1, totalWeight)) * 100)
-  }, [explorationProgress, region])
+  }, [explorationProgress, constellationDiscoveries, region, stage])
   const mapTitle = dungeon?.name ?? region?.name ?? `Map${stage}`
   const displayMapTitle = isHiddenStage ? `${mapTitle}(히든맵)` : mapTitle
   const getItemDef = useCallback((id: string) => ITEMS.find((it) => it.id === id), [])
@@ -508,13 +525,13 @@ export default function AdventureMapScreen({
       const totals = REGIONS[idx].discoveryTotals
       return (
         progress.materialDiscovered >= totals.material &&
-        progress.spiritDiscovered >= totals.spirit &&
+        Math.min(3, progress.spiritDiscovered) + Math.min(1, constellationDiscoveries[stageKey]) >= totals.spirit &&
         progress.regionalEventDiscovered >= totals.regional &&
         progress.treasureDiscovered >= totals.treasure &&
         progress.merchantDiscovered >= totals.merchant
       )
     })
-  }, [explorationProgressByStage])
+  }, [explorationProgressByStage, constellationDiscoveries])
 
   const getRarityToastColors = useCallback((rarity: SpiritRarity): FloatingToastColors => {
     const token = SPIRIT_RARITY_TOKENS[rarity]
@@ -693,7 +710,9 @@ export default function AdventureMapScreen({
   }, [region])
 
   const buildExplorationSpiritPlan = useCallback((): ExplorationSpiritPlan => {
-    const spiritTemplates = (region?.eventTemplates ?? []).filter((template) => template.kind === 'spirit')
+    const spiritTemplates = (region?.eventTemplates ?? []).filter((template) => (
+      template.kind === 'spirit' && (!isHiddenStage || template.gameType !== 'constellation')
+    ))
     if (spiritTemplates.length === 0) {
       return {
         spiritCount: 0,
@@ -728,14 +747,7 @@ export default function AdventureMapScreen({
       }
     }
 
-    const shuffledGameKeys = [...availableGameKeys]
-    for (let i = shuffledGameKeys.length - 1; i > 0; i -= 1) {
-      const j = Math.floor(Math.random() * (i + 1))
-      const temp = shuffledGameKeys[i]
-      shuffledGameKeys[i] = shuffledGameKeys[j]
-      shuffledGameKeys[j] = temp
-    }
-    const selectedGameKeys = shuffledGameKeys.slice(0, targetSpiritCount)
+    const selectedGameKeys = pickExplorationSpiritGames(availableGameKeys, targetSpiritCount)
 
     const selectedTemplates = selectedGameKeys.map((gameKey) => {
       const candidates = groupedByGameKey.get(gameKey) ?? []
@@ -789,7 +801,7 @@ export default function AdventureMapScreen({
       spiritCount: Object.keys(spiritStepTemplateByIndex).length,
       spiritStepTemplateByIndex,
     }
-  }, [region])
+  }, [region, isHiddenStage])
 
   const ensureSpiritPlan = useCallback(() => {
     if (spiritPlanRef.current) return spiritPlanRef.current
@@ -882,11 +894,11 @@ export default function AdventureMapScreen({
   }, [buildEmptyEventState, ensureSpiritPlan, pickNonSpiritEventTemplate, region, shouldTriggerMerchantEvent])
 
   useEffect(() => {
-    spiritPlanRef.current = buildExplorationSpiritPlan()
+    if (!restoredSnapshot) spiritPlanRef.current = buildExplorationSpiritPlan()
   }, [buildExplorationSpiritPlan])
 
   useEffect(() => {
-    merchantEncounteredRef.current = false
+    if (!restoredSnapshot) merchantEncounteredRef.current = false
   }, [stage])
 
   const buildResult = useCallback((): ExploreResult => {
@@ -903,10 +915,10 @@ export default function AdventureMapScreen({
 
     const traceItemId = TRACE_ITEM_BY_STAGE[stage]
     const traceDef = getItemDef(traceItemId)
-    const traceCount = EXPEDITION_REWARD_DRAFT.traceDropAmountMin + Math.floor(Math.random() * (EXPEDITION_REWARD_DRAFT.traceDropAmountMax - EXPEDITION_REWARD_DRAFT.traceDropAmountMin + 1))
+    const traceCount = rollExplorationTraceCount()
 
     const etcRewards: ExploreResult['etcRewards'] = []
-    if (traceDef) {
+    if (traceDef && traceCount > 0) {
       etcRewards.push({
         id: traceDef.id,
         name: traceDef.name,
@@ -939,7 +951,7 @@ export default function AdventureMapScreen({
 
     return {
       exp: EXPEDITION_REWARD_DRAFT.baseExpMin + Math.floor(Math.random() * (EXPEDITION_REWARD_DRAFT.baseExpMax - EXPEDITION_REWARD_DRAFT.baseExpMin + 1)) + baseExp,
-      gold: EXPEDITION_REWARD_DRAFT.baseGoldMin + Math.floor(Math.random() * (EXPEDITION_REWARD_DRAFT.baseGoldMax - EXPEDITION_REWARD_DRAFT.baseGoldMin + 1)) + baseGold,
+      gold: getExplorationGold(EXPEDITION_REWARD_DRAFT.baseGoldMin + Math.floor(Math.random() * (EXPEDITION_REWARD_DRAFT.baseGoldMax - EXPEDITION_REWARD_DRAFT.baseGoldMin + 1)) + baseGold),
       materials: materialTotal,
       mana: Math.random() < EXPEDITION_REWARD_DRAFT.manaSingleDropChancePerExpedition ? 1 : 0,
       auctionTickets: 0,
@@ -981,7 +993,7 @@ export default function AdventureMapScreen({
 
     return {
       exp: profile.exp,
-      gold: profile.gold,
+      gold: getExplorationGold(profile.gold),
       materials: materialTotal,
       mana,
       auctionTickets: 0,
@@ -1127,7 +1139,7 @@ export default function AdventureMapScreen({
     }
   }
 
-  const applyExploreStepRewards = useCallback((stepIndex: number, options?: { skipAll?: boolean }) => {
+  const applyExploreStepRewards = useCallback((stepIndex: number, options?: { skipAll?: boolean; skipMaterials?: boolean }) => {
     if (isHiddenStage) return
 
     const safeStepIndex = Math.max(0, Math.min(TOTAL_EXPLORES - 1, stepIndex))
@@ -1189,7 +1201,7 @@ export default function AdventureMapScreen({
       if (item.category !== '재료') continue
       const amount = item.countsByStep[safeStepIndex] ?? 0
       if (amount <= 0) continue
-      addItem(item.id, amount)
+      if (!options?.skipMaterials) addItem(item.id, amount)
       toastEntries.push({
         text: `${item.name} +${amount}`,
         iconSrc: item.iconSrc,
@@ -1404,7 +1416,7 @@ export default function AdventureMapScreen({
     stage,
   ])
 
-  const handleEventInteraction = useCallback((action: 'help' | 'pass' | 'click', options?: { suppressNoRewardToast?: boolean }) => {
+  const handleEventInteraction = useCallback((action: 'help' | 'pass' | 'click', options?: { suppressNoRewardToast?: boolean; skipMaterials?: boolean; skipSpiritDiscovery?: boolean }) => {
     if (!activeEvent) return
 
     const current = activeEvent
@@ -1414,10 +1426,10 @@ export default function AdventureMapScreen({
     if (current.kind === 'spirit') {
       if (action === 'help') {
         if (pendingSpiritStep !== null) {
-          applyExploreStepRewards(pendingSpiritStep)
+          applyExploreStepRewards(pendingSpiritStep, { skipMaterials: options?.skipMaterials })
           pendingSpiritRewardStepRef.current = null
         }
-        markExplorationDiscovery(stage, 'spirit')
+        if (!options?.skipSpiritDiscovery) markExplorationDiscovery(stage, 'spirit')
         nextState = { ...current, resolved: true, rewardText: '정령을 돕고 보상을 받았습니다.' }
       } else {
         if (pendingSpiritStep !== null) {
@@ -1526,6 +1538,7 @@ export default function AdventureMapScreen({
     }, buildResultFromPlan(plan))
     if (!outcome.ok) {
       skipLockRef.current = false
+      setShowSkipConfirm(true)
       setSkipError(outcome.reason === 'storage'
         ? '탐험 스킵을 저장하지 못했어요. 다시 시도해 주세요.'
         : outcome.reason === 'insufficientTraces'
@@ -1554,8 +1567,14 @@ export default function AdventureMapScreen({
     if (rewards.auctionTickets > 0) useAppStore.getState().announceTicketReward(rewards.auctionTickets)
   }
 
+  useEffect(() => {
+    if (pendingExpeditionSkipStage !== stage) return
+    clearPendingExpeditionSkip()
+    completeSkip()
+  }, [clearPendingExpeditionSkip, completeSkip, pendingExpeditionSkipStage, stage])
+
   const onExploreTap = useCallback(() => {
-    if (showExitConfirm || showResult || showSkipConfirm) return
+    if (showExitConfirm || showResult || showSkipConfirm || showConstellation) return
 
     if (activeEvent && !activeEvent.resolved) {
       if (activeEvent.kind === 'regional') {
@@ -1650,7 +1669,7 @@ export default function AdventureMapScreen({
         finalizeExploreResult()
       }
     }
-  }, [activeEvent, remaining, showExitConfirm, showResult, showSkipConfirm, a, footstepSrc, bgControls, circleControls, buildEventState, ensureSpiritPlan, finalizeExploreResult, handleEventInteraction, showFloatingRewardToasts, used, applyExploreStepRewards, stage, triggerRegionalPressFeedback, handleTreasureTap])
+  }, [activeEvent, remaining, showExitConfirm, showResult, showSkipConfirm, showConstellation, a, footstepSrc, bgControls, circleControls, buildEventState, ensureSpiritPlan, finalizeExploreResult, handleEventInteraction, showFloatingRewardToasts, used, applyExploreStepRewards, stage, triggerRegionalPressFeedback, handleTreasureTap])
 
   const progressTokens = useMemo(
     () => Array.from({ length: TOTAL_EXPLORES }, (_, i) => i < remaining),
@@ -1669,6 +1688,15 @@ export default function AdventureMapScreen({
   const activeSpiritGuideImagePath = useMemo(() => {
     if (!activeEvent || activeEvent.kind !== 'spirit' || activeEvent.resolved) return null
     const spec = SPIRIT_MINI_GAMES[activeEvent.id]
+    if (spec?.mode === 'constellation') {
+      return [
+        'assets/map/forest_event_illust1.png',
+        'assets/map/wind_event_illust3.png',
+        'assets/map/snow_event_illust1.png',
+        'assets/map/fire_event_illust3.png',
+        'assets/map/soul_event_illust3.png',
+      ][stage - 1]
+    }
     if (stage === 1 && spec) {
       if (spec.mode === 'matching') return 'assets/map/forest_event_illust1.png'
       if (spec.mode === 'timing') return 'assets/map/forest_event_illust2.png'
@@ -1799,12 +1827,29 @@ export default function AdventureMapScreen({
 
   const openSpiritMiniGame = useCallback(() => {
     if (!activeEvent || activeEvent.kind !== 'spirit' || activeEvent.resolved) return
+    if (activeEvent.id === 'spirit_material_trail') {
+      if (!startConstellation(stage, {
+        used,
+        rewardPlan: ensureExplorationRewardPlan(),
+        spiritPlan: ensureSpiritPlan(),
+        eventHistory: [...eventKindHistoryRef.current],
+        merchantEncountered: merchantEncounteredRef.current,
+      }).ok) {
+        setConstellationError('재료 잇기를 시작하지 못했어요. 다시 시도해 주세요.')
+        return
+      }
+      constellationBaseResultRef.current = null
+      constellationCompletedRef.current = null
+      setConstellationError('')
+      setShowConstellation(true)
+      return
+    }
     if (SPIRIT_MINI_GAMES[activeEvent.id]) {
       setActiveSpiritMiniGameId(activeEvent.id)
       return
     }
     handleEventInteraction('help')
-  }, [activeEvent, handleEventInteraction])
+  }, [activeEvent, handleEventInteraction, startConstellation, stage, used, ensureSpiritPlan])
 
   const handleSpiritMiniGameSuccess = useCallback(() => {
     showFloatingRewardToasts([
@@ -1921,13 +1966,7 @@ export default function AdventureMapScreen({
         className="absolute left-3 right-3 bottom-3 z-[8] select-none pointer-events-auto"
         onPointerDown={(e) => e.stopPropagation()}
       >
-        {!isHiddenStage && used === 0 && (
-          <button type="button" disabled={traceCount < EXPEDITION_SKIP_TRACE_COST}
-            onClick={() => setShowSkipConfirm(true)}
-            className="mb-2 ml-auto block rounded-lg border border-[#e4cda1]/45 bg-[#72523c]/80 px-3 py-1 text-[12px] font-bold text-[#f8e4c3] disabled:opacity-50">
-            탐험 스킵 ({Math.floor(traceCount / EXPEDITION_SKIP_TRACE_COST)}회)
-          </button>
-        )}
+        {!showConstellation && constellationError && <p role="alert" className="mb-2 text-right text-xs text-red-200">{constellationError}</p>}
         <div className="flex items-center justify-between gap-3 max-[390px]:gap-1 rounded-2xl bg-[rgba(10,12,30,0.45)] backdrop-blur-md shadow-[0_10px_32px_rgba(0,0,0,0.35)] px-3.5 py-3">
           <div className="shrink-0 whitespace-nowrap text-white/90 text-[14px] max-[390px]:text-[12px] font-bold">탐색 횟수 ({remaining} / {TOTAL_EXPLORES})</div>
           <div className="flex flex-1 items-center justify-end gap-4">
@@ -1977,7 +2016,7 @@ export default function AdventureMapScreen({
                 className="flex-1 h-px mx-1"
                 style={{ backgroundImage: 'repeating-linear-gradient(to right, rgba(255,255,255,0.4) 0 2px, transparent 2px 5px)' }}
               />
-              <span className="font-bold text-white/95">{Math.min(explorationProgress.spiritDiscovered, region?.discoveryTotals?.spirit ?? 0)}/{region?.discoveryTotals?.spirit ?? 0}</span>
+              <span className="font-bold text-white/95">{Math.min(Math.min(3, explorationProgress.spiritDiscovered) + Math.min(1, constellationDiscoveries[stage]), region?.discoveryTotals?.spirit ?? 0)}/{region?.discoveryTotals?.spirit ?? 0}</span>
             </div>
             <div className="flex items-center gap-1">
               <span>지역</span>
@@ -2034,7 +2073,7 @@ export default function AdventureMapScreen({
       </div>
 
       <AnimatePresence>
-        {activeSpiritMiniGameSpec && (
+        {activeSpiritMiniGameSpec && activeSpiritMiniGameSpec.mode !== 'constellation' && (
           <SpiritMiniGameModal
             key={`spirit-mini-game-${activeSpiritMiniGameSpec.eventId}`}
             a={a}
@@ -2435,7 +2474,8 @@ export default function AdventureMapScreen({
                   />
                 )}
               {activeEvent.kind === 'spirit' && !activeEvent.resolved && (
-                <div className="relative z-[1] mt-auto flex items-center justify-center gap-[10px]">
+                <div className="relative z-[1] mt-auto flex flex-wrap items-center justify-center gap-[10px]">
+                  {constellationError && <p role="alert" className="w-full text-xs text-red-200">{constellationError}</p>}
                   <button
                     type="button"
                     onClick={() => handleEventInteraction('pass')}
@@ -2502,7 +2542,11 @@ export default function AdventureMapScreen({
         <div className="absolute inset-0 z-[40] flex items-center justify-center bg-black/70 px-5">
           <div role="dialog" aria-modal="true" aria-label="탐험 스킵 확인" className="w-full max-w-[340px] rounded-xl border border-[#e4cda1]/40 bg-[#2b1c31] p-5 text-center text-[#efd8ab]">
             <p className="text-lg font-bold">탐험을 스킵할까요?</p>
-            <p className="mt-2 text-sm">이 지역의 흔적 {EXPEDITION_SKIP_TRACE_COST}개를 사용해 탐험을 완료하고 보상을 받습니다.</p>
+            <p className="mt-2 flex items-center justify-center gap-1.5 text-sm">
+              <img src={a(ITEMS.find(item => item.id === TRACE_ITEM_BY_STAGE[stage])?.icon ?? `assets/item/it/it_${TRACE_ITEM_BY_STAGE[stage]}.png`)}
+                alt={ITEMS.find(item => item.id === TRACE_ITEM_BY_STAGE[stage])?.name ?? '지역 흔적'} className="h-5 w-5 object-contain" draggable={false} />
+              이 지역 흔적 -{EXPEDITION_SKIP_TRACE_COST}개로 탐험을 완료하고 보상을 받습니다.
+            </p>
             {skipError && <p role="alert" className="mt-2 text-sm text-red-300">{skipError}</p>}
             <div className="mt-4 flex justify-center gap-3">
               <button type="button" className="rounded-lg bg-slate-600 px-4 py-2 font-bold" onClick={() => { setSkipError(''); setShowSkipConfirm(false) }}>취소</button>
@@ -2523,6 +2567,76 @@ export default function AdventureMapScreen({
         />
       )}
 
+      {showConstellation && constellationRun?.stage === stage && (
+        <ConstellationGame board={constellationRun.board} error={constellationError}
+          legacy={!constellationRun.eventSnapshot}
+          initialConfirmed={!!constellationRun.eventSnapshot && !!constellationRun.result}
+          onCancel={() => {
+            if (!clearConstellation(constellationRun.id).ok) {
+              setConstellationError('재료 잇기를 닫지 못했어요. 다시 시도해 주세요.')
+              return
+            }
+            constellationBaseResultRef.current = null
+            constellationCompletedRef.current = null
+            setConstellationError('')
+            setShowConstellation(false)
+          }}
+          onComplete={path => {
+            constellationBaseResultRef.current ??= constellationRun.eventSnapshot
+              ? { exp: 0, gold: 0, mana: 0, auctionTickets: 0, materials: 0, itemRewards: [], etcRewards: [] }
+              : { ...buildResult(), auctionTickets: rollExplorationAuctionTickets() }
+            const previousLevel = useAppStore.getState().level
+            const outcome = completeConstellation(constellationRun.id, path, constellationBaseResultRef.current)
+            if (!outcome.ok) {
+              setConstellationError('탐험 결과를 저장하지 못했어요. 다시 시도해 주세요.')
+              return false
+            }
+            constellationCompletedRef.current = outcome.result
+            setShowLevelUpBadge(useAppStore.getState().level > previousLevel)
+            setConstellationError('')
+            if (!outcome.alreadyCompleted) playSfx(GAME_SUCCESS_SFX_PATH, 0.9)
+            return true
+          }}
+          onDone={() => {
+            const completed = constellationCompletedRef.current
+            if (!completed) {
+              setConstellationError('재료 잇기 결과를 찾지 못했어요. 다시 시도해 주세요.')
+              return false
+            }
+            if (constellationRun.eventSnapshot) {
+              const stepIndex = pendingSpiritRewardStepRef.current
+              const material = completed.itemRewards.find(item => item.category === '재료')
+              if (stepIndex === null || !material || material.count !== 4) {
+                setConstellationError('재료 잇기 결과가 올바르지 않아요. 다시 시도해 주세요.')
+                return false
+              }
+              if (!clearConstellation(constellationRun.id).ok) {
+                setConstellationError('재료 잇기 결과를 저장하지 못했어요. 다시 시도해 주세요.')
+                return false
+              }
+              const plan = ensureExplorationRewardPlan()
+              for (const item of plan.items) {
+                if (item.category === '재료') item.countsByStep[stepIndex] = 0
+              }
+              let selected = plan.items.find(item => item.category === '재료' && item.id === material.id)
+              if (!selected) {
+                selected = { ...material, countsByStep: Array(TOTAL_EXPLORES).fill(0) }
+                plan.items.push(selected)
+              }
+              selected.countsByStep[stepIndex] = 4
+              setConstellationError('')
+              setShowConstellation(false)
+              handleEventInteraction('help', { skipMaterials: true, skipSpiritDiscovery: true })
+              return true
+            }
+            setShowConstellation(false)
+            setUsed(TOTAL_EXPLORES)
+            setResult(completed)
+            setShowResult(true)
+            if (completed.auctionTickets > 0) useAppStore.getState().announceTicketReward(completed.auctionTickets)
+            return true
+          }} />
+      )}
       {showResult && result && (
         <ResultModal
           a={a}
@@ -2531,14 +2645,26 @@ export default function AdventureMapScreen({
           isNextDay={pendingDayResult?.kind === 'exploration'}
           error={rewardError}
           onGoMain={() => {
-            if (pendingDayResult?.kind === 'exploration' && !confirmDayResult().ok) {
-              setRewardError('다음 날을 저장하지 못했어요. 다시 시도해 주세요.')
+            if (pendingDayResult?.kind === 'exploration') {
+              if (!confirmDayResult().ok) {
+                setRewardError('다음 날을 저장하지 못했어요. 다시 시도해 주세요.')
+                return
+              }
+              setShowResult(false)
+              return
+            }
+            if (constellationRun?.result && !clearConstellation(constellationRun.id).ok) {
+              setRewardError('탐험 결과를 닫지 못했어요. 다시 시도해 주세요.')
               return
             }
             setShowResult(false)
             setScreen('main')
           }}
           onGoExpeditionMap={() => {
+            if (constellationRun?.result && !clearConstellation(constellationRun.id).ok) {
+              setRewardError('탐험 결과를 닫지 못했어요. 다시 시도해 주세요.')
+              return
+            }
             setShowResult(false)
             setScreen('expedition')
           }}
@@ -3279,7 +3405,7 @@ function MatchingCardGame({
 
   return (
     <div className="mt-2">
-      <div className="w-full grid grid-cols-3 gap-2">
+      <div className="grid aspect-square w-full grid-cols-3 grid-rows-3 gap-2">
         {Array.from({ length: 9 }).map((_, slotIndex) => {
           if (slotIndex === 4) {
             return (
@@ -3579,8 +3705,8 @@ function ResultModal({
       iconSrc: undefined,
       rarity: reward.rarity,
     })),
-  ]
-  const lootRows = result.itemRewards
+  ].filter(row => row.value > 0)
+  const lootRows = result.itemRewards.filter(loot => loot.count > 0)
 
   return (
     <div className="absolute inset-0 z-[42] bg-black/70 backdrop-blur-[2px] flex items-center justify-center px-5">
@@ -3614,7 +3740,7 @@ function ResultModal({
               />
             ))}
           </div>
-          <div className="relative z-[1] mt-2 w-full max-w-[360px] rounded-md border border-white/20 bg-black/20 p-2">
+          {lootRows.length > 0 && <div className="relative z-[1] mt-2 w-full max-w-[360px] rounded-md border border-white/20 bg-black/20 p-2">
             <div className="grid grid-cols-6 gap-1.5">
               {lootRows.map((loot) => (
                 <button
@@ -3651,7 +3777,7 @@ function ResultModal({
                 </button>
               ))}
             </div>
-          </div>
+          </div>}
 
           <div className="relative z-[1] mt-3 w-full max-w-[360px] flex items-center justify-center gap-2">
             <button
@@ -3661,7 +3787,7 @@ function ResultModal({
                 onGoMain()
               }}
               data-suppress-tap-sfx="true"
-              className="relative h-11 w-[176px] max-w-full rounded-xl overflow-hidden border border-slate-200/45 bg-[rgba(130,140,150,0.35)] text-[#d5dae6] transition-transform duration-100 active:scale-95"
+              className={`relative h-11 ${isNextDay ? 'w-full max-w-[328px]' : 'w-[176px] max-w-full'} rounded-xl overflow-hidden border border-slate-200/45 bg-[rgba(130,140,150,0.35)] text-[#d5dae6] transition-transform duration-100 active:scale-95`}
             >
               <img
                 src={a('assets/particle/btn_bg_sliver.png')}
@@ -3669,7 +3795,9 @@ function ResultModal({
                 className="absolute inset-0 w-full h-full object-cover opacity-60"
                 draggable={false}
               />
-              <span className="relative z-[1] inline-block -translate-y-[3px] text-[15px] font-bold tracking-wide">{isNextDay ? '▶ 다음 날' : '메인으로'}</span>
+              <span className="relative z-[1] inline-block -translate-y-[3px] text-[15px] font-bold tracking-wide">
+                {isNextDay ? <><span aria-hidden="true" className="relative -top-[3px]">▶</span> 다음 날</> : '메인으로'}
+              </span>
             </button>
 
             {!isNextDay && <button
@@ -3758,7 +3886,7 @@ function AnimatedResultRow({
           <motion.img
             src={a('assets/particle/levelup_icon.png')}
             alt="level up"
-            className="w-4 h-4 object-contain"
+            className="w-5 h-5 object-contain"
             animate={{ opacity: [0.35, 1, 0.35], scale: [0.92, 1.05, 0.92] }}
             transition={{ duration: 0.9, repeat: Infinity, ease: 'easeInOut' }}
             draggable={false}

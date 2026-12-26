@@ -11,7 +11,7 @@ import type { CraftedItemDef, StoneFrame } from '../data/itemCrafting'
 import type { CraftRatios } from '../data/itemCrafting'
 import { INITIAL_MANA, LEGACY_ENERGY_STORAGE_KEY, MANA_REGEN_MS, MANA_STORAGE_KEY, MAX_MANA, MANA_PER_EXPLORE } from '../data/constants'
 import { EXP_TO_NEXT } from '../data/levels'
-import { getLevelUpRewardsForLevel } from '../data/economy'
+import { getLevelUpRewardsForLevel, TUTORIAL_COMPLETION_GOLD_REWARD } from '../data/economy'
 import { getLevelTitle } from '../data/levelTitles'
 import { REGIONS } from '../data/regions'
 import { EXPEDITION_SKIP_TRACE_COST } from '../data/progression'
@@ -31,21 +31,25 @@ import type { AppraiserRelationships, PreferenceDiscovery } from '../data/apprai
 import { APPRAISER_CONVERSATION_COST, APPRAISER_CONVERSATION_DAILY_LIMIT, getPersonConversationLines, emptyAppraiserConversations, parseAppraiserConversations } from '../data/appraiserConversations'
 import type { AppraiserConversations } from '../data/appraiserConversations'
 import { isBidderId } from '../data/bidderProfiles'
-import { parseRowenState, ROWEN_REWARD, ROWEN_VISIT_CHANCE, ROWEN_VISITS_PER_REGION } from '../data/rowen'
+import { parseRowenState, ROWEN_GIFT_CHANCE, ROWEN_MATERIAL_COUNT, ROWEN_MATERIAL_REWARD, ROWEN_REQUEST_AFFINITY, ROWEN_REWARD, ROWEN_VISIT_CHANCE } from '../data/rowen'
 import type { RowenState } from '../data/rowen'
-import { addCalendarDays, createLetterReply, isDay, localDay, MAIL_AFFINITY, MAIL_MAX_LENGTH, MAIL_POSTAGE, mailSendBlock, parseMailbox } from '../data/mail'
+import { addCalendarDays, createLetterReply, isDay, localDay, MAIL_AFFINITY, MAIL_MAX_LENGTH, MAIL_POSTAGE, mailSendBlock, parseLetterMaterialRequest, parseMailbox, rollLetterMaterialRequest, rollPersonGift } from '../data/mail'
 import type { Mailbox } from '../data/mail'
 import { PERSON_IDS } from '../data/appraiserRelationships'
-import { getBarterItemValue, parseBarterState, pickBarterOffer } from '../data/barter'
+import { getBarterProposal, getBarterSelectionValue, parseBarterState, pickBarterOffer } from '../data/barter'
 import type { BarterState } from '../data/barter'
-import { initialGameDay, nextGameDay, parseGameDay } from '../data/gameDay'
+import { initialGameDay, isExplorationResult, nextGameDay, parseGameDay } from '../data/gameDay'
 import type { ExplorationResult, GameDay, PendingDayResult } from '../data/gameDay'
+import { CONSTELLATION_SIZE, createConstellationBoard, isConstellationPath } from '../data/constellation'
+import type { ConstellationEventSnapshot } from '../data/constellation'
+import { getRarityByItemId } from '../data/rarity'
 
 type Screen = 'loading' | 'main' | 'expedition' | 'book' | 'craft' | 'craftResult' | 'bag' | 'profile' | 'license' | 'map1' | 'map2' | 'map3' | 'map4' | 'map5' | 'spiritDetail' | 'exchange' | 'sale' | 'auction'
 type BookTab = '전체' | '감정사' | '입찰자' | '기타'
 
 let ticketRewardSequence = 0
-const ticketReward = (count: number) => ({ id: ++ticketRewardSequence, count })
+let constellationRunSequence = 0
+const ticketReward = (count: number, title = '경매권 획득') => ({ id: ++ticketRewardSequence, count, title })
 
 export const EXCHANGE_CYCLE_MS = 6 * 60 * 60 * 1000
 export const EXCHANGE_REFRESH_COSTS = [100, 200, 300] as const
@@ -125,6 +129,8 @@ type PersistedGameState = {
   level: number
   expInLevel: number
   coins: number
+  tutorialCompleted?: boolean
+  tutorialRewardClaimed?: boolean
   inventory: Record<string, number>
   mana: number
   manaUpdatedAt: number | null
@@ -148,6 +154,8 @@ type PersistedGameState = {
   gameDay?: GameDay | null
   rowenVisitDay?: string | null
   rowenNoticePending?: boolean
+  constellationRun?: ConstellationRun | null
+  constellationDiscoveries?: Record<StageId, number>
 }
 
 type PersistedNotificationSeenState = {
@@ -183,6 +191,70 @@ type ExplorationProgress = {
 type ExplorationProgressByStage = Record<1 | 2 | 3 | 4 | 5, ExplorationProgress>
 type HiddenStageFirstClearByRegion = Record<string, boolean>
 type StageId = 1 | 2 | 3 | 4 | 5
+type ConstellationRun = {
+  id: string
+  stage: StageId
+  board: string[]
+  result: ExplorationResult | null
+  eventSnapshot?: ConstellationEventSnapshot
+}
+
+function isConstellationEventSnapshot(value: unknown): value is ConstellationEventSnapshot {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const snapshot = value as Partial<ConstellationEventSnapshot>
+  const plan = snapshot.rewardPlan
+  const steps = (values: unknown) => Array.isArray(values) && values.length === 6
+    && values.every(value => Number.isSafeInteger(value) && value >= 0)
+  const spiritPlan = snapshot.spiritPlan
+  return Number.isInteger(snapshot.used) && snapshot.used! >= 1 && snapshot.used! <= 6
+    && !!plan && isExplorationResult(plan.result) && steps(plan.expByStep) && steps(plan.goldByStep)
+    && steps(plan.manaByStep) && Array.isArray(plan.items)
+    && isExplorationResult({ ...plan.result, itemRewards: plan.items })
+    && plan.items.every(item => item && steps(item.countsByStep))
+    && !!spiritPlan && Number.isInteger(spiritPlan.spiritCount) && spiritPlan.spiritCount >= 0
+    && !!spiritPlan.spiritStepTemplateByIndex && typeof spiritPlan.spiritStepTemplateByIndex === 'object'
+    && Object.values(spiritPlan.spiritStepTemplateByIndex).every(entry => entry
+      && typeof entry.templateId === 'string' && typeof entry.gameKey === 'string')
+    && Array.isArray(snapshot.eventHistory)
+    && snapshot.eventHistory.every(kind => ['spirit', 'regional', 'treasure', 'merchant', 'empty'].includes(kind))
+    && typeof snapshot.merchantEncountered === 'boolean'
+}
+
+function parseConstellationRun(value: unknown): ConstellationRun | null {
+  if (value == null) return null
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    console.warn('저장된 별자리 탐험이 올바르지 않습니다.')
+    return null
+  }
+  const run = value as Partial<ConstellationRun>
+  const region = REGIONS[(run.stage ?? 0) - 1]
+  const snapshot = run.eventSnapshot
+  if (typeof run.id !== 'string' || !run.id || !region || !Array.isArray(run.board)
+    || run.board.length !== CONSTELLATION_SIZE ** 2
+    || !run.board.every(id => region.dropTable.some(drop => drop.itemId === id && drop.weight > 0)
+      && CRAFTING_MATERIALS.some(item => item.id === id))
+    || (run.result !== null && !isExplorationResult(run.result as ExplorationResult))
+    || (snapshot !== undefined && !isConstellationEventSnapshot(snapshot))) {
+    console.warn('저장된 별자리 탐험이 올바르지 않습니다.')
+    return null
+  }
+  return run as ConstellationRun
+}
+
+function parseConstellationDiscoveries(value: unknown): Record<StageId, number> {
+  const counts: Record<StageId, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 }
+  if (value === undefined) return counts
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    console.warn('저장된 별자리 발견 기록이 올바르지 않습니다.')
+    return counts
+  }
+  for (const stage of [1, 2, 3, 4, 5] as const) {
+    const count = (value as Partial<Record<StageId, unknown>>)[stage]
+    if (typeof count === 'number' && Number.isSafeInteger(count) && count >= 0) counts[stage] = count
+    else console.warn('저장된 별자리 발견 기록이 올바르지 않습니다.', stage)
+  }
+  return counts
+}
 
 type AppState = {
   progress: number
@@ -190,6 +262,7 @@ type AppState = {
   gameDay: GameDay
   gameDayError: boolean
   dayTransition: number | null
+  dayNews: { label: string; value: string }[]
   advanceGameDay: (expectedDay: number) => { ok: boolean }
   clearDayTransition: (day: number) => void
   rowenVisitDay: string | null
@@ -198,8 +271,17 @@ type AppState = {
   confirmDayResult: () => { ok: boolean }
   restoreDayResult: () => boolean
   completeExploration: (stage: StageId, result: ExplorationResult, hidden: boolean) => { ok: boolean }
+  constellationRun: ConstellationRun | null
+  constellationDiscoveries: Record<StageId, number>
+  startConstellation: (stage: StageId, eventSnapshot?: ConstellationEventSnapshot) => { ok: boolean }
+  completeConstellation: (id: string, path: number[], baseResult: ExplorationResult) =>
+    { ok: true; result: ExplorationResult; alreadyCompleted: boolean } | { ok: false }
+  clearConstellation: (id: string) => { ok: boolean }
   screen: Screen
   setScreen: (s: Screen) => void
+  pendingExpeditionSkipStage: StageId | null
+  requestExpeditionSkip: (stage: StageId) => void
+  clearPendingExpeditionSkip: () => void
   bookTab: BookTab
   setBookTab: (tab: BookTab) => void
   activeHiddenStage: StageId | null
@@ -218,11 +300,17 @@ type AppState = {
   rowen: RowenState
   tryRowenVisit: () => { ok: true; appeared: boolean } | { ok: false; reason: 'storage' }
   acknowledgeRowenVisit: () => { ok: boolean }
+  markRowenMet: () => { ok: boolean }
   completeRowenRequest: (itemId: string) => { ok: true } | { ok: false; reason: 'invalidItem' | 'storage' }
+  claimRowenGift: () => { ok: true } | { ok: false; reason: 'noGift' | 'storage' }
   mail: Mailbox
   sendLetter: (person: PersonId, text: string, giftId: string | null) =>
     { ok: true } | { ok: false; reason: 'invalid' | 'locked' | 'waiting' | 'cooldown' | 'daily' | 'insufficientCoins' | 'invalidGift' | 'storage' }
   readLetter: (id: string) => { ok: true } | { ok: false; reason: 'invalid' | 'storage' }
+  claimLetterMaterial: (id: string) =>
+    { ok: true; materialId: string; amount: number } | { ok: false; reason: 'invalid' | 'storage' | 'inventoryFull' }
+  claimPersonGift: (id: string) => { ok: true } | { ok: false; reason: 'invalid' | 'manaFull' | 'storage' }
+  dismissPersonGiftVisit: (id: string) => { ok: boolean }
   discoveredSpiritIds: string[]
   markSpiritDiscovered: (id: string) => boolean
   seenDiscoveredSpiritCount: number
@@ -240,6 +328,7 @@ type AppState = {
   clearCraftResult: () => void
   pendingLevelUp: PendingLevelUp | null
   showLevelUpPopup: boolean
+  showPendingLevelUp: () => void
   dismissLevelUpPopup: () => void
   claimPendingLevelUpRewards: () => { ok: boolean }
   level: number
@@ -281,8 +370,8 @@ type AppState = {
   setTradeItemId: (id: string | null) => void
   returnFromTrade: () => void
   auction: AuctionState
-  ticketRewardQueue: Array<{ id: number; count: number }>
-  announceTicketReward: (count: number) => void
+  ticketRewardQueue: Array<{ id: number; count: number; title: string }>
+  announceTicketReward: (count: number, title?: string) => void
   dismissTicketReward: () => void
   grantAuctionTicket: () => TradeActionResult
   refillAuctionTickets: () => TradeActionResult
@@ -307,7 +396,6 @@ type AppState = {
   buyExchangeOffer: (offerId: string) => ExchangeActionResult
   barter: BarterState | null
   ensureBarter: () => { ok: boolean; reason?: 'storage' }
-  refreshBarter: (offerId: string) => { ok: boolean; reason?: 'storage' | 'changed' | 'noTicket' }
   completeBarter: (offerId: string, selection: Record<string, number>, expectedDay?: string) => { ok: boolean; reason?: 'storage' | 'changed' | 'completed' | 'invalid' | 'insufficient' }
   spiritCommunicationRewards: SpiritCommunicationRewardState
   claimSpiritCommunicationReward: (spiritId: string, talkedLineIndex?: number) => SpiritCommunicationRewardResult
@@ -316,7 +404,8 @@ type AppState = {
     | { ok: true; line: string; cost: number; remaining: number }
     | { ok: false; reason: 'limit' | 'insufficientCoins' | 'storage' }
   tutorialCompleted: boolean
-  completeTutorial: () => void
+  tutorialRewardClaimed: boolean
+  completeTutorial: () => { ok: true; reward: number } | { ok: false; reason: 'storage' }
   resetTutorial: () => void
   resetGameData: () => void
 }
@@ -358,7 +447,7 @@ const EXCHANGE_STORAGE_KEY = 'spiria.exchange.v1'
 const SPIRIT_COMM_REWARD_STORAGE_KEY = 'spiria.spirit-communication-reward.v1'
 const TUTORIAL_COMPLETED_STORAGE_KEY = 'spiria.tutorial-completed.v1'
 const INITIAL_LEVEL = 1
-const INITIAL_COINS = 1250
+const INITIAL_COINS = 0
 
 const countOwnedItemType = (inventory: Record<string, number>, craftedItems: Record<string, CraftedItemDef> = {}) => (
   [...ITEMS, ...Object.values(craftedItems)].reduce((count, item) => count + ((inventory[item.id] ?? 0) > 0 ? 1 : 0), 0)
@@ -536,6 +625,8 @@ const loadGameState = (): PersistedGameState | null => {
       level: Math.max(1, Math.floor(parsed.level ?? INITIAL_LEVEL)),
       expInLevel: Math.max(0, Math.floor(parsed.expInLevel ?? 0)),
       coins: Math.max(0, Math.floor(parsed.coins ?? INITIAL_COINS)),
+      tutorialCompleted: typeof parsed.tutorialCompleted === 'boolean' ? parsed.tutorialCompleted : undefined,
+      tutorialRewardClaimed: typeof parsed.tutorialRewardClaimed === 'boolean' ? parsed.tutorialRewardClaimed : undefined,
       inventory: migrateRemovedItemInventory(parsed.inventory ?? {}),
       mana: Math.max(0, Math.floor(parsed.mana ?? INITIAL_MANA)),
       manaUpdatedAt: parsed.manaUpdatedAt ?? null,
@@ -562,6 +653,8 @@ const loadGameState = (): PersistedGameState | null => {
       gameDay: parsed.gameDay === undefined ? undefined : parseGameDay(parsed.gameDay),
       rowenVisitDay: typeof parsed.rowenVisitDay === 'string' && isDay(parsed.rowenVisitDay) ? parsed.rowenVisitDay : null,
       rowenNoticePending: parsed.rowenNoticePending === true,
+      constellationRun: parseConstellationRun(parsed.constellationRun),
+      constellationDiscoveries: parseConstellationDiscoveries(parsed.constellationDiscoveries),
     }
   } catch {
     return null
@@ -618,8 +711,9 @@ const saveTradeState = (state: AppState, auction: AuctionState, coins = state.co
     runeRerollUnlocked: state.runeRerollUnlocked, auction, buyerId: state.buyerId, stoneAppraisals, exchange, barter: state.barter,
     appraiserRelationships: state.appraiserRelationships, appraiserRelationshipsVersion: 2,
     seenAuctionItemIds: state.seenAuctionItemIds,
-    gameDay: state.gameDay, rowen: state.rowen, rowenVisitDay: state.rowenVisitDay,
+    gameDay: state.gameDay, rowen: state.rowen, mail: state.mail, rowenVisitDay: state.rowenVisitDay,
     rowenNoticePending: state.rowenNoticePending,
+    constellationRun: state.constellationRun, constellationDiscoveries: state.constellationDiscoveries,
     ...(appraiserConversations ? { appraiserConversations } : {}),
     ...(pendingLevelUp !== undefined ? { pendingLevelUp } : {}),
   })
@@ -672,6 +766,8 @@ const createFreshGameState = (): PersistedGameState => ({
   level: INITIAL_LEVEL,
   expInLevel: 0,
   coins: INITIAL_COINS,
+  tutorialCompleted: false,
+  tutorialRewardClaimed: false,
   inventory: Object.fromEntries(ITEMS.map((it) => [it.id, 0])) as Record<string, number>,
   mana: INITIAL_MANA,
   manaUpdatedAt: null,
@@ -1028,7 +1124,8 @@ if (!initialBuyerPersisted && persistedGameState?.gameDay !== null && persistedG
 const loadedExchangeState = persistedGameState?.exchange ?? loadExchangeState()
 const initialExchangeState = ensureExchangeStateFresh(loadedExchangeState ?? createExchangeState())
 const initialSpiritCommunicationRewards = loadSpiritCommunicationRewardState(initialDay.date)
-const initialTutorialCompleted = loadTutorialCompleted()
+const initialTutorialCompleted = persistedGameState?.tutorialCompleted ?? loadTutorialCompleted()
+const initialTutorialRewardClaimed = persistedGameState?.tutorialRewardClaimed ?? initialTutorialCompleted
 const initialNotificationSeenState = loadNotificationSeenState({
   seenDiscoveredSpiritCount: persistedDiscoveredSpiritIds.length,
   seenOwnedItemTypeCount: countOwnedItemType(initialInventoryWithPersisted, persistedCraftedItems),
@@ -1038,12 +1135,27 @@ const initialNotificationSeenState = loadNotificationSeenState({
 })
 
 function rollDailyRowen(state: AppState): RowenState {
-  if (state.rowen.request) return state.rowen
+  if (state.rowen.request || state.rowen.gift) return state.rowen
   const region = [...REGIONS].reverse().find(entry => entry.unlockLevel <= state.level)
-  if (!region || (state.rowen.visits[region.id] ?? 0) >= ROWEN_VISITS_PER_REGION || Math.random() >= ROWEN_VISIT_CHANCE) return state.rowen
+  if (!region || Math.random() >= ROWEN_VISIT_CHANCE) return state.rowen
+  const materials = region.dropTable.filter(drop => drop.weight >= 10 && CRAFTING_MATERIALS.some(item => item.id === drop.itemId))
+  const visits = { ...state.rowen.visits, [region.id]: Math.min((state.rowen.visits[region.id] ?? 0) + 1, Number.MAX_SAFE_INTEGER) }
+  if (getAppraiserHeartCount(state.appraiserRelationships.rowen.affinity) >= 1 && Math.random() < ROWEN_GIFT_CHANCE) {
+    if (!materials.length) throw new Error(`로웬이 선물할 수 있는 재료가 없습니다: ${region.id}`)
+    const gift = Math.random() < 0.5
+      ? { kind: 'auctionTicket' as const, amount: 1 as const }
+      : { kind: 'material' as const, materialId: materials[Math.floor(Math.random() * materials.length)].itemId, amount: 3 as const }
+    return { ...state.rowen, visits, request: null, gift }
+  }
+  const materialRequest = Math.random() < 0.5
+  if (materialRequest && !materials.length) throw new Error(`로웬이 요청할 수 있는 재료가 없습니다: ${region.id}`)
+  const request = materialRequest
+    ? { regionId: region.id, materialId: materials[Math.floor(Math.random() * materials.length)].itemId, amount: ROWEN_MATERIAL_COUNT }
+    : { regionId: region.id, frame: SELECTABLE_STONE_FRAMES[Math.floor(Math.random() * SELECTABLE_STONE_FRAMES.length)] }
   return {
-    visits: { ...state.rowen.visits, [region.id]: (state.rowen.visits[region.id] ?? 0) + 1 },
-    request: { regionId: region.id, frame: SELECTABLE_STONE_FRAMES[Math.floor(Math.random() * SELECTABLE_STONE_FRAMES.length)] },
+    ...state.rowen,
+    visits,
+    request,
   }
 }
 
@@ -1054,8 +1166,16 @@ function advanceDay(state: AppState) {
     refreshTickets: state.barter?.refreshTickets ?? 0,
   }
   const rowen = rollDailyRowen(state)
-  return { gameDay, barter, rowen, rowenVisitDay: gameDay.date, dayTransition: gameDay.day,
-    rowenNoticePending: state.rowenNoticePending || (!state.rowen.request && Boolean(rowen.request)) }
+  const gift = rollPersonGift(gameDay.date, state.level, state.appraiserRelationships)
+  const mail = gift ? { ...state.mail, gifts: [...(state.mail.gifts ?? []), gift] } : state.mail
+  const dayNews = [{ label: '날씨', value: gameDay.weather === 'clear' ? '맑음' : gameDay.weather === 'rain' ? '비' : '눈&바람' }]
+  if (!state.rowen.request && rowen.request) dayNews.push({ label: '로웬', value: '새 부탁 도착' })
+  if (!state.rowen.gift && rowen.gift) dayNews.push({ label: '로웬', value: '선물 도착' })
+  if (state.mail.letters.some(letter => !letter.read && letter.arrivalDay === gameDay.date)) dayNews.push({ label: '우편', value: '새 답장 도착' })
+  if (gift) dayNews.push({ label: gift.delivery === 'mail' ? '우편' : '방문', value: '선물 도착' })
+  if (state.barter?.completed) dayNews.push({ label: '교환소', value: '이용 가능' })
+  return { gameDay, barter, rowen, mail, rowenVisitDay: gameDay.date, dayTransition: gameDay.day, dayNews,
+    rowenNoticePending: state.rowenNoticePending || (!state.rowen.request && Boolean(rowen.request)) || (!state.rowen.gift && Boolean(rowen.gift)) }
 }
 
 function completeActivity(state: AppState, pending: PendingDayResult | null) {
@@ -1075,6 +1195,7 @@ const useAppStore = create<AppState>((set, get) => ({
   gameDayError: persistedGameState?.gameDay === null
     || (persistedGameState?.gameDay === undefined && persistedGameState?.visitDays === null),
   dayTransition: null,
+  dayNews: [],
   advanceGameDay: (expectedDay) => {
     const state = get()
     if (state.gameDayError || state.gameDay.pending || state.dayTransition !== null || state.gameDay.day !== expectedDay) return { ok: false }
@@ -1086,7 +1207,7 @@ const useAppStore = create<AppState>((set, get) => ({
     set(next)
     return { ok: true }
   },
-  clearDayTransition: (day) => set(state => state.dayTransition === day ? { dayTransition: null } : state),
+  clearDayTransition: (day) => set(state => state.dayTransition === day ? { dayTransition: null, dayNews: [] } : state),
   rowenVisitDay: persistedGameState?.rowenVisitDay ?? null,
   rowenNoticePending: persistedGameState?.rowenNoticePending ?? false,
   ensureGameDay: () => {
@@ -1107,7 +1228,9 @@ const useAppStore = create<AppState>((set, get) => ({
   confirmDayResult: () => {
     const state = get()
     if (state.gameDayError || !state.gameDay.pending) return { ok: false }
-    const next = advanceDay(state)
+    const next = { ...advanceDay(state),
+      constellationRun: state.gameDay.pending.kind === 'exploration' && state.constellationRun?.result
+        && state.constellationRun.stage === state.gameDay.pending.stage ? null : state.constellationRun }
     try { saveTradeState({ ...state, ...next }, state.auction) } catch (error) {
       console.error('다음 날을 저장하지 못했습니다.', error)
       return { ok: false }
@@ -1117,7 +1240,12 @@ const useAppStore = create<AppState>((set, get) => ({
   },
   restoreDayResult: () => {
     const pending = get().gameDay.pending
-    if (!pending) return false
+    if (!pending) {
+      const run = get().constellationRun
+      if (!run) return false
+      set({ screen: `map${run.stage}`, activeHiddenStage: null })
+      return true
+    }
     if (pending.kind === 'exploration') set({ screen: `map${pending.stage}`, activeHiddenStage: null })
     else if (pending.kind === 'craft') set({
       craftResult: { spiritId: null, craftedItemId: pending.itemId, requestText: '', success: true,
@@ -1149,6 +1277,100 @@ const useAppStore = create<AppState>((set, get) => ({
     set(next)
     return { ok: true }
   },
+  constellationRun: persistedGameState?.constellationRun ?? null,
+  constellationDiscoveries: persistedGameState?.constellationDiscoveries ?? parseConstellationDiscoveries(undefined),
+  startConstellation: (stage, eventSnapshot) => {
+    const state = get()
+    if ((state.constellationRun && !state.constellationRun.result) || state.screen !== `map${stage}` || state.activeHiddenStage !== null
+      || state.gameDayError || state.gameDay.pending || state.dayTransition !== null) return { ok: false }
+    const region = REGIONS[stage - 1]
+    if (!region) return { ok: false }
+    try {
+      const drops = region.dropTable.filter(drop => CRAFTING_MATERIALS.some(item => item.id === drop.itemId))
+      const id = globalThis.crypto?.randomUUID?.()
+        ?? `constellation-${Date.now()}-${++constellationRunSequence}-${Math.random().toString(36).slice(2)}`
+      const run: ConstellationRun = { id, stage, board: createConstellationBoard(drops), result: null, ...(eventSnapshot && { eventSnapshot }) }
+      saveTradeState({ ...state, constellationRun: run }, state.auction)
+      set({ constellationRun: run })
+      return { ok: true }
+    } catch (error) {
+      console.error('별자리 탐험을 시작하지 못했습니다.', error)
+      return { ok: false }
+    }
+  },
+  completeConstellation: (id, path, baseResult) => {
+    const state = get()
+    const run = state.constellationRun
+    if (!run || run.id !== id) return { ok: false }
+    if (run.result) return { ok: true, result: run.result, alreadyCompleted: true }
+    if (state.screen !== `map${run.stage}` || state.activeHiddenStage !== null
+      || state.dayTransition !== null || !isConstellationPath(path, run.eventSnapshot ? run.board : undefined) || !isExplorationResult(baseResult)
+      || baseResult.auctionTickets > 1 || baseResult.mana > 1) return { ok: false }
+    const counts = new Map<string, number>()
+    for (const cell of path) {
+      const material = run.board[cell]
+      counts.set(material, (counts.get(material) ?? 0) + 1)
+    }
+    const materials: ExplorationResult['itemRewards'] = []
+    for (const [materialId, count] of counts) {
+      const material = CRAFTING_MATERIALS.find(item => item.id === materialId)
+      if (!material) return { ok: false }
+      materials.push({ id: materialId, name: material.name, count,
+        iconSrc: `${import.meta.env.BASE_URL}assets/item/it/it_${materialId}.png`,
+        category: '재료', rarity: getRarityByItemId(materialId, '재료') })
+    }
+    if (run.eventSnapshot) {
+      const result: ExplorationResult = { exp: 0, gold: 0, mana: 0, auctionTickets: 0,
+        materials: path.length, itemRewards: materials, etcRewards: [] }
+      const inventory = { ...state.inventory }
+      for (const item of materials) inventory[item.id] = (inventory[item.id] ?? 0) + item.count
+      const constellationRun = { ...run, result }
+      const constellationDiscoveries = { ...state.constellationDiscoveries, [run.stage]: 1 }
+      try {
+        saveTradeState({ ...state, inventory, constellationRun, constellationDiscoveries }, state.auction)
+      } catch (error) {
+        console.error('재료 잇기 보상을 저장하지 못했습니다.', error)
+        return { ok: false }
+      }
+      set({ inventory, constellationRun, constellationDiscoveries })
+      return { ok: true, result, alreadyCompleted: false }
+    }
+    const result: ExplorationResult = { ...baseResult, materials: path.length,
+      itemRewards: [...materials, ...baseResult.itemRewards.filter(item => item.category === '기타')] }
+    const nextDay = completeActivity(state, { kind: 'exploration', stage: run.stage, result })
+    if (!nextDay) return { ok: false }
+    const inventory = { ...state.inventory }
+    for (const item of result.itemRewards) inventory[item.id] = (inventory[item.id] ?? 0) + item.count
+    const experience = calculateExperienceGain(state, result.exp)
+    const mana = Math.min(state.maxMana, state.mana + result.mana)
+    const auction = { ...state.auction, tickets: state.auction.tickets + result.auctionTickets }
+    const constellationRun = { ...run, result }
+    const constellationDiscoveries = { ...state.constellationDiscoveries,
+      [run.stage]: Math.min(REGIONS[run.stage - 1].discoveryTotals.spirit, state.constellationDiscoveries[run.stage] + 1) }
+    const next = { ...nextDay, inventory, coins: state.coins + result.gold, mana,
+      manaUpdatedAt: mana >= state.maxMana ? null : state.manaUpdatedAt,
+      level: experience.level, expInLevel: experience.expInLevel, pendingLevelUp: experience.pendingLevelUp,
+      auction, constellationRun, constellationDiscoveries }
+    try {
+      saveTradeState({ ...state, ...next }, auction, next.coins, inventory, state.stoneAppraisals, state.exchange,
+        state.appraiserConversations, next.pendingLevelUp)
+    } catch (error) {
+      console.error('별자리 탐험 보상을 저장하지 못했습니다.', error)
+      return { ok: false }
+    }
+    set(next)
+    return { ok: true, result, alreadyCompleted: false }
+  },
+  clearConstellation: id => {
+    const state = get()
+    if (!state.constellationRun || state.constellationRun.id !== id || state.gameDay.pending) return { ok: false }
+    try { saveTradeState({ ...state, constellationRun: null }, state.auction) } catch (error) {
+      console.error('별자리 탐험을 닫지 못했습니다.', error)
+      return { ok: false }
+    }
+    set({ constellationRun: null })
+    return { ok: true }
+  },
   screen: 'loading',
   bookTab: '전체',
   setBookTab: (tab) => set({ bookTab: tab }),
@@ -1159,6 +1381,9 @@ const useAppStore = create<AppState>((set, get) => ({
     activeHiddenStage: s === 'expedition' ? null : state.activeHiddenStage,
     showLevelUpPopup: state.pendingLevelUp !== null && s !== state.screen && !state.showLevelUpPopup ? true : state.showLevelUpPopup,
   })),
+  pendingExpeditionSkipStage: null,
+  requestExpeditionSkip: stage => set({ pendingExpeditionSkipStage: stage }),
+  clearPendingExpeditionSkip: () => set({ pendingExpeditionSkipStage: null }),
   activeHiddenStage: null,
   setActiveHiddenStage: (stage) => set({ activeHiddenStage: stage }),
   pendingHiddenStageJump: null,
@@ -1192,12 +1417,17 @@ const useAppStore = create<AppState>((set, get) => ({
     const gift = giftId ? state.craftedItems[giftId] : undefined
     if (giftId && (!gift || (state.inventory[giftId] ?? 0) < 1
       || (state.auction.active?.status === 'pending' && state.auction.active.itemId === giftId))) return { ok: false, reason: 'invalidGift' }
+    const request = parseLetterMaterialRequest(message)
+    const materialRequest = request
+      ? rollLetterMaterialRequest(request, state.appraiserRelationships[person].affinity)
+      : undefined
     const letter = {
       id: `${Date.now()}-${state.mail.letters.length}`, person, text: message, giftName: gift?.name ?? null,
       sentDay: today, arrivalDay: addCalendarDays(today, Math.random() < .5 ? 1 : 2),
-      reply: createLetterReply(person, state.appraiserRelationships[person].affinity, message, gift?.name ?? null), read: false,
+      reply: createLetterReply(person, state.appraiserRelationships[person].affinity, message, gift?.name ?? null, materialRequest),
+      read: false, ...(materialRequest ? { materialRequest } : {}),
     }
-    const mail = { letters: [...state.mail.letters, letter] }
+    const mail = { ...state.mail, letters: [...state.mail.letters, letter] }
     const coins = state.coins - MAIL_POSTAGE
     const inventory = giftId ? { ...state.inventory, [giftId]: state.inventory[giftId] - 1 } : state.inventory
     try {
@@ -1215,7 +1445,7 @@ const useAppStore = create<AppState>((set, get) => ({
     const letter = state.mail.letters.find(entry => entry.id === id)
     if (!letter || letter.arrivalDay > state.gameDay.date) return { ok: false, reason: 'invalid' }
     if (letter.read) return { ok: true }
-    const mail = { letters: state.mail.letters.map(entry => entry.id === id ? { ...entry, read: true } : entry) }
+    const mail = { ...state.mail, letters: state.mail.letters.map(entry => entry.id === id ? { ...entry, read: true } : entry) }
     const relationship = state.appraiserRelationships[letter.person]
     const affinity = Math.min(Number.MAX_SAFE_INTEGER, Number((relationship.affinity + MAIL_AFFINITY).toFixed(2)))
     const appraiserRelationships = { ...state.appraiserRelationships,
@@ -1231,12 +1461,72 @@ const useAppStore = create<AppState>((set, get) => ({
     set({ mail, appraiserRelationships })
     return { ok: true }
   },
+  claimLetterMaterial: (id) => {
+    const state = get()
+    const letter = state.mail.letters.find(entry => entry.id === id)
+    const request = letter?.materialRequest
+    if (!letter || letter.arrivalDay > state.gameDay.date || !letter.read || !request || !request.accepted || request.claimed) {
+      return { ok: false, reason: 'invalid' }
+    }
+    const count = (state.inventory[request.materialId] ?? 0) + request.amount
+    if (!Number.isSafeInteger(count)) return { ok: false, reason: 'inventoryFull' }
+    const inventory = { ...state.inventory, [request.materialId]: count }
+    const mail = { ...state.mail, letters: state.mail.letters.map(entry => entry.id === id
+      ? { ...entry, materialRequest: { ...request, claimed: true } } : entry) }
+    try {
+      saveGameStateStrict({ level: state.level, expInLevel: state.expInLevel, coins: state.coins,
+        inventory, mana: state.mana, manaUpdatedAt: state.manaUpdatedAt, mail })
+    } catch (error) {
+      console.error('편지에 동봉된 재료를 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set({ inventory, mail })
+    return { ok: true, materialId: request.materialId, amount: request.amount }
+  },
+  claimPersonGift: (id) => {
+    const state = get()
+    const gift = state.mail.gifts?.find(entry => entry.id === id)
+    if (!gift || gift.claimed || gift.date > state.gameDay.date) return { ok: false, reason: 'invalid' }
+    if (gift.reward.kind === 'mana' && state.mana >= state.maxMana) return { ok: false, reason: 'manaFull' }
+    const reward = gift.reward
+    const mail = { ...state.mail, gifts: state.mail.gifts?.map(entry => entry.id === id
+      ? { ...entry, claimed: true, visitPending: false } : entry) }
+    const inventory = reward.kind === 'material'
+      ? { ...state.inventory, [reward.materialId]: (state.inventory[reward.materialId] ?? 0) + reward.amount } : state.inventory
+    const coins = state.coins + (reward.kind === 'gold' ? reward.amount : 0)
+    const mana = state.mana + (reward.kind === 'mana' ? reward.amount : 0)
+    const manaUpdatedAt = mana >= state.maxMana ? null : state.manaUpdatedAt
+    const auction = reward.kind === 'auctionTicket'
+      ? { ...state.auction, tickets: state.auction.tickets + reward.amount } : state.auction
+    try {
+      saveTradeState({ ...state, mail, inventory, coins, mana, manaUpdatedAt }, auction, coins, inventory,
+        state.stoneAppraisals, state.exchange, state.appraiserConversations)
+    } catch (error) {
+      console.error('인물 선물을 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    if (reward.kind === 'mana') saveMana(mana, manaUpdatedAt)
+    set({ mail, inventory, coins, mana, manaUpdatedAt, auction })
+    return { ok: true }
+  },
+  dismissPersonGiftVisit: (id) => {
+    const state = get()
+    const gift = state.mail.gifts?.find(entry => entry.id === id)
+    if (!gift || !gift.visitPending) return { ok: true }
+    const mail = { ...state.mail, gifts: state.mail.gifts?.map(entry => entry.id === id ? { ...entry, visitPending: false } : entry) }
+    try { saveTradeState({ ...state, mail }, state.auction) } catch (error) {
+      console.error('인물 방문을 저장하지 못했습니다.', error)
+      return { ok: false }
+    }
+    set({ mail })
+    return { ok: true }
+  },
   tryRowenVisit: () => {
     const state = get()
     if (state.rowenVisitDay === state.gameDay.date) return { ok: true, appeared: false }
     const rowen = rollDailyRowen(state)
     const rowenVisitDay = state.gameDay.date
-    const appeared = !state.rowen.request && Boolean(rowen.request)
+    const appeared = (!state.rowen.request && Boolean(rowen.request)) || (!state.rowen.gift && Boolean(rowen.gift))
     const rowenNoticePending = state.rowenNoticePending || appeared
     try {
       saveTradeState({ ...state, rowen, rowenVisitDay, rowenNoticePending }, state.auction)
@@ -1257,25 +1547,65 @@ const useAppStore = create<AppState>((set, get) => ({
     set({ rowenNoticePending: false })
     return { ok: true }
   },
+  markRowenMet: () => {
+    const state = get()
+    if (state.rowen.met) return { ok: true }
+    const rowen = { ...state.rowen, met: true }
+    try { saveTradeState({ ...state, rowen }, state.auction) } catch (error) {
+      console.error('로웬과의 만남을 저장하지 못했습니다.', error)
+      return { ok: false }
+    }
+    set({ rowen })
+    return { ok: true }
+  },
   completeRowenRequest: (itemId) => {
     const state = get()
+    const request = state.rowen.request
+    if (!request) return { ok: false, reason: 'invalidItem' }
+    const materialRequest = 'materialId' in request
     const item = state.craftedItems[itemId]
-    if (!state.rowen.request || !item || (item.frame ?? 'classic') !== state.rowen.request.frame
-      || (state.inventory[itemId] ?? 0) < 1
-      || (state.auction.active?.status === 'pending' && state.auction.active.itemId === itemId)) {
+    const amount = materialRequest ? request.amount : 1
+    if ((state.inventory[itemId] ?? 0) < amount || (materialRequest
+      ? itemId !== request.materialId
+      : !item || (item.frame ?? 'classic') !== request.frame
+        || (state.auction.active?.status === 'pending' && state.auction.active.itemId === itemId))) {
       return { ok: false, reason: 'invalidItem' }
     }
-    const inventory = { ...state.inventory, [itemId]: state.inventory[itemId] - 1 }
-    const coins = state.coins + ROWEN_REWARD
+    const inventory = { ...state.inventory, [itemId]: state.inventory[itemId] - amount }
+    const coins = state.coins + (materialRequest ? ROWEN_MATERIAL_REWARD : ROWEN_REWARD)
     const rowen: RowenState = { ...state.rowen, request: null }
+    const relationship = state.appraiserRelationships.rowen
+    const affinity = Math.min(Number.MAX_SAFE_INTEGER, Number((relationship.affinity + ROWEN_REQUEST_AFFINITY).toFixed(2)))
+    const appraiserRelationships = { ...state.appraiserRelationships,
+      rowen: { ...relationship, affinity, stage: getRelationshipStage(affinity).id } }
     try {
       saveGameStateStrict({ level: state.level, expInLevel: state.expInLevel, coins,
-        inventory, mana: state.mana, manaUpdatedAt: state.manaUpdatedAt, rowen })
+        inventory, mana: state.mana, manaUpdatedAt: state.manaUpdatedAt, rowen,
+        appraiserRelationships, appraiserRelationshipsVersion: 2 })
     } catch (error) {
       console.error('로웬 의뢰 완료를 저장하지 못했습니다.', error)
       return { ok: false, reason: 'storage' }
     }
-    set({ inventory, coins, rowen })
+    set({ inventory, coins, rowen, appraiserRelationships })
+    return { ok: true }
+  },
+  claimRowenGift: () => {
+    const state = get()
+    const gift = state.rowen.gift
+    if (!gift) return { ok: false, reason: 'noGift' }
+    const { gift: _gift, ...rowen } = state.rowen
+    const inventory = gift.kind === 'material'
+      ? { ...state.inventory, [gift.materialId]: (state.inventory[gift.materialId] ?? 0) + gift.amount }
+      : state.inventory
+    const auction = gift.kind === 'auctionTicket'
+      ? { ...state.auction, tickets: state.auction.tickets + gift.amount } : state.auction
+    try {
+      saveTradeState({ ...state, rowen, inventory, rowenNoticePending: false }, auction)
+    } catch (error) {
+      console.error('로웬의 선물을 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set({ rowen, inventory, auction, rowenNoticePending: false })
     return { ok: true }
   },
   selectedSpiritId: null,
@@ -1359,6 +1689,7 @@ const useAppStore = create<AppState>((set, get) => ({
   clearCraftResult: () => set({ craftResult: null }),
   pendingLevelUp: persistedGameState?.pendingLevelUp ?? null,
   showLevelUpPopup: false,
+  showPendingLevelUp: () => set(state => state.pendingLevelUp ? { showLevelUpPopup: true } : state),
   dismissLevelUpPopup: () => {
     const state = get()
     try { saveTradeState(state, state.auction, state.coins, state.inventory, state.stoneAppraisals, state.exchange, undefined, null) } catch (error) {
@@ -1680,49 +2011,31 @@ const useAppStore = create<AppState>((set, get) => ({
     set({ barter })
     return { ok: true }
   },
-  refreshBarter: (offerId) => {
-    const before = get().barter
-    const ready = get().ensureBarter()
-    if (!ready.ok) return ready
-    const state = get()
-    const current = state.barter
-    if (!current || current !== before || current.offer.id !== offerId) return { ok: false, reason: 'changed' }
-    if (current.refreshTickets < 1) return { ok: false, reason: 'noTicket' }
-    const barter: BarterState = { ...current, offer: pickBarterOffer(current.offer), completed: false, refreshTickets: current.refreshTickets - 1 }
-    try { saveTradeState({ ...state, barter }, state.auction) } catch (error) {
-      console.error('교환소 새 제안을 저장하지 못했습니다.', error)
-      return { ok: false, reason: 'storage' }
-    }
-    set({ barter })
-    return { ok: true }
-  },
   completeBarter: (offerId, selection, expectedDay) => {
     const before = get().barter
     const ready = get().ensureBarter()
     if (!ready.ok) return ready
     const state = get()
     const current = state.barter
-    if (!current || current !== before || current.offer.id !== offerId || (expectedDay !== undefined && current.day !== expectedDay)) return { ok: false, reason: 'changed' }
+    if (!current || current !== before || (expectedDay !== undefined && current.day !== expectedDay)) return { ok: false, reason: 'changed' }
     if (current.completed) return { ok: false, reason: 'completed' }
-    let total = 0
+    const total = getBarterSelectionValue(selection, state.inventory, state.craftedItems, state.stoneAppraisals, state.auction)
+    if (total === null) return { ok: false, reason: 'invalid' }
+    const proposal = getBarterProposal(current.offer, total, selection)
+    if (!proposal) return { ok: false, reason: 'insufficient' }
+    if (proposal.id !== offerId) return { ok: false, reason: 'changed' }
     const inventory = { ...state.inventory }
-    const entries = Object.entries(selection)
-    if (!entries.length) return { ok: false, reason: 'invalid' }
-    for (const [id, count] of entries) {
-      const value = getBarterItemValue(id, state.craftedItems, state.stoneAppraisals, state.auction)
-      if (value === null || !Number.isSafeInteger(count) || count < 1 || count > (inventory[id] ?? 0)) return { ok: false, reason: 'invalid' }
-      total += value * count
-      if (!Number.isSafeInteger(total)) return { ok: false, reason: 'invalid' }
+    for (const [id, count] of Object.entries(selection)) {
       inventory[id] -= count
     }
-    if (total < current.offer.requiredValue) return { ok: false, reason: 'insufficient' }
-    const auction = current.offer.kind === 'auctionTicket'
-      ? { ...state.auction, tickets: state.auction.tickets + current.offer.amount } : state.auction
-    if (current.offer.kind === 'material' && current.offer.itemId) {
-      inventory[current.offer.itemId] = (inventory[current.offer.itemId] ?? 0) + current.offer.amount
+    const auction = proposal.kind === 'auctionTicket'
+      ? { ...state.auction, tickets: state.auction.tickets + proposal.amount } : state.auction
+    if (proposal.kind === 'material' && proposal.itemId) {
+      inventory[proposal.itemId] = (inventory[proposal.itemId] ?? 0) + proposal.amount
+      if (!Number.isSafeInteger(inventory[proposal.itemId])) return { ok: false, reason: 'invalid' }
     }
-    const completedBarter: BarterState = { ...current, completed: true,
-      refreshTickets: current.refreshTickets + (current.offer.kind === 'refreshTicket' ? current.offer.amount : 0) }
+    const completedBarter: BarterState = { ...current, completed: true }
+    if (!Number.isSafeInteger(auction.tickets)) return { ok: false, reason: 'invalid' }
     const dayUpdate = completeActivity({ ...state, barter: completedBarter }, null)
     if (!dayUpdate) return { ok: false, reason: 'changed' }
     const barter = 'barter' in dayUpdate ? dayUpdate.barter : completedBarter
@@ -1731,8 +2044,8 @@ const useAppStore = create<AppState>((set, get) => ({
       return { ok: false, reason: 'storage' }
     }
     set({ ...dayUpdate, inventory, auction, barter,
-      ticketRewardQueue: current.offer.kind === 'auctionTicket'
-        ? [...state.ticketRewardQueue, ticketReward(current.offer.amount)] : state.ticketRewardQueue })
+      ticketRewardQueue: proposal.kind === 'auctionTicket'
+        ? [...state.ticketRewardQueue, ticketReward(proposal.amount)] : state.ticketRewardQueue })
     return { ok: true }
   },
   appraiserConversations: persistedGameState?.appraiserConversations ?? emptyAppraiserConversations(initialDay.date),
@@ -1862,11 +2175,38 @@ const useAppStore = create<AppState>((set, get) => ({
     }
   },
   tutorialCompleted: initialTutorialCompleted,
+  tutorialRewardClaimed: initialTutorialRewardClaimed,
   completeTutorial: () => {
+    const state = get()
+    if (state.tutorialCompleted) return { ok: true, reward: 0 }
+    const reward = state.tutorialRewardClaimed ? 0 : TUTORIAL_COMPLETION_GOLD_REWARD
+    const coins = state.coins + reward
+    try {
+      saveGameStateStrict({
+        level: state.level, expInLevel: state.expInLevel, coins,
+        inventory: state.inventory, mana: state.mana, manaUpdatedAt: state.manaUpdatedAt,
+        tutorialCompleted: true, tutorialRewardClaimed: true,
+      })
+    } catch (error) {
+      console.error('튜토리얼 완료 보상을 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
     saveTutorialCompleted(true)
-    set({ tutorialCompleted: true })
+    set({ coins, tutorialCompleted: true, tutorialRewardClaimed: true })
+    return { ok: true, reward }
   },
   resetTutorial: () => {
+    const state = get()
+    try {
+      saveGameStateStrict({
+        level: state.level, expInLevel: state.expInLevel, coins: state.coins,
+        inventory: state.inventory, mana: state.mana, manaUpdatedAt: state.manaUpdatedAt,
+        tutorialCompleted: false, tutorialRewardClaimed: state.tutorialRewardClaimed,
+      })
+    } catch (error) {
+      console.error('튜토리얼 상태를 저장하지 못했습니다.', error)
+      return
+    }
     saveTutorialCompleted(false)
     set({ tutorialCompleted: false })
   },
@@ -1926,6 +2266,7 @@ const useAppStore = create<AppState>((set, get) => ({
       gameDay: fresh.gameDay,
       gameDayError: !buyerPersisted,
       dayTransition: null,
+      dayNews: [],
       rowenVisitDay: null,
       rowenNoticePending: false,
       screen: 'loading',
@@ -1969,7 +2310,10 @@ const useAppStore = create<AppState>((set, get) => ({
       seenAuctionItemIds: [],
       hiddenStageFirstClearByRegion: createInitialHiddenStageFirstClearByRegion(),
       explorationProgressByStage: createInitialExplorationProgressByStage(),
+      constellationRun: null,
+      constellationDiscoveries: parseConstellationDiscoveries(undefined),
       tutorialCompleted: false,
+      tutorialRewardClaimed: false,
     })
   },
   inventory: initialInventoryWithPersisted,
@@ -2127,7 +2471,7 @@ const useAppStore = create<AppState>((set, get) => ({
   returnFromTrade: () => set(state => ({ screen: state.tradeOrigin === 'bag' ? 'bag' : 'main', bagSelectedItemId: state.tradeOrigin === 'bag' ? state.bagSelectedItemId : null })),
   auction: persistedGameState?.auction ?? createAuctionState(),
   ticketRewardQueue: [],
-  announceTicketReward: (count) => set(state => ({ ticketRewardQueue: [...state.ticketRewardQueue, ticketReward(count)] })),
+  announceTicketReward: (count, title) => set(state => ({ ticketRewardQueue: [...state.ticketRewardQueue, ticketReward(count, title)] })),
   dismissTicketReward: () => set(state => ({ ticketRewardQueue: state.ticketRewardQueue.slice(1) })),
   grantAuctionTicket: () => {
     const state = get()
@@ -2273,7 +2617,7 @@ const useAppStore = create<AppState>((set, get) => ({
       return { ok: false, reason: 'storage' }
     }
     set({ ...dayUpdate, auction, coins, inventory, appraiserRelationships,
-      ticketRewardQueue: newRecord ? [...state.ticketRewardQueue, ticketReward(1)] : state.ticketRewardQueue })
+      ticketRewardQueue: newRecord ? [...state.ticketRewardQueue, ticketReward(1, '최고 낙찰가 갱신 보상')] : state.ticketRewardQueue })
     return { ok: true, bidderDiscoveries: discovery.discoveries.map(preference => preference.label) }
   },
   dismissAuction: () => {
@@ -2285,7 +2629,6 @@ const useAppStore = create<AppState>((set, get) => ({
       console.error('경매 결과를 저장하지 못했습니다.', error)
       return { ok: false, reason: 'storage' }
     }
-    if (state.gameDay.pending?.kind === 'auction') get().setScreen('main')
     set({ ...dayUpdate, auction })
     return { ok: true }
   },

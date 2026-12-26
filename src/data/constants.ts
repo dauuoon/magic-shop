@@ -2,7 +2,7 @@
 // Source of truth: balance/Spiria_Game_Balance_v1.0.xlsx
 
 export const MAX_LEVEL = 99 as const
-export const TOTAL_EXP_TO_MAX = 43_450 as const
+export const TOTAL_EXP_TO_MAX = 47_484 as const
 
 export const INITIAL_MANA = 5 as const
 export const MAX_MANA = 5 as const

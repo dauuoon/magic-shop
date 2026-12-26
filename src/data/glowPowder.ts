@@ -2,7 +2,12 @@ export type GlowType = 'starlight' | 'silver' | 'gold' | 'ripple' | 'ember'
 export type GlowPoint = [number, number]
 export type GlowPaint = { type: GlowType; points: GlowPoint[] }
 export const MAX_GLOW_POINTS = 100
+export const GLOW_POWDER_PERCENT_PER_POINT = 2
 export const LEGACY_GLOW_POINTS: GlowPoint[] = [[250, 600], [320, 540], [390, 490], [460, 450], [530, 420], [600, 400], [670, 390], [740, 410]]
+
+export function getGlowPowderPointLimit(capacity: number): number {
+  return Math.floor(Math.min(Math.max(0, capacity), MAX_GLOW_POINTS) / GLOW_POWDER_PERCENT_PER_POINT)
+}
 
 export const STONE_SURFACE_POLYGONS = {
   classic: [[310, 50], [690, 50], [730, 60], [770, 90], [970, 440], [980, 500],

@@ -15,6 +15,7 @@ import { STONE_ORNAMENTS } from '../data/stoneOrnaments'
 import { EngravingIcon, FramePreferenceIcon } from './StoneAppraisalCard'
 import AppraiserAffinityHearts from './AppraiserAffinityHearts'
 import BidderIdleSprite from './BidderIdleSprite'
+import GoldAmount from './GoldAmount'
 import './AppraiserIdleSprite.css'
 import './SpiritDetailScreen.css'
 import { ROWEN } from '../data/rowen'
@@ -35,6 +36,7 @@ export default function SpiritDetailScreen() {
 export function AppraiserDetailScreen({ buyer }: { buyer: PersonId }) {
   const setScreen = useAppStore(state => state.setScreen)
   const record = useAppStore(state => state.appraiserRelationships[buyer])
+  const rowen = useAppStore(state => state.rowen)
   const acknowledge = useAppStore(state => state.acknowledgeAppraiserPreferences)
   const conversations = useAppStore(state => state.appraiserConversations)
   const talkToAppraiser = useAppStore(state => state.talkToAppraiser)
@@ -50,6 +52,9 @@ export function AppraiserDetailScreen({ buyer }: { buyer: PersonId }) {
   const occupation = buyer === 'rowen' ? ROWEN.occupation : isBidderId(buyer) ? '입찰자' : '감정사'
   const count = conversations.dayKey === todayKey ? conversations.counts[buyer] ?? 0 : 0
   const isTalkLimitReached = count >= APPRAISER_CONVERSATION_DAILY_LIMIT
+  const stage = getRelationshipStage(record.affinity)
+  const stageName = buyer === 'rowen' && stage.id === 'firstMeeting'
+    && (rowen.met || Object.values(rowen.visits).some(count => count > 0) || record.affinity > 0) ? '어색함' : stage.name
 
   useEffect(() => {
     setTypedLine('')
@@ -86,7 +91,7 @@ export function AppraiserDetailScreen({ buyer }: { buyer: PersonId }) {
     }
     setConversationError('')
     setLine(result.line)
-    setFeedback(`골드 -${result.cost}`)
+    setFeedback(`-${result.cost}`)
     const audio = new Audio(a('assets/sound/num_coin.mp3'))
     void audio.play().catch(error => console.warn('대화 보상 효과음을 재생하지 못했습니다.', error))
   }
@@ -100,8 +105,8 @@ export function AppraiserDetailScreen({ buyer }: { buyer: PersonId }) {
         <h1 className="m-0 text-[28px] font-semibold leading-tight tracking-wide text-[#e4c18e]">{name}</h1>
         <AppraiserAffinityHearts affinity={record.affinity} className="mt-2 text-[13px]" />
         <div className="mt-2 flex items-center justify-center gap-2">
-          <span className="appraiser-relationship-stage" aria-label={`관계 단계: ${getRelationshipStage(record.affinity).name}`}>
-            {getRelationshipStage(record.affinity).name}
+          <span className="appraiser-relationship-stage" aria-label={`관계 단계: ${stageName}`}>
+            {stageName}
           </span>
           <span className="appraiser-relationship-stage appraiser-occupation" aria-label={`직업: ${occupation}`}>{occupation}</span>
         </div>
@@ -151,7 +156,9 @@ export function AppraiserDetailScreen({ buyer }: { buyer: PersonId }) {
               <span aria-hidden="true">{line ? typedLine : introduction}</span>
             </p>
             <p className="appraiser-detail-talk-feedback" role="status">
-              오늘 대화 ({count}/{APPRAISER_CONVERSATION_DAILY_LIMIT}) · {feedback || `대화 비용 ${APPRAISER_CONVERSATION_COST}골드`}
+              오늘 대화 ({count}/{APPRAISER_CONVERSATION_DAILY_LIMIT}) · {feedback
+                ? <><img src={a('assets/particle/money.png')} alt="골드" className="inline-block h-4 w-4 object-contain align-middle" /> {feedback}</>
+                : <>대화 비용 <GoldAmount amount={APPRAISER_CONVERSATION_COST} /></>}
             </p>
             {conversationError && <p className="appraiser-detail-talk-error" role="alert">{conversationError}</p>}
           </div>
@@ -438,7 +445,8 @@ function SpiritDetailContent() {
                     {typedTalkText.length < activeTalkLine.length && <span className="ml-0.5 animate-pulse">|</span>}
                   </p>
                   {talkFeedback && (
-                    <p className="mt-0.5 text-[12px] text-white/50">{talkFeedback}</p>
+                    <p className="mt-0.5 text-[12px] text-white/50">{talkFeedback.startsWith('골드 ')
+                      && <img src={a('assets/particle/money.png')} alt="" className="mr-1 inline-block h-4 w-4 object-contain align-middle" />}{talkFeedback}</p>
                   )}
                 </motion.div>
               )}

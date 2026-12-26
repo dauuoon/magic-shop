@@ -2,10 +2,7 @@ import { motion } from 'framer-motion'
 import type { ReactNode } from 'react'
 import useAppStore from '../lib/store'
 import { useSceneViewportWidth } from '../lib/screenEditor'
-import { DUNGEONS } from '../data/dungeons'
-import { ITEMS, TRACE_ITEM_BY_STAGE } from '../data/items'
-import { REGIONS } from '../data/regions'
-import { EXPEDITION_SKIP_TRACE_COST } from '../data/progression'
+import { ITEMS } from '../data/items'
 import { PERSON_IDS, hasUnreadPreferences } from '../data/appraiserRelationships'
 
 type ActionItem = {
@@ -57,28 +54,16 @@ export default function SideActions({ children }: { children: ReactNode }) {
   const craftedItems = useAppStore(s => s.craftedItems)
   const seenOwnedItemTypeCount = useAppStore(s => s.seenOwnedItemTypeCount)
   const seenOwnedItemIds = useAppStore(s => s.seenOwnedItemIds)
-  const level = useAppStore(s => s.level)
-  const seenUnlockedStageCount = useAppStore(s => s.seenUnlockedStageCount)
-
   const allItems = [...ITEMS, ...Object.values(craftedItems)]
   const ownedItemTypeCount = allItems.reduce((count, item) => count + ((inventory[item.id] ?? 0) > 0 ? 1 : 0), 0)
   const ownedItemIds = allItems.filter((item) => (inventory[item.id] ?? 0) > 0).map((item) => item.id)
   const seenOwnedItemIdSet = new Set(seenOwnedItemIds)
   const hasNewOwnedItemType = ownedItemIds.some((id) => !seenOwnedItemIdSet.has(id))
-  const unlockedStageCount = DUNGEONS.reduce((count, dungeon) => count + (level >= dungeon.unlockLv ? 1 : 0), 0)
-  const hasSkipReadyStage = ([1, 2, 3, 4, 5] as const).some((stage) => {
-    const region = REGIONS[stage - 1]
-    if (!region) return false
-    if (level < region.unlockLevel) return false
-    const traceItemId = TRACE_ITEM_BY_STAGE[stage]
-    return (inventory[traceItemId] ?? 0) >= EXPEDITION_SKIP_TRACE_COST
-  })
-
   const badges: Record<string, boolean> = {
-    order: true,
+    order: false,
     book: PERSON_IDS.some(id => hasUnreadPreferences(relationships[id])),
     bag: hasNewOwnedItemType || ownedItemTypeCount > seenOwnedItemTypeCount,
-    expedition: unlockedStageCount > seenUnlockedStageCount || hasSkipReadyStage,
+    expedition: false,
   }
 
   return (
