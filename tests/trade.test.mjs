@@ -1405,7 +1405,7 @@ await withStore({}, async ({ store, vite }) => {
 
 test('bidder conversations have separate daily limits and preserve existing appraiser records', async () => {
 const serena = { affinity: 10, stage: 'awkward', discoveredPreferenceIds: ['engraving:glow'], seenPreferenceIds: [] }
-await withStore({ appraiserRelationships: { serena } }, async ({ store, reload, fail }) => {
+await withStore({ coins: 100, appraiserRelationships: { serena } }, async ({ store, reload, fail }) => {
   for (let i = 0; i < 3; i++) assert.equal(store.getState().talkToAppraiser('heart').ok, true)
   assert.deepEqual(store.getState().talkToAppraiser('heart'), { ok: false, reason: 'limit' })
   assert.equal(store.getState().talkToAppraiser('glow').ok, true)
@@ -1492,7 +1492,7 @@ test('codex reveals each preference with its icon while keeping the remaining sl
 })
 
 test('conversation uses each appraiser relationship stage without repeating today’s line index', async () => {
-  await withStore({ appraiserRelationships: {
+  await withStore({ coins: 100, appraiserRelationships: {
     serena: { affinity: 9.9, stage: 'firstMeeting', discoveredPreferenceIds: [], seenPreferenceIds: [] },
     edwin: { affinity: 20, stage: 'familiar', discoveredPreferenceIds: [], seenPreferenceIds: [] },
   } }, async ({ store, vite, reload }) => {
@@ -1578,7 +1578,7 @@ test('a conversation requires the full cost and does not change anything when fu
 })
 
 test('a conversation increases only that appraiser affinity and updates the relationship stage', async () => {
-  await withStore({ appraiserRelationships: {
+  await withStore({ coins: 100, appraiserRelationships: {
     serena: { affinity: 9.9, stage: 'firstMeeting', discoveredPreferenceIds: [], seenPreferenceIds: [] },
     edwin: { affinity: 20, stage: 'familiar', discoveredPreferenceIds: [], seenPreferenceIds: [] },
   } }, async ({ store, reload, fail }) => {
@@ -1599,7 +1599,7 @@ test('a conversation increases only that appraiser affinity and updates the rela
 })
 
 test('person conversations preserve pending level-up rewards and legacy mana across reloads', async () => {
-  await withStore({ level: 1, expInLevel: 0, mana: 2 }, async ({ store, vite, saved, reload, fail }) => {
+  await withStore({ level: 1, expInLevel: 0, mana: 2, coins: 100 }, async ({ store, vite, saved, reload, fail }) => {
     const { EXP_TO_NEXT } = await vite.ssrLoadModule('/src/data/levels.ts')
     saved.set('spiria.mana', JSON.stringify({ mana: 4, manaUpdatedAt: 12345 }))
     const legacy = (await reload()).store
