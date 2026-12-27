@@ -9,6 +9,7 @@ import { CRAFTING_MATERIALS } from '../data/items'
 import { CHAPTER_ONE_LETTER_IMAGE } from '../data/chapterOne'
 import { APPRAISER_IDS, getAppraiserClue } from '../data/appraiserRelationships'
 import { APPRAISER_INTRODUCTIONS } from '../data/appraiserConversations'
+import { getStoryUnlocks } from '../data/chapterTwo'
 import type { PreferenceDiscovery } from '../data/appraiserRelationships'
 import { RUNE_EFFECT_NAMES } from '../lib/runeBoard'
 import { getOrnamentFocus, STONE_ORNAMENTS } from '../data/stoneOrnaments'
@@ -422,6 +423,11 @@ function AppraiseStone({ id, item, ready, onReaction, onDiscover }: {
   const completeAppraisal = useAppStore(state => state.completeStoneAppraisal)
   const setScreen = useAppStore(state => state.setScreen)
   const pending = useAppStore(state => state.gameDay.pending)
+  const returnFromTrade = useAppStore(state => state.returnFromTrade)
+  const chapterOne = useAppStore(state => state.chapterOne.phase)
+  const chapterTwo = useAppStore(state => state.chapterTwo)
+  const progressionEnabled = useAppStore(state => state.progressionEnabled)
+  const auctionUnlocked = getStoryUnlocks(chapterOne, chapterTwo, progressionEnabled).auction
   const confirmDayResult = useAppStore(state => state.confirmDayResult)
   const [now, setNow] = useState(Date.now)
   const [revealed, setRevealed] = useState(record?.status === 'completed')
@@ -617,9 +623,10 @@ function AppraiseStone({ id, item, ready, onReaction, onDiscover }: {
           if (pending?.kind === 'appraisal') {
             if (!confirmDayResult().ok) { setError('다음 날을 저장하지 못했어요. 다시 시도해 주세요.'); return }
             setError('')
-          } else setScreen('auction')
+          } else if (auctionUnlocked) setScreen('auction')
+          else returnFromTrade()
         }}>
-          <span>{pending?.kind === 'appraisal' ? '▶ 다음 날' : '경매장으로'}</span>
+          <span>{pending?.kind === 'appraisal' ? '▶ 다음 날' : auctionUnlocked ? '경매장으로' : '돌아가기'}</span>
         </button></div>
       </> : <p role="status">{record ? '감정 결과를 정리하고 있어요…' : '말풍선을 읽고 돋보기를 눌러 감정을 시작하세요.'}</p>}
       {error && <p className="sale-error" role="alert">{error}</p>}

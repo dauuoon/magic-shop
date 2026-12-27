@@ -102,6 +102,31 @@ test('material requests select common materials in the current unlocked region',
   })
 })
 
+test('a passing visit can gift one regional material without affinity and survives retries and reloads', async () => {
+  await withStore(async ({ store, reload, fail, saved }) => {
+    const sequence = [0, 0.5, 0.5]
+    Math.random = () => sequence.shift() ?? 0
+    assert.equal(store.getState().appraiserRelationships.rowen.affinity, 0)
+    assert.equal(store.getState().tryRowenVisit().appeared, true)
+    const gift = { kind: 'material', materialId: 'leaf', amount: 1 }
+    assert.deepEqual(store.getState().rowen.gift, gift)
+    assert.equal(store.getState().rowen.request, null)
+    assert.equal(store.getState().rowenNoticePending, true)
+    const restored = (await reload()).store
+    assert.deepEqual(restored.getState().rowen.gift, gift)
+    const before = saved.get(key)
+    const count = restored.getState().inventory.leaf ?? 0
+    fail(true)
+    assert.deepEqual(restored.getState().claimRowenGift(), { ok: false, reason: 'storage' })
+    assert.equal(saved.get(key), before)
+    assert.equal(restored.getState().inventory.leaf ?? 0, count)
+    fail(false)
+    assert.deepEqual(restored.getState().claimRowenGift(), { ok: true })
+    assert.deepEqual(restored.getState().claimRowenGift(), { ok: false, reason: 'noGift' })
+    assert.equal((await reload()).store.getState().inventory.leaf, count + 1)
+  })
+})
+
 test('material delivery persists the request and atomically exchanges three items for 50 gold', async () => {
   await withStore(async ({ store, reload, fail, saved, vite }) => {
     const sequence = [0, 0, 0]

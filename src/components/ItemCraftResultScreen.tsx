@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import useAppStore from '../lib/store'
+import { getStoryUnlocks } from '../data/chapterTwo'
 import { CRAFTING_MATERIALS, ITEMS } from '../data/items'
 import { isCraftedItem, STONE_FRAMES } from '../data/itemCrafting'
 import { SPIRIT_RARITY_TOKENS } from '../data/rarity'
@@ -14,6 +15,9 @@ export default function ItemCraftResultScreen() {
   const [craftResult] = useState(currentCraftResult)
   const craftedItems = useAppStore((state) => state.craftedItems)
   const chapterOne = useAppStore(state => state.chapterOne)
+  const chapterTwo = useAppStore(state => state.chapterTwo)
+  const progressionEnabled = useAppStore(state => state.progressionEnabled)
+  const saleUnlocked = getStoryUnlocks(chapterOne.phase, chapterTwo, progressionEnabled).sale
   const clearCraftResult = useAppStore((state) => state.clearCraftResult)
   const setScreen = useAppStore((state) => state.setScreen)
   const openTrade = useAppStore((state) => state.openTrade)
@@ -161,8 +165,9 @@ export default function ItemCraftResultScreen() {
             className="h-[54px] rounded-xl border border-[#e4cda1]/45 bg-[rgba(132,99,56,0.78)] text-[15px] font-bold text-[#fff1d2]">▶ 다음 날</button> : <>
           <button
             type="button"
+            disabled={!saleUnlocked}
             onClick={() => navigate('sale')}
-            className="h-[54px] rounded-xl border border-[#e4cda1]/45 bg-[rgba(132,99,56,0.78)] text-[15px] font-bold text-[#fff1d2] shadow-[0_8px_24px_rgba(0,0,0,0.28)]"
+            className="h-[54px] rounded-xl border border-[#e4cda1]/45 bg-[rgba(132,99,56,0.78)] text-[15px] font-bold text-[#fff1d2] shadow-[0_8px_24px_rgba(0,0,0,0.28)] disabled:opacity-40"
           >
             감정하러가기
           </button>

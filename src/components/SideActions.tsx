@@ -4,6 +4,7 @@ import useAppStore from '../lib/store'
 import { useSceneViewportWidth } from '../lib/screenEditor'
 import { ITEMS } from '../data/items'
 import { PERSON_IDS, hasUnreadPreferences } from '../data/appraiserRelationships'
+import { getStoryUnlocks } from '../data/chapterTwo'
 
 type ActionItem = {
   id: 'expedition' | 'order' | 'bag' | 'book'
@@ -24,15 +25,15 @@ export function SideActionPanel({ compact, children }: { compact: boolean; child
   </div>
 }
 
-export function SideActionButton({ label, icon, badge, compact, onClick, tutorialTarget, suppressTapSfx }: {
-  label: string; icon: string; badge: boolean; compact: boolean; onClick: () => void; tutorialTarget?: string; suppressTapSfx?: boolean
+export function SideActionButton({ label, icon, badge, compact, onClick, tutorialTarget, suppressTapSfx, disabled = false }: {
+  label: string; icon: string; badge: boolean; compact: boolean; onClick: () => void; tutorialTarget?: string; suppressTapSfx?: boolean; disabled?: boolean
 }) {
-  return <motion.button type="button" whileTap={{ scale: 0.96 }}
-    className="group flex flex-col items-center gap-0.5 pointer-events-auto select-none"
+  return <motion.button type="button" disabled={disabled} whileTap={disabled ? undefined : { scale: 0.96 }}
+    className={`group flex flex-col items-center gap-0.5 pointer-events-auto select-none${disabled ? ' opacity-40' : ''}`}
     aria-label={label} data-tutorial-target={tutorialTarget} data-suppress-tap-sfx={suppressTapSfx || undefined} onClick={onClick}>
     <span className={`relative rounded-full bg-transparent flex items-center justify-center ${compact ? 'h-[40px] w-[40px]' : 'h-[44px] w-[44px]'}`}>
       <span aria-hidden className="pointer-events-none absolute -inset-1 rounded-full bg-[radial-gradient(closest-side,rgba(8,10,22,0.95),rgba(8,10,22,0)_70%)] blur-[12px]" />
-      {badge && <span role="img" aria-label="새 알림"
+      {badge && !disabled && <span role="img" aria-label="새 알림"
         className="absolute top-[4px] right-[3px] w-[15px] h-[15px] rounded-full bg-[#DE4E57] flex items-center justify-center shadow-[0_2px_6px_rgba(0,0,0,0.5)] z-10 transform-gpu will-change-transform origin-top animate-[bell7_7s_ease-in-out_infinite]">
         <span aria-hidden="true" className="text-white text-[9.5px] font-extrabold leading-none">!</span>
       </span>}
@@ -49,6 +50,10 @@ export default function SideActions({ children }: { children: ReactNode }) {
   const visitDayError = useAppStore(s => s.gameDayError)
   const countText = visitDayError || !visitCount ? '—' : String(visitCount)
   const setScreen = useAppStore(s => s.setScreen)
+  const chapterOne = useAppStore(s => s.chapterOne.phase)
+  const chapterTwo = useAppStore(s => s.chapterTwo)
+  const progressionEnabled = useAppStore(s => s.progressionEnabled)
+  const unlocks = getStoryUnlocks(chapterOne, chapterTwo, progressionEnabled)
   const relationships = useAppStore(s => s.appraiserRelationships)
   const inventory = useAppStore(s => s.inventory)
   const craftedItems = useAppStore(s => s.craftedItems)
@@ -77,6 +82,7 @@ export default function SideActions({ children }: { children: ReactNode }) {
         <SideActionPanel compact={isCompactViewport}>
           {items.map((it) => (
             <SideActionButton key={it.id} label={it.label} icon={it.icon} badge={badges[it.id]}
+              disabled={it.id === 'book' && !unlocks.book}
               compact={isCompactViewport} tutorialTarget={it.id === 'book' ? 'codex' : undefined}
               onClick={() => setScreen(it.id === 'order' ? 'craft' : it.id)}
             />

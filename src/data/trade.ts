@@ -27,7 +27,7 @@ export type AuctionParticipant = {
 
 export const TRADE_SETTINGS = {
   rarityPrices: { common: 80, rare: 120, epic: 170, legendary: 240 } satisfies Record<SpiritRarity, number>,
-  connectionPrice: 5,
+  connectionPrice: 15,
   ornamentPrice: 10,
   powderPrice: 10,
   excitableChance: .15,

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import useAppStore from '../lib/store'
+import { getStoryUnlocks } from '../data/chapterTwo'
 import TopBar from './TopBar'
 import { formatLevelNumber, getLevelTitle } from '../data/levelTitles'
 import { EXP_TO_NEXT, LEVEL_COLORS } from '../data/levels'
@@ -38,6 +39,10 @@ function getProfileIllustrationSrc(level: number): string {
 export default function ProfileScreen() {
   const viewportWidth = useSceneViewportWidth()
   const setScreen = useAppStore(s => s.setScreen)
+  const chapterOne = useAppStore(s => s.chapterOne.phase)
+  const chapterTwo = useAppStore(s => s.chapterTwo)
+  const progressionEnabled = useAppStore(s => s.progressionEnabled)
+  const bookUnlocked = getStoryUnlocks(chapterOne, chapterTwo, progressionEnabled).book
   const level = useAppStore(s => s.level)
   const expInLevel = useAppStore(s => s.expInLevel)
   const inventory = useAppStore(s => s.inventory)
@@ -232,9 +237,10 @@ export default function ProfileScreen() {
           >
             <motion.button
               type="button"
-              whileTap={{ scale: 0.96 }}
+              disabled={!bookUnlocked}
+              whileTap={bookUnlocked ? { scale: 0.96 } : undefined}
               onClick={() => setScreen('book')}
-              className="relative h-[191px]"
+              className="relative h-[191px] disabled:opacity-40"
               aria-label="인물 도감"
             >
               <img

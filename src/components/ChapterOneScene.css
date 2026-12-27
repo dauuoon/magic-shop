@@ -1,7 +1,7 @@
 .chapter-one-scene {
-  position: absolute;
+  position: fixed;
   inset: 0;
-  z-index: 90;
+  z-index: 100001;
   display: flex;
   flex-direction: column;
   align-items: center;

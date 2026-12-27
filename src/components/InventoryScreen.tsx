@@ -4,6 +4,7 @@ import TopBar from './TopBar'
 import ParticlesCanvas from './ParticlesCanvas'
 import { ITEMS } from '../data/items'
 import useAppStore from '../lib/store'
+import { getStoryUnlocks } from '../data/chapterTwo'
 import { getRarityByItemId, INVENTORY_RARITY_UI, SPIRIT_RARITY_TOKENS } from '../data/rarity'
 import type { SpiritRarity } from '../types/game'
 import { TRACE_ITEM_BY_STAGE } from '../data/items'
@@ -49,6 +50,10 @@ export default function InventoryScreen() {
   const a = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^[\/]?/, '')}`
   const inventory = useAppStore(s => s.inventory)
   const craftedItems = useAppStore(s => s.craftedItems)
+  const chapterOne = useAppStore(s => s.chapterOne.phase)
+  const chapterTwo = useAppStore(s => s.chapterTwo)
+  const progressionEnabled = useAppStore(s => s.progressionEnabled)
+  const unlocks = getStoryUnlocks(chapterOne, chapterTwo, progressionEnabled)
   const openTrade = useAppStore(s => s.openTrade)
   const bagSelectedItemId = useAppStore(s => s.bagSelectedItemId)
   const auctionTickets = useAppStore(s => s.auction.tickets)
@@ -410,8 +415,8 @@ export default function InventoryScreen() {
                   })()}
                   {isCraftedItem(selectedItem) && selectedItem.liquidSnapshot && selectedCount > 0 && (
                     <div className="mt-3 flex flex-wrap items-center gap-2 text-[12px]">
-                      <button type="button" className="rounded-full border border-[#d6b88f]/45 bg-[rgba(104,78,44,0.56)] px-3 py-2 font-semibold text-[#f8e4c3]" onClick={() => openTrade('sale', 'bag', selectedItem.id)}>{stoneAppraisals[selectedItem.id]?.status === 'completed' ? '감정 가격표 확인' : '감정하기'}</button>
-                      <button type="button" className="rounded-full border border-[#d6b88f]/45 bg-[rgba(104,78,44,0.56)] px-3 py-2 font-semibold text-[#f8e4c3]" onClick={() => openTrade('auction', 'bag', selectedItem.id)}>경매 출품</button>
+                      <button type="button" disabled={!unlocks.sale} className="rounded-full border border-[#d6b88f]/45 bg-[rgba(104,78,44,0.56)] px-3 py-2 font-semibold text-[#f8e4c3] disabled:opacity-40" onClick={() => openTrade('sale', 'bag', selectedItem.id)}>{stoneAppraisals[selectedItem.id]?.status === 'completed' ? '감정 가격표 확인' : '감정하기'}</button>
+                      <button type="button" disabled={!unlocks.auction} className="rounded-full border border-[#d6b88f]/45 bg-[rgba(104,78,44,0.56)] px-3 py-2 font-semibold text-[#f8e4c3] disabled:opacity-40" onClick={() => openTrade('auction', 'bag', selectedItem.id)}>경매 출품</button>
                       <span>경매권 {auctionTickets}장</span>
                     </div>
                   )}

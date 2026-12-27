@@ -50,7 +50,7 @@ export type RowenRequest =
 
 export type RowenGift =
   | { kind: 'auctionTicket'; amount: 1 }
-  | { kind: 'material'; materialId: string; amount: 3 }
+  | { kind: 'material'; materialId: string; amount: 1 | 3 }
 
 export type RowenState = {
   visits: Record<string, number>
@@ -94,9 +94,9 @@ export function parseRowenState(value: unknown, legacySeenAffinity = 0): RowenSt
     if (raw.gift && typeof raw.gift === 'object' && !Array.isArray(raw.gift)) {
       const candidate = raw.gift as Record<string, unknown>
       if (candidate.kind === 'auctionTicket' && candidate.amount === 1) gift = { kind: 'auctionTicket', amount: 1 }
-      if (candidate.kind === 'material' && candidate.amount === 3 && typeof candidate.materialId === 'string'
+      if (candidate.kind === 'material' && (candidate.amount === 1 || candidate.amount === 3) && typeof candidate.materialId === 'string'
         && CRAFTING_MATERIALS.some(item => item.id === candidate.materialId)) {
-        gift = { kind: 'material', materialId: candidate.materialId, amount: 3 }
+        gift = { kind: 'material', materialId: candidate.materialId, amount: candidate.amount }
       }
     }
     if (!gift) console.warn('로웬 선물 기록이 올바르지 않습니다.')

@@ -496,7 +496,10 @@ export default function RowenVisit({ open, setOpen, entry, hasArrivedMail, hasUn
         <div className="rowen-visit-dialogue">
           {view === 'menu' ? <RowenDialogueLine key="menu" text={'안녕하세요!\n무엇을 도와드릴까요?'} />
             : view === 'gift' ? <><RowenDialogueLine key={receivedGift ? 'received-gift' : 'gift'}
-              text={receivedGift ? '“마음에 들었으면 좋겠어요. 다음에 또 만나요!”' : `“늘 도와주셔서 고마워요. ${giftName}, 선물로 준비했어요.”`} />
+              text={receivedGift ? '“마음에 들었으면 좋겠어요. 다음에 또 만나요!”'
+                : gift?.kind === 'material' && gift.amount === 1
+                  ? `“지나가는 길에 ${giftName}을 발견했어요. 공방에서 써 주세요!”`
+                  : `“늘 도와주셔서 고마워요. ${giftName}, 선물로 준비했어요.”`} />
               {error && <p role="alert" className="mt-1 text-xs text-[#8b221d]">{error}</p>}</>
             : completed ? <RowenDialogueLine key="completed" text={COMPLETED_DIALOGUE} />
             : view === 'chapter' && chapterOne.phase === 'request' ? <ChapterOneRequestDialogue

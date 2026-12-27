@@ -99,7 +99,7 @@ test('appraisal shows rarity prefixes, the base price and no direct sale or hagg
     const { default: Screen } = await vite.ssrLoadModule('/src/components/SaleScreen.tsx')
     const html = renderToStaticMarkup(React.createElement(Screen))
     assert.match(html, /\[전설\] 같은 이름/)
-    assert.match(html, /기본가 245코인/)
+    assert.match(html, /기본가 255코인/)
     assert.match(html, /호감도 0 \/ 3/)
     assert.match(html, /호감도 0 \/ 3, 0%/)
     assert.doesNotMatch(html, /기본 감정가/)
@@ -362,6 +362,100 @@ test('barter proposals match selected value and exclude offered materials', asyn
     assert.deepEqual(getBarterProposal(ticket, 90, { soil: 8, flower: 1 }),
       getBarterProposal(ticket, 90, { flower: 1, soil: 8 }))
   })
+})
+
+test('chapter crafting barter choices validate current payment and persist atomically', async () => {
+  for (const itemId of ['star', 'wind']) {
+    await withStore({ inventory: { soil: 50 } }, async ({ store, vite, fail, reload, saved }) => {
+      const { BARTER_OFFERS, getBarterChoiceProposals, getBarterProposal } = await vite.ssrLoadModule('/src/data/barter.ts')
+      const offer = BARTER_OFFERS[0]
+      const day = store.getState().gameDay.date
+      const example = Array.from({ length: 50 }, (_, index) => {
+        const selection = { soil: index + 1 }
+        const total = selection.soil * 10
+        const random = getBarterProposal(offer, total, selection)
+        const choice = getBarterChoiceProposals(total, selection).find(proposal => proposal.itemId === itemId && proposal.id !== random?.id)
+        return { selection, choice }
+      }).find(entry => entry.choice)
+      assert.ok(example, `expected a non-random ${itemId} choice`)
+      const { selection, choice } = example
+      const chapterOne = { ...store.getState().chapterOne, phase: 'craft' }
+      store.setState({ chapterOne, barter: { day, offer, completed: false, refreshTickets: 0 } })
+      const before = saved.get(key)
+
+      store.setState({ chapterOne: { ...chapterOne, phase: 'delivery' } })
+      assert.equal(store.getState().completeBarter(choice.id, selection, day).reason, 'changed')
+      store.setState({ chapterOne })
+      assert.equal(store.getState().completeBarter(choice.id, selection, '2000-01-01').reason, 'changed')
+      assert.equal(store.getState().completeBarter(choice.id, { soil: 51 }, day).reason, 'invalid')
+      fail(true)
+      assert.equal(store.getState().completeBarter(choice.id, selection, day).reason, 'storage')
+      assert.equal(saved.get(key), before)
+      assert.equal(store.getState().inventory.soil, 50)
+      assert.equal(store.getState().barter.completed, false)
+
+      fail(false)
+      const previousReward = store.getState().inventory[itemId] ?? 0
+      assert.equal(store.getState().completeBarter(choice.id, selection, day).ok, true)
+      assert.equal(store.getState().completeBarter(choice.id, selection, day).reason, 'completed')
+      const restored = (await reload()).store.getState()
+      assert.equal(restored.inventory.soil, 50 - selection.soil)
+      assert.equal(restored.inventory[itemId], previousReward + choice.amount)
+      assert.equal(restored.barter.completed, true)
+    })
+  }
+})
+
+test('chapter material choices guarantee paid star and wind offers when the value is sufficient', async () => {
+  await withStore({}, async ({ vite }) => {
+    const { getBarterChoiceProposals } = await vite.ssrLoadModule('/src/data/barter.ts')
+    assert.deepEqual(getBarterChoiceProposals(100, {}), [])
+    for (const total of [0, -1, NaN, Infinity, 15.5]) {
+      assert.deepEqual(getBarterChoiceProposals(total, { soil: 1 }), [])
+    }
+    assert.deepEqual(getBarterChoiceProposals(50, { soil: 0 }), [])
+    assert.deepEqual(getBarterChoiceProposals(10, { soil: 1 }), [])
+    for (const selection of [{ soil: 5 }, { star: 1, wind: 1 }, { star: 1 }, { wind: 1 }]) {
+      for (let total = 10; total <= 300; total++) {
+        const choices = getBarterChoiceProposals(total, selection)
+        assert.equal(choices.some(choice => choice.itemId === 'star'), total >= 20 && !selection.star)
+        assert.equal(choices.some(choice => choice.itemId === 'wind'), total >= 17 && !selection.wind)
+        for (const choice of choices) {
+          assert.ok(choice.amount > 0)
+          assert.ok(total - choice.value >= 5 && total - choice.value < 5 + (choice.itemId === 'star' ? 15 : 12))
+          assert.equal(selection[choice.itemId], undefined)
+        }
+      }
+    }
+    assert.deepEqual(getBarterChoiceProposals(50, { soil: 5 }).map(choice => [choice.itemId, choice.amount, choice.value]),
+      [['star', 3, 45], ['wind', 3, 36]])
+    assert.deepEqual(getBarterChoiceProposals(30, { soil: 3 }).map(choice => [choice.itemId, choice.amount, choice.value]),
+      [['star', 1, 15], ['wind', 2, 24]])
+  })
+})
+
+test('chapter craft shows material choices without changing the empty or completed scale', async () => {
+  const barter = {
+    day: '2026-01-01',
+    offer: { id: 'auction-ticket', kind: 'auctionTicket', amount: 1, requiredValue: 80, weight: 2 },
+    completed: false,
+    refreshTickets: 0,
+  }
+  const chapterOne = { phase: 'craft', serenaClue: true, edwinClue: true, craftedItemId: null, waitUntilDay: null }
+  for (const [phase, completed] of [['craft', false], ['craft', true], ['clues', false]]) {
+    await withStore({ barter: { ...barter, completed }, chapterOne: { ...chapterOne, phase } }, async ({ vite }) => {
+      const { default: Screen } = await vite.ssrLoadModule('/src/components/ExchangeScreen.tsx')
+      const html = renderToStaticMarkup(React.createElement(Screen))
+      if (phase === 'craft' && !completed) {
+        assert.match(html, /aria-label="제1장 재료 선택"/)
+        assert.match(html, /aria-pressed="true"[^>]*>기존 제안/)
+        assert.match(html, /disabled="" aria-pressed="false"[^>]*>별 제안 없음/)
+        assert.match(html, /disabled="" aria-pressed="false"[^>]*>바람 제안 없음/)
+      } else {
+        assert.doesNotMatch(html, /aria-label="제1장 재료 선택"/)
+      }
+    })
+  }
 })
 
 test('auction ticket exception covers every value from 240 through 270', async () => {
@@ -715,13 +809,13 @@ test('appraisal preferences and auctions starting at the appraised price remain 
     const { getAppraisal, resolveAuction, buyerFeatureMatches, createCompletedAppraisal, TRADE_SETTINGS } =
       await vite.ssrLoadModule('/src/data/trade.ts')
     const item = stone('one', { connectionScore: 2 })
-    assert.equal(getAppraisal(item), 90)
+    assert.equal(getAppraisal(item), 110)
     assert.equal(buyerFeatureMatches(stone('two', { frame: 'classic' }), 'frame', 'edwin'), true)
     const engraved = stone('three', { runeBoard: { effects: ['glow'] } })
     assert.equal(createCompletedAppraisal(engraved, 'serena', 'engraving').finalPrice, 95)
     assert.equal(createCompletedAppraisal(engraved, 'edwin', 'engraving').finalPrice, 80)
     const participants = TRADE_SETTINGS.participants.slice(0, 3)
-    assert.equal(resolveAuction(item, 90, participants).winnerId, null)
+    assert.equal(resolveAuction(item, 110, participants).winnerId, null)
     const preferred = stone('four', { rarity: 'epic' })
     assert.deepEqual(resolveAuction(preferred, 170, participants), { winnerId: 'epic', price: 170 })
     assert.deepEqual(resolveAuction(preferred, 170, []), { winnerId: null, price: 0 })
@@ -732,12 +826,14 @@ test('appraisal includes connections, attached ornaments and applied powder', as
   await withStore({}, async ({ vite }) => {
     const { getAppraisal, createCompletedAppraisal } = await vite.ssrLoadModule('/src/data/trade.ts')
     const plain = stone('plain', { connectionScore: 2, runeBoard: { ...board, ornamentMark: 'butterfly' } })
-    assert.equal(getAppraisal(plain), 90)
-    assert.equal(getAppraisal({ ...plain, runeBoard: { ...plain.runeBoard, ornament: 'butterfly' } }), 100)
-    assert.equal(getAppraisal({ ...plain, glowType: 'ember' }), 100)
+    assert.equal(getAppraisal({ ...plain, connectionScore: 0 }), 80)
+    assert.equal(getAppraisal({ ...plain, connectionScore: 1 }), 95)
+    assert.equal(getAppraisal(plain), 110)
+    assert.equal(getAppraisal({ ...plain, runeBoard: { ...plain.runeBoard, ornament: 'butterfly' } }), 120)
+    assert.equal(getAppraisal({ ...plain, glowType: 'ember' }), 120)
     const decorated = { ...plain, runeBoard: { ...plain.runeBoard, ornament: 'butterfly' }, glowType: 'ember' }
-    assert.equal(getAppraisal(decorated), 110)
-    assert.equal(createCompletedAppraisal(decorated, 'serena', null).finalPrice, 110)
+    assert.equal(getAppraisal(decorated), 130)
+    assert.equal(createCompletedAppraisal(decorated, 'serena', null).finalPrice, 130)
   })
 })
 
@@ -1088,7 +1184,7 @@ test('matching, different and deadline-boundary choices finalize independent imm
       }
       const records = store.getState().stoneAppraisals
       assert.deepEqual([records[id(1)].outcome, records[id(2)].outcome, records[id(3)].outcome], ['matched', 'different', 'timeout'])
-      assert.deepEqual([records[id(1)].finalPrice, records[id(2)].finalPrice, records[id(3)].finalPrice], [260, 245, 245])
+      assert.deepEqual([records[id(1)].finalPrice, records[id(2)].finalPrice, records[id(3)].finalPrice], [270, 255, 255])
       assert.equal(records[id(1)].bonusFeature, 'frame')
       assert.equal(records[id(1)].bonusAmount, 15)
       assert.equal(records[id(2)].bonusFeature, null)

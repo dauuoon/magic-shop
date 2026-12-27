@@ -38,7 +38,7 @@ export default function ChapterOneScene({ frame, actionLabel, onAdvance, onClose
     aria-label={actionLabel === '>' ? '다음 대사' : undefined}
     onClick={() => { playMailboxSound('paper'); onAdvance() }}><span>{actionLabel}</span></button>
 
-  return <div className="chapter-one-scene" role="dialog" aria-modal="true" aria-label="제1장 이야기"
+  const scene = <div className="chapter-one-scene" role="dialog" aria-modal="true" aria-label="제1장 이야기"
     aria-owns={actionLabel === '>' ? 'chapter-one-scene-next' : undefined}
     onClick={event => {
       if (actionLabel === '>' && !advanceDisabled && event.target instanceof Element && !event.target.closest('button')) {
@@ -71,6 +71,7 @@ export default function ChapterOneScene({ frame, actionLabel, onAdvance, onClose
       {error && <p className="chapter-one-scene-error" role="alert">{error}</p>}
       {actionLabel !== '>' && advanceButton}
     </div>
-    {actionLabel === '>' && createPortal(advanceButton, document.body)}
+    {actionLabel === '>' && advanceButton}
   </div>
+  return typeof document === 'undefined' ? scene : createPortal(scene, document.body)
 }

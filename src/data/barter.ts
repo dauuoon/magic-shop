@@ -110,6 +110,20 @@ export function getBarterProposals(total: number, selection: Record<string, numb
   return proposals
 }
 
+export function getBarterChoiceProposals(total: number, selection: Record<string, number>): BarterProposal[] {
+  const counts = Object.values(selection)
+  if (!Number.isSafeInteger(total) || total < 1 || !counts.length
+    || counts.some(count => !Number.isSafeInteger(count) || count < 1)) return []
+  return (['star', 'wind'] as const).flatMap(itemId => {
+    if (selection[itemId]) return []
+    const unitValue = BARTER_MATERIAL_VALUES[itemId]
+    const amount = Math.floor((total - 5) / unitValue)
+    return amount > 0
+      ? [{ id: `material-${itemId}:${amount}`, kind: 'material' as const, itemId, amount, value: amount * unitValue }]
+      : []
+  })
+}
+
 export function getBarterProposal(seed: BarterOffer, total: number, selection: Record<string, number>): BarterProposal | null {
   const proposals = getBarterProposals(total, selection)
   if (!proposals.length) return null

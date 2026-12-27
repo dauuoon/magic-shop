@@ -232,7 +232,7 @@ test('appraised stone auctions and rune technique unlock are atomic and persist'
     const ids = ['soil', 'star', 'wind']
     const board = markedBoard(ids, 'soil')
     for (const [rarity, base] of [['common', 80], ['rare', 120], ['epic', 170], ['legendary', 240]]) {
-      assert.equal(getAppraisal({ rarity, connectionScore: 2 }), base + 10)
+      assert.equal(getAppraisal({ rarity, connectionScore: 2 }), base + 30)
     }
     assert.equal(getAppraisal({}), 80)
     for (const effect of ['ward', 'glow', 'stable']) {
@@ -248,10 +248,11 @@ test('appraised stone auctions and rune technique unlock are atomic and persist'
     assert.equal(result.ok, true)
     assert.equal(store.getState().buyerId, 'serena')
     itemId = result.itemId
+    assert.equal(store.getState().craftedItems[itemId].connectionScore, 2)
     assert.equal(store.getState().startStoneAppraisal(itemId).ok, true)
     assert.equal(store.getState().startStoneAppraisalClock(itemId).ok, true)
     assert.equal(store.getState().completeStoneAppraisal(itemId, 'frame').ok, true)
-    assert.equal(store.getState().stoneAppraisals[itemId].finalPrice, 250)
+    assert.equal(store.getState().stoneAppraisals[itemId].finalPrice, 270)
     store.setState({ auction: { ...store.getState().auction, tickets: 1 } })
     assert.equal(store.getState().startAuction(itemId).ok, true)
     for (let round = 0; round < 30 && store.getState().auction.active.phase === 'live'; round++) store.getState().advanceAuction()
@@ -264,7 +265,7 @@ test('appraised stone auctions and rune technique unlock are atomic and persist'
     Math.random = () => randomValues.shift() ?? 0
     try { assert.equal(store.getState().callAuctionBid('reassure').ok, true) } finally { Math.random = originalRandom }
     salePrice = store.getState().auction.active.bids.at(-1).amount
-    assert.ok(salePrice >= 250)
+    assert.ok(salePrice >= 270)
     failWrites = true
     assert.equal(store.getState().settleAuction().reason, 'storage')
     assert.equal(store.getState().coins, 1480)

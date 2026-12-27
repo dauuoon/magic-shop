@@ -169,7 +169,7 @@ export default function TutorialOverlay({ onComplete }: Props) {
           animate={{ scale: [1, 1.06, 1], opacity: [0.2, 0.3, 0.2] }}
           transition={{ duration: 3.4, ease: 'easeInOut', repeat: Infinity }}
           style={{
-            background: 'radial-gradient(circle, rgba(187,152,255,0.3) 0%, rgba(187,152,255,0.1) 54%, rgba(187,152,255,0) 74%)',
+            background: 'radial-gradient(circle, rgba(226,182,89,0.3) 0%, rgba(226,182,89,0.1) 54%, rgba(226,182,89,0) 74%)',
           }}
         />
 
@@ -226,15 +226,15 @@ export default function TutorialOverlay({ onComplete }: Props) {
         {/* Paper-like dialog box with similar style to existing UI */}
         <div className="relative mx-auto w-full max-w-md">
           {/* Background texture */}
-          <div className="absolute inset-0 rounded-2xl bg-gradient-to-b from-[#F8F5FF] to-[#F5EEFF] shadow-[0_8px_32px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.6)]" />
+          <div className="absolute inset-0 rounded-2xl border border-[#d6b77a] bg-gradient-to-b from-[#fff0d6] to-[#e9c99d] shadow-[0_8px_32px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.6)]" />
           
           {/* Content */}
           <div className="relative px-6 py-6 md:px-8 md:py-7">
             {/* Text content */}
-            <p className="text-[#4A3A6F] text-center text-base md:text-lg leading-relaxed font-medium whitespace-pre-line">
+            <p className="text-[#59382c] text-center text-base md:text-lg leading-relaxed font-medium whitespace-pre-line">
               {formatDialogue(step.text)}
             </p>
-            {isLastStep && !tutorialRewardClaimed && <p className="mt-2 text-center text-sm font-bold text-[#6b527d]">
+            {isLastStep && !tutorialRewardClaimed && <p className="mt-2 text-center text-sm font-bold text-[#80502c]">
               완료 보상 · {TUTORIAL_COMPLETION_GOLD_REWARD}골드 · 꽃 {CHAPTER_ONE_FIRST_REQUEST.amount}개
             </p>}
             {completionError && <p role="alert" className="mt-3 text-center text-sm font-semibold text-[#96365c]">{completionError}</p>}
@@ -250,8 +250,8 @@ export default function TutorialOverlay({ onComplete }: Props) {
                 disabled={isExiting || currentStep === 0}
                 className={`px-5 py-2 rounded-lg font-bold text-sm md:text-base transition-shadow ${
                   currentStep === 0
-                    ? 'bg-gradient-to-b from-[#D0D0D8] to-[#C0C0C8] text-gray-500 shadow-[0_4px_12px_rgba(150,150,160,0.2)] opacity-60'
-                    : 'bg-gradient-to-b from-[#9B8FCC] to-[#8B7FBC] text-white shadow-[0_4px_12px_rgba(91,79,140,0.4)] hover:shadow-[0_6px_16px_rgba(91,79,140,0.5)]'
+                    ? 'bg-gradient-to-b from-[#cbb8a4] to-[#ae9987] text-[#755a49] opacity-60'
+                    : 'bg-gradient-to-b from-[#b48752] to-[#91603a] text-[#fff0d6] shadow-[0_4px_12px_rgba(93,52,35,0.4)] hover:shadow-[0_6px_16px_rgba(93,52,35,0.5)]'
                 }`}
               >
                 {'< 이전'}
@@ -264,7 +264,7 @@ export default function TutorialOverlay({ onComplete }: Props) {
                 whileTap={!isExiting ? { scale: 0.95 } : {}}
                 onClick={handleNext}
                 disabled={isExiting}
-                className="px-5 py-2 rounded-lg bg-gradient-to-b from-[#6B5F9C] to-[#5B4F8C] text-white font-bold text-sm md:text-base shadow-[0_4px_12px_rgba(91,79,140,0.5)] hover:shadow-[0_6px_16px_rgba(91,79,140,0.6)] transition-shadow disabled:opacity-60"
+                className="px-5 py-2 rounded-lg bg-gradient-to-b from-[#8b4e38] to-[#603329] text-[#fff0d6] font-bold text-sm md:text-base shadow-[0_4px_12px_rgba(93,52,35,0.5)] hover:shadow-[0_6px_16px_rgba(93,52,35,0.6)] transition-shadow disabled:opacity-60"
               >
                 {isLastStep ? '시작하기' : '다음 >'}
               </motion.button>
@@ -277,8 +277,8 @@ export default function TutorialOverlay({ onComplete }: Props) {
                   key={index}
                   className={`h-1.5 rounded-full transition-all ${
                     index === currentStep
-                      ? 'bg-[#5B4F8C] w-6'
-                      : 'bg-[#9B8FCC] w-1.5'
+                      ? 'bg-[#80502c] w-6'
+                      : 'bg-[#c6a16c] w-1.5'
                   }`}
                 />
               ))}

@@ -10,7 +10,9 @@ import ParticlesCanvas from './ParticlesCanvas'
 import UserProfile from './UserProfile'
 import useRandomWiggle from '../lib/useRandomWiggle'
 import { getOwnedTradeStones } from '../data/trade'
+import { getStoryUnlocks } from '../data/chapterTwo'
 import RowenVisit from './RowenVisit'
+import ChapterTwoVisit from './ChapterTwoVisit'
 import AnimatedNumber from './AnimatedNumber'
 import { playCoinSound } from '../lib/coinSound'
 import { playMailboxSound } from '../lib/mailboxSound'
@@ -38,6 +40,10 @@ export default function MainScreen() {
   const rowenRequest = useAppStore(s => s.rowen.request)
   const rowenGift = useAppStore(s => s.rowen.gift)
   const chapterOne = useAppStore(s => s.chapterOne)
+  const chapterTwo = useAppStore(s => s.chapterTwo)
+  const advanceChapterTwo = useAppStore(s => s.advanceChapterTwo)
+  const progressionEnabled = useAppStore(s => s.progressionEnabled)
+  const unlocks = getStoryUnlocks(chapterOne.phase, chapterTwo, progressionEnabled)
   const startChapterOne = useAppStore(s => s.startChapterOne)
   const mail = useAppStore(s => s.mail)
   const rowenNoticePending = useAppStore(s => s.rowenNoticePending)
@@ -65,6 +71,8 @@ export default function MainScreen() {
   const [rowenVisitOpen, setRowenVisitOpen] = useState(false)
   const [rowenEntry, setRowenEntry] = useState<'menu' | 'event' | 'chapter'>('menu')
   const [chapterOneError, setChapterOneError] = useState('')
+  const [chapterTwoOpen, setChapterTwoOpen] = useState(false)
+  const [chapterTwoError, setChapterTwoError] = useState('')
   const [mailOpen, setMailOpen] = useState(false)
   const [personVisitId, setPersonVisitId] = useState<string | null>(null)
   const mailDay = gameDay.date
@@ -75,6 +83,7 @@ export default function MainScreen() {
   const previousCoins = useRef(coins)
   const previousTutorialCompleted = useRef(tutorialCompleted)
   const lastChapterVisit = useRef<string | null>(null)
+  const chapterTwoStartAttempted = useRef(false)
   const reducedMotion = useReducedMotion()
   const [customPageId, setCustomPageId] = useState<string | null>(null)
   const [pressedLayerId, setPressedLayerId] = useState<string | null>(null)
@@ -161,6 +170,21 @@ export default function MainScreen() {
   }, [chapterOne.phase, rowenVisitOpen, rowenEntry, currentCustomPage])
 
   useEffect(() => {
+    if (chapterOne.phase !== 'complete') {
+      chapterTwoStartAttempted.current = false
+      return
+    }
+    if (chapterTwo !== 'notStarted' || chapterTwoStartAttempted.current || screen !== 'main' || rowenVisitOpen
+      || rowenNoticePending || mailOpen || personVisitId || currentCustomPage || dayTransition !== null
+      || ticketRewardPending || showLevelUpPopup || pendingLevelUp || !tutorialCompleted) return
+    chapterTwoStartAttempted.current = true
+    const result = advanceChapterTwo('notStarted')
+    if (result.ok) { setChapterTwoError(''); setChapterTwoOpen(true) }
+    else setChapterTwoError('제2장을 시작하지 못했어요. 다시 시도해 주세요.')
+  }, [chapterOne.phase, chapterTwo, screen, rowenVisitOpen, rowenNoticePending, mailOpen, personVisitId,
+    currentCustomPage, dayTransition, ticketRewardPending, showLevelUpPopup, pendingLevelUp, tutorialCompleted, advanceChapterTwo])
+
+  useEffect(() => {
     const onDoc = (e: MouseEvent) => {
       if (!menuRef.current) return
       if (!menuRef.current.contains(e.target as Node)) setMenuOpen(false)
@@ -190,14 +214,14 @@ export default function MainScreen() {
   }, [tutorialCompleted, coins, animateCoinGain])
 
   useEffect(() => {
-    if (!pendingPersonVisit || personVisitId || rowenNoticePending || rowenVisitOpen || mailOpen || currentCustomPage
+    if (!pendingPersonVisit || personVisitId || rowenNoticePending || rowenVisitOpen || chapterTwoOpen || mailOpen || currentCustomPage
       || !tutorialCompleted || screen !== 'main' || showLevelUpPopup || pendingLevelUp || dayTransition !== null || ticketRewardPending) return
     const timer = window.setTimeout(() => {
       setPersonVisitId(pendingPersonVisit.id)
       playVisitBell()
     }, 350)
     return () => window.clearTimeout(timer)
-  }, [pendingPersonVisit, personVisitId, rowenNoticePending, rowenVisitOpen, mailOpen, currentCustomPage,
+  }, [pendingPersonVisit, personVisitId, rowenNoticePending, rowenVisitOpen, chapterTwoOpen, mailOpen, currentCustomPage,
     tutorialCompleted, screen, showLevelUpPopup, pendingLevelUp, dayTransition, ticketRewardPending])
 
   if (currentCustomPage) {
@@ -240,12 +264,22 @@ export default function MainScreen() {
       {/* side actions */}
       <SideActions>
         <SideActionPanel compact={isCompactViewport}>
-          <SideActionButton label="교환" icon="assets/particle/change_icon.png" badge={false} compact={isCompactViewport} onClick={() => activateLayer(getMainLayer('exchange'), 'exchange')} />
-          <SideActionButton label="우편" icon="assets/particle/post_icon.png" badge={Boolean(rowenRequest || rowenGift) || hasUnreadMail} compact={isCompactViewport} suppressTapSfx onClick={() => { playMailboxSound('merchant_open'); setRowenEntry('menu'); setRowenVisitOpen(true) }} />
-          <SideActionButton label="감정" icon="assets/particle/magnific_icon.png" badge={hasUnappraisedStone || chapterOne.phase === 'clues'} compact={isCompactViewport} onClick={() => openTrade('sale', 'main')} />
-          <SideActionButton label="경매" icon="assets/particle/auction_icon.png" badge={hasUnseenAuctionStone} compact={isCompactViewport} onClick={() => openTrade('auction', 'main')} />
+          <SideActionButton label="교환" icon="assets/particle/change_icon.png" badge={false} compact={isCompactViewport} disabled={!unlocks.exchange} onClick={() => activateLayer(getMainLayer('exchange'), 'exchange')} />
+          <SideActionButton label="우편" icon="assets/particle/post_icon.png" badge={Boolean(rowenRequest || rowenGift) || hasUnreadMail} compact={isCompactViewport} disabled={!unlocks.mail} suppressTapSfx onClick={() => { playMailboxSound('merchant_open'); setRowenEntry('menu'); setRowenVisitOpen(true) }} />
+          <SideActionButton label="감정" icon="assets/particle/magnific_icon.png" badge={hasUnappraisedStone || chapterOne.phase === 'clues'} compact={isCompactViewport} disabled={!unlocks.sale} onClick={() => openTrade('sale', 'main')} />
+          <SideActionButton label="경매" icon="assets/particle/auction_icon.png" badge={hasUnseenAuctionStone} compact={isCompactViewport} disabled={!unlocks.auction} onClick={() => openTrade('auction', 'main')} />
         </SideActionPanel>
       </SideActions>
+      {chapterOne.phase === 'complete' && chapterTwo !== 'complete' && <button type="button"
+        className="absolute left-1/2 top-4 z-20 -translate-x-1/2 rounded-lg border border-[#d6b77a88] bg-[#59382c] px-3 py-2 text-sm font-bold text-[#fff0d6]"
+        onClick={() => {
+          if (chapterTwo === 'notStarted') {
+            const result = advanceChapterTwo('notStarted')
+            if (!result.ok) { setChapterTwoError('제2장을 시작하지 못했어요. 다시 시도해 주세요.'); return }
+          }
+          setChapterTwoError('')
+          setChapterTwoOpen(true)
+        }}>{chapterTwo === 'notStarted' ? '제2장 시작하기' : '제2장 이어하기'}</button>}
 
       <div className="absolute bottom-5 right-7 z-20 flex flex-col items-center gap-2">
         <div className="flex gap-1.5" role="img" aria-label={`오늘 활동 ${gameDay.activities}/3`}>
@@ -379,10 +413,11 @@ export default function MainScreen() {
         {/* 공방 (좌측) */}
         {getMainLayer('exchange') && <motion.button
           type="button"
+          disabled={!unlocks.exchange}
           aria-label="공방"
-          whileTap={getMainLayer('exchange')?.effect === 'none' ? undefined : { scale: 0.9, y: 2 }}
+          whileTap={!unlocks.exchange || getMainLayer('exchange')?.effect === 'none' ? undefined : { scale: 0.9, y: 2 }}
           style={getLayerStyle(getMainLayer('exchange')!, sceneDesignWidth)}
-          className="absolute max-w-none cursor-pointer overflow-visible"
+          className={`absolute max-w-none cursor-pointer overflow-visible${unlocks.exchange ? '' : ' opacity-40'}`}
           onPointerDown={() => setPressedLayerId('exchange')}
           onPointerUp={() => setPressedLayerId(null)}
           onPointerLeave={() => setPressedLayerId(null)}
@@ -510,12 +545,14 @@ export default function MainScreen() {
         {mailOpen && <Mailbox key="mailbox" onClose={() => setMailOpen(false)} onOpenRowen={() => { setMailOpen(false); setRowenEntry('event'); setRowenVisitOpen(true) }} />}
       </AnimatePresence>
       {chapterOneError && <p role="alert" className="absolute bottom-4 left-4 right-4 z-[95] rounded-lg bg-[#291b25] p-3 text-sm text-[#ffb5a8]">{chapterOneError}</p>}
+      {chapterTwoError && <p role="alert" className="absolute bottom-4 left-4 right-4 z-[95] rounded-lg bg-[#291b25] p-3 text-sm text-[#ffb5a8]">{chapterTwoError}</p>}
       <RowenVisit open={rowenVisitOpen} setOpen={open => open ? setRowenVisitOpen(true) : closeRowenVisit()} entry={rowenEntry} hasArrivedMail={hasArrivedMail} hasUnreadMail={hasUnreadMail}
-        blocked={Boolean(personVisitId) || mailOpen || chapterOne.phase !== 'complete'}
+        blocked={Boolean(personVisitId) || mailOpen || chapterTwoOpen || chapterOne.phase !== 'complete'}
         onAutoVisit={() => { playVisitBell(); setRowenEntry('event'); setRowenVisitOpen(true) }}
         onOpenMailbox={() => { playMailboxSound('paper'); closeRowenVisit(); setMailOpen(true) }}
         onReward={(from, source) => animateCoinGain(from, source)} />
       {personVisitId && <PersonGiftVisit id={personVisitId} onClose={() => setPersonVisitId(null)} />}
+      {chapterTwoOpen && <ChapterTwoVisit onClose={() => setChapterTwoOpen(false)} />}
       {coinGain && !reducedMotion && createPortal(<div aria-hidden="true" className="pointer-events-none fixed inset-0 z-[9999]">
         {Array.from({ length: 7 }, (_, index) => <motion.img key={`${coinGain.id}-${index}`}
           src={a('assets/particle/money.png')} alt="" draggable={false} className="absolute left-0 top-0 h-[22px] w-[22px]"

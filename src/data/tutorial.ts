@@ -30,12 +30,12 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     target: 'exchange',
-    text: '재료를 구하기가 어렵다면,\n교환소에서 골드와 재료를 교환해 보세요.',
+    text: '교환소는 이야기를 진행하면 열려요.\n그곳에서 재료를 교환할 수 있어요.',
     screen: 'main',
   },
   {
     target: 'codex',
-    text: '새롭게 만난 정령은\n도감에 기록됩니다.',
+    text: '이야기를 진행하면 인물 도감이 열려요.\n만난 사람들을 살펴볼 수 있어요.',
     screen: 'main',
   },
   {
