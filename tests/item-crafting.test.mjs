@@ -551,16 +551,23 @@ test('blocked cell removal persists atomically and legacy powder permits any cho
   try {
     vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
     let { default: store } = await vite.ssrLoadModule('/src/lib/store.ts')
-    store.setState({ coins: 49, inventory: { flower: 1, wind: 1, star: 1 } })
+    store.setState({ coins: 29, inventory: { flower: 1, wind: 1, star: 1 } })
     assert.equal(store.getState().saveCraftDraft(draft).ok, true)
+    const { default: RuneBoardScreen } = await vite.ssrLoadModule('/src/components/RuneBoardScreen.tsx')
+    const markup = renderToStaticMarkup(React.createElement(RuneBoardScreen, {
+      materialIds: ids, ratios: draft.ratios, modifierId: ids[0], secondaryId: ids[1], leaderShape: draft.leaderShape,
+      ...puzzle, initialBoard: null, onRemoveBlockedCell: () => ({ ok: true }), onBack: () => {}, onContinue: () => {},
+    }))
+    assert.match(markup, /막힌 칸 제거 30골드/)
     assert.equal(store.getState().removeCraftBlockedCell([3, 2]).reason, 'insufficientCoins')
+    assert.equal(store.getState().coins, 29)
     assert.equal(store.getState().saveCraftDraft({ ...draft, puzzle: { ...puzzle, openCells: [...puzzle.openCells, [3, 2]] } }).reason, 'invalidSelection')
     assert.equal(store.getState().saveCraftDraft({ ...draft, glowPaint: { type: 'silver', points: [[300, 400]] } }).ok, true)
-    store.setState({ coins: 50 })
+    store.setState({ coins: 30 })
     const previous = saved.get('spiria.game-state.v1')
     fail = true
     assert.equal(store.getState().removeCraftBlockedCell([3, 2]).reason, 'storage')
-    assert.equal(store.getState().coins, 50)
+    assert.equal(store.getState().coins, 30)
     assert.equal(store.getState().craftDraft.puzzle.openCells.length, 8)
     assert.equal(saved.get('spiria.game-state.v1'), previous)
     fail = false
@@ -580,9 +587,9 @@ test('blocked cell removal persists atomically and legacy powder permits any cho
     assert.equal(canPlaceOpenRune({ materialId: 'flower', anchor: [0, 0], turns: 0 }, [], 'flower', 'corner', store.getState().craftDraft.puzzle.openCells, 4), true)
     const { parseCraftDraft } = await vite.ssrLoadModule('/src/lib/craftDraft.ts')
     assert.ok(parseCraftDraft({ ...draft, placements: [{ materialId: 'flower', anchor: [0, 0], turns: 0 }] }))
-    store.setState({ coins: 50 })
+    store.setState({ coins: 45 })
     assert.equal(store.getState().removeCraftBlockedCell([3, 3]).ok, true)
-    assert.equal(store.getState().coins, 0)
+    assert.equal(store.getState().coins, 15)
     const board = evaluateCraftBoard(store.getState().craftDraft.placements, ids[0], 'corner', store.getState().craftDraft.puzzle, 'wind')
     assert.deepEqual(parseCraftRuneBoard(board, ids, ids[0]), board)
     const result = store.getState().craftItemFromMaterials(ids, draft.ratios, 'data:image/png;base64,aGVsbG8=', 'flower', 343, board, 343, 'classic', undefined, store.getState().craftDraft.glowPaint)
@@ -635,7 +642,7 @@ test('craft drafts restore partial placements and atomically persist optional or
     const { default: CraftScreen } = await vite.ssrLoadModule('/src/components/CraftScreen.tsx')
     const resumed = renderToStaticMarkup(React.createElement(CraftScreen))
     assert.equal((resumed.match(/data-rune-cell="true"/g) ?? []).length, 16)
-    assert.match(resumed, /은빛 나비 장식 미획득/)
+    assert.match(resumed, /<strong>은빛 나비 장식<\/strong> 미획득/)
     const { evaluateCraftBoard } = await vite.ssrLoadModule('/src/lib/runeBoard.ts')
     assert.equal(store.getState().saveCraftDraft({ ...draft, placements: [placements[0], placements[0]] }).reason, 'invalidSelection')
     assert.deepEqual(store.getState().craftDraft, partial)

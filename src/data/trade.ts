@@ -337,6 +337,7 @@ export function nextAuctionBid(item: CraftedItemDef, auction: AuctionRecord, amo
 }
 
 export function rollAuctionFinalCall(item: CraftedItemDef, auction: AuctionRecord, random = Math.random) {
+  if (auction.participants.length === 0) return { outcome: 'none' as const, increase: 0, bid: null }
   const outcomeRoll = random()
   const outcome: 'greatSuccess' | 'slightSuccess' | 'failure' = outcomeRoll < 1 / 3 ? 'greatSuccess'
     : outcomeRoll < 2 / 3 ? 'slightSuccess' : 'failure'
@@ -347,7 +348,16 @@ export function rollAuctionFinalCall(item: CraftedItemDef, auction: AuctionRecor
   const increase = minimumIncrease + Math.floor(random() * (maximumIncrease - minimumIncrease + 1))
   const current = auction.bids[auction.bids.length - 1]?.amount ?? 0
   const referencePrice = Math.max(current, auction.minimum)
-  const bid = nextAuctionBid(item, auction, referencePrice + increase, current < auction.minimum, true)
+  const amount = referencePrice + increase
+  let bid = nextAuctionBid(item, auction, amount, current < auction.minimum, true)
+  if (!bid) {
+    const leader = auction.bids[auction.bids.length - 1]?.participantId
+    const lastBids = new Map(auction.bids.map(previous => [previous.participantId, previous.amount]))
+    const challengers = auction.participants.filter(participant => participant.id !== leader)
+    const bidder = (challengers.length ? challengers : auction.participants).slice()
+      .sort((a, b) => (lastBids.get(a.id) ?? 0) - (lastBids.get(b.id) ?? 0))[0]
+    bid = { participantId: bidder.id, amount }
+  }
   return { outcome, increase, bid }
 }
 

@@ -411,26 +411,16 @@ export default function AuctionScreen() {
   const winner = active?.participants.find(participant => participant.id === active.result.winnerId)
   const canStrike = active?.status === 'pending'
   const waitingForBidders = Boolean(active && hasPendingGuaranteedBidders(active))
-  const finalCallChoice = AUCTION_FINAL_CALL_CHOICES.find(choice => choice.id === active?.extraBidChoice)
-  const finalCallOutcomeLabel = active?.extraBidOutcome === 'greatSuccess' ? '대성공'
-    : active?.extraBidOutcome === 'slightSuccess' ? '약간 성공' : ''
-  const finalCallIncrease = active?.extraBidAccepted && active.bids.length > 0
-    ? active.bids[active.bids.length - 1].amount
-      - (active.bids[active.bids.length - 2]?.amount ?? active.opening)
-    : 0
+  const speechSpeaker = speaker ?? (active?.extraBidOutcome ? leader : undefined)
   const speech: ReactNode = active?.phase === 'waiting' && active.extraBidOutcome === null
-    ? '세 대사 중 하나를 골라 주세요. 세 결과는 각각 1/3 확률이에요.'
+    ? '마지막으로 입찰자들에게 말을 건네 보세요.'
     : active?.extraBidOutcome === 'failure'
-      ? `${finalCallChoice ? `“${finalCallChoice.text}” ` : ''}실패했어요. 더 부르는 사람이 없어요.`
+      ? speechSpeaker ? '마음에 들지만, 이번에는 여기까지 할게요.' : '이번에는 인연이 닿지 않았네요.'
       : active?.extraBidOutcome === 'none'
-        ? '팻말을 든 사람이 없어요.'
-        : finalCallOutcomeLabel
-            ? <>{finalCallChoice ? `“${finalCallChoice.text}” ` : ''}{finalCallOutcomeLabel}! {active?.extraBidAccepted
-              ? <>{speaker?.name ?? '입찰자'}가 <GoldAmount amount={finalCallIncrease} /> 더 불렀어요.</>
-              : '하지만 해당 금액에 응찰한 사람이 없어요.'}</>
-          : speaker ? (item && isBidderId(speaker.id)
-            ? getAuctionBidderSpeech(item, speaker.id, bids.filter(bid => bid.participantId === speaker.id).length - 1)
-            : speaker.line ?? '이 마법석을 눈여겨보고 있어요.')
+        ? '이번에는 인연이 닿지 않았네요.'
+        : speechSpeaker ? (item && isBidderId(speechSpeaker.id)
+            ? getAuctionBidderSpeech(item, speechSpeaker.id, bids.filter(bid => bid.participantId === speechSpeaker.id).length - 1)
+            : speechSpeaker.line ?? '이 마법석을 눈여겨보고 있어요.')
             : '마음에 드는 마법석을 골라 경매를 시작해 주세요.'
   const latestBids = participants.flatMap(participant => {
     const bid = [...bids].reverse().find(entry => entry.participantId === participant.id)
@@ -464,7 +454,7 @@ export default function AuctionScreen() {
         </div>
         <button type="button" className="auction-arrow" disabled={Boolean(delivery)} aria-label="다음 입찰자" data-suppress-tap-sfx="true" onClick={() => scrollRoster(180)}>›</button>
       </div>
-      <p className={`auction-bubble ${speaker && active?.extraBidOutcome !== 'none' ? 'has-speaker' : ''}`} ref={bubbleRef}
+      <p className={`auction-bubble ${speechSpeaker && active?.extraBidOutcome !== 'none' ? 'has-speaker' : ''}`} ref={bubbleRef}
         style={{ '--speaker-x': `${pointerX}%` } as CSSProperties} role="status">{speech}</p>
       <div ref={targetRef} className="trade-stone-target auction-stone-target" aria-hidden />
       {item && <div key={item.id} ref={lotRef} className={`auction-lot ${delivery ? 'is-delivering' : ''}`}>

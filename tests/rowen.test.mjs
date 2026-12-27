@@ -322,7 +322,7 @@ test('Rowen is no longer marked unmet after meeting, including older visit recor
       const { AppraiserDetailScreen } = await server.ssrLoadModule('/src/components/SpiritDetailScreen.tsx')
       return renderToStaticMarkup(React.createElement(AppraiserDetailScreen, { buyer: 'rowen' }))
     }
-    assert.match(await renderDetail(vite), /관계 단계: 만나지 못함/)
+    assert.match(await renderDetail(vite), /관계 단계: 잘 모름/)
     const legacy = JSON.parse(saved.get(key))
     legacy.rowen = { visits: { wind_canyon: 1 }, request: null }
     saved.set(key, JSON.stringify(legacy))

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createServer } from 'vite'
+import React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 
 const storageKey = 'spiria.game-state.v1'
 const markedBoard = (ids, leaderId) => ({
@@ -14,6 +16,32 @@ const markedBoard = (ids, leaderId) => ({
   ],
   effects: [],
   paths: [],
+})
+
+test('crafting displays the current chapter guidance on the original request parchment', async () => {
+  globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { default: store } = await vite.ssrLoadModule('/src/lib/store.ts')
+    const { default: Quest } = await vite.ssrLoadModule('/src/components/ChapterOneQuest.tsx')
+    const initial = store.getInitialState()
+    const previousChapter = initial.chapterOne
+    try {
+      for (const [phase, text] of [
+        ['clues', '감정 화면에서 숲속의 편지'],
+        ['craft', '별 재료가 가장 많이 들어간 마법석'],
+        ['delivery', '마법석을 만들었어요'],
+      ]) {
+        initial.chapterOne = { ...previousChapter, phase }
+        const html = renderToStaticMarkup(React.createElement(Quest))
+        assert.match(html, /paper_bg_light_l\.png/)
+        assert.ok(html.includes(text))
+        assert.match(html, /data-tutorial-target="quest"/)
+      }
+      initial.chapterOne = { ...previousChapter, phase: 'waiting' }
+      assert.equal(renderToStaticMarkup(React.createElement(Quest)), '')
+    } finally { initial.chapterOne = previousChapter }
+  } finally { await vite.close(); delete globalThis.localStorage }
 })
 
 test('chapter one persists from Rowen letter through appraiser clues, star-led crafting and delivery', async () => {

@@ -15,7 +15,7 @@ export const APPRAISER_RELATIONSHIP_SETTINGS = {
   discoveryAffinity: 5,
   conversationAffinity: 0.1,
   stages: [
-    { id: 'firstMeeting', name: '만나지 못함', minimum: 0, hearts: 0 },
+    { id: 'firstMeeting', name: '잘 모름', minimum: 0, hearts: 0 },
     { id: 'awkward', name: '어색함', minimum: 10, hearts: 1 },
     { id: 'familiar', name: '친숙함', minimum: 20, hearts: 2 },
     { id: 'regular', name: '단골', minimum: 30, hearts: 3 },

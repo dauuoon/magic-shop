@@ -70,7 +70,7 @@ export default function SideActions({ children }: { children: ReactNode }) {
     <div className="absolute z-10 pointer-events-none flex items-end justify-between" style={{ left: isCompactViewport ? 10 : 13, right: isCompactViewport ? 10 : 13, top: isCompactViewport ? 100 : 109 }}>
       <div className="flex flex-col items-center gap-2">
         <div role={visitDayError ? 'alert' : 'status'} aria-label={visitDayError ? '게임 일차를 저장하지 못했어요.' : `${countText}일차`}
-          className={`flex flex-col items-center justify-center rounded-2xl bg-[rgba(10,12,30,0.50)] border border-white/10 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_16px_32px_rgba(0,0,0,0.45)] text-[#e7cda7] leading-none ${isCompactViewport ? 'w-[58px] h-[58px]' : 'w-[66px] h-[66px]'}`}>
+          className={`flex flex-col items-center justify-center rounded-2xl bg-[linear-gradient(145deg,rgba(115,72,83,0.9),rgba(50,34,61,0.92))] border border-[#d6ae81]/30 backdrop-blur-md shadow-[inset_0_1px_3px_rgba(255,222,177,0.18),0_0_14px_rgba(195,126,104,0.25),0_8px_20px_rgba(0,0,0,0.4)] text-[#ffdfb4] leading-none ${isCompactViewport ? 'w-[58px] h-[58px]' : 'w-[66px] h-[66px]'}`}>
           <span aria-hidden="true" className="font-bold tabular-nums whitespace-nowrap" style={{ fontSize: `${Math.min(20, 76 / Math.max(3, countText.length))}px` }}>{countText}</span>
           <span aria-hidden="true" className="mt-1 text-[11px]">{visitDayError ? '저장 실패' : '일차'}</span>
         </div>

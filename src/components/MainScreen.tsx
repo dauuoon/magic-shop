@@ -208,6 +208,7 @@ export default function MainScreen() {
       {/* side actions */}
       <SideActions>
         <SideActionPanel compact={isCompactViewport}>
+          <SideActionButton label="교환" icon="assets/particle/change_icon.png" badge={false} compact={isCompactViewport} onClick={() => activateLayer(getMainLayer('exchange'), 'exchange')} />
           <SideActionButton label="우편" icon="assets/particle/post_icon.png" badge={Boolean(rowenRequest || rowenGift) || hasUnreadMail} compact={isCompactViewport} suppressTapSfx onClick={() => { playMailboxSound('merchant_open'); setRowenEntry('menu'); setRowenVisitOpen(true) }} />
           <SideActionButton label="감정" icon="assets/particle/magnific_icon.png" badge={hasUnappraisedStone || chapterOne.phase === 'clues'} compact={isCompactViewport} onClick={() => openTrade('sale', 'main')} />
           <SideActionButton label="경매" icon="assets/particle/auction_icon.png" badge={hasUnseenAuctionStone} compact={isCompactViewport} onClick={() => openTrade('auction', 'main')} />
@@ -222,9 +223,14 @@ export default function MainScreen() {
           if (gameDayError) setDayNotice(ensureGameDay().ok ? '일차를 저장했어요.' : '일차를 저장하지 못했어요.')
           else if (gameDay.pending) restoreDayResult()
           else setDayNotice(advanceGameDay(gameDay.day).ok ? '' : '다음 날을 저장하지 못했어요.')
-        }} className="next-day-button flex h-[80px] w-[80px] flex-col items-center justify-center rounded-full border text-white">
-          <span className="next-day-play-icon inline-block -translate-y-[3px] text-[38px] leading-none text-white drop-shadow-[0_1px_3px_rgba(35,22,12,0.8)]">▶</span>
-          <span className="mt-1 text-[11px] font-bold leading-none text-white drop-shadow-[0_1px_2px_rgba(35,22,12,0.8)]">다음 날</span>
+        }} className="next-day-button flex h-[80px] w-[80px] flex-col items-center justify-center text-white"
+          style={{ backgroundImage: `url("${a('assets/particle/nextday.png')}")` }}>
+          <span className="next-day-play-icon flex h-[38px] w-[38px] -translate-y-[1px] items-center justify-center text-[#e9c77e] drop-shadow-[0_1px_3px_rgba(35,22,12,0.8)]">
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 34 34" fill="currentColor">
+              <path d="M6 3.5 29 17 6 30.5Z" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" />
+            </svg>
+          </span>
+          <span className="mt-1 -translate-y-[6px] text-[11px] font-bold leading-none text-[#e9c77e] drop-shadow-[0_1px_2px_rgba(35,22,12,0.8)]">다음 날</span>
         </button>
         {dayNotice && <span role="status" className="absolute bottom-full right-0 mb-2 whitespace-nowrap rounded-lg bg-[#1a1021]/90 px-3 py-2 text-xs text-[#f5dfb6]">{dayNotice}</span>}
       </div>
@@ -373,7 +379,7 @@ export default function MainScreen() {
               />
               <div className="absolute inset-0 flex items-center justify-center">
                 <span className="-translate-y-[2px] inline-block font-semibold tracking-wide text-[#ac8a7a]" style={{ fontSize: `${Math.min(15, Math.max(12, viewportWidth * 0.03))}px` }}>
-                  교환소 가기
+                  교환 하기
                 </span>
               </div>
             </div>
@@ -448,13 +454,13 @@ export default function MainScreen() {
               {/* 솥 앞 라벨 + 텍스트 */}
               <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 bottom-[-6%] z-[3] w-[56%] max-w-none">
                 <img
-                  src={a('assets/particle/L_purple.png')}
+                  src={a('assets/particle/M_brown.png')}
                   alt="라벨"
                   className="w-full h-auto object-contain drop-shadow-[0_4px_18px_rgba(0,0,0,0.35)]"
                   draggable={false}
                 />
                 <div className="absolute inset-0 flex items-center justify-center">
-                  <span className="-translate-y-[2px] inline-block font-semibold tracking-wide text-[#fff1b3]" style={{ fontSize: `${Math.min(16, Math.max(13, viewportWidth * 0.032))}px` }}>
+                  <span className="-translate-y-[2px] inline-block font-semibold tracking-wide text-[#ac8a7a]" style={{ fontSize: `${Math.min(15, Math.max(12, viewportWidth * 0.03))}px` }}>
                     제작 하기
                   </span>
                 </div>

@@ -442,6 +442,8 @@ test('powder cells show stars and change to the covered style under a block', as
     assert.doesNotMatch(icon, /<circle /)
     assert.match(empty, /class="rune-remove-hint"/)
     assert.match(empty, /가루 30%/)
+    assert.match(empty, /<strong>가루 30%<\/strong> 미획득/)
+    assert.match(covered, /<strong>가루 30%<\/strong> 획득/)
     assert.doesNotMatch(empty, /사파이어/)
     const { default: StonePowderPainter } = await vite.ssrLoadModule('/src/components/StonePowderPainter.tsx')
     const painter = renderToStaticMarkup(React.createElement(StonePowderPainter, {
@@ -479,8 +481,8 @@ test('ornaments use the whole footprint but cannot replace the mandatory engravi
         ...puzzle, initialBoard: board, onBack() {}, onContinue() {},
       }))
       assert.equal(/class="craft-action-button[^"]*"[^>]*disabled|disabled=""[^>]*class="craft-action-button/.test(markup), !effects.length)
-      assert.equal(markup.includes('은빛 나비 장식 획득'), Boolean(ornament))
-      assert.match(markup, /class="rune-message" role="status">필수:.*각인.* · 선택:.*은빛 나비 장식.* · 연결 \(\d점\)/)
+      assert.equal(markup.includes('<strong>은빛 나비 장식</strong> 획득'), Boolean(ornament))
+      assert.match(markup, /class="rune-message" role="status"><div class="rune-status-line">필수: <strong>보호 각인<\/strong> (?:완료|필요), 틀 없음<\/div><div class="rune-status-line">선택: <strong>은빛 나비 장식<\/strong> (?:획득|미획득), 가루 없음 · 연결 \(\d점\)<\/div>/)
       assert.doesNotMatch(markup, /막힌 칸 터치 ·/)
       assert.equal((markup.match(/data-rune-cell="true"/g) ?? []).length, 16)
     }
@@ -524,7 +526,7 @@ test('all three blocks, engraving, and engraved frame target are required to con
     assert.match(covered, /data-rune-block="double" data-material="magic"/)
     assert.doesNotMatch(continueButton(covered), /disabled=""/)
     const uncoveredFrame = render(pieces, { ...frameMark, position: [0, 2] })
-    assert.match(uncoveredFrame, /틀 필요/)
+    assert.match(uncoveredFrame, /<strong>사각형 틀<\/strong> 필요/)
     assert.match(continueButton(uncoveredFrame), /disabled=""/)
     assert.doesNotMatch(uncoveredFrame, /data-frame-target|rune-frame-block/)
     const symbol = markup => markup.match(/<svg class="rune-symbol" data-effect="stable"[^>]*>[\s\S]*?<\/svg>/)?.[0]
@@ -597,7 +599,7 @@ test('multiple marks preserve one chosen engraving', async () => {
     assert.match(unselected, /class="rune-mark is-covered[^"]*is-dimmed"[^>]*data-rune-mark="ward"/)
     const selected = evaluateMarkedBoard(pieces, 'wind', marks[1])
     const markup = renderToStaticMarkup(React.createElement(RuneBoardScreen, { ...props, initialBoard: selected }))
-    assert.match(markup, /필수: 보호 각인 완료.*연결 \(\d점\)/)
+    assert.match(markup, /필수: <strong>보호 각인<\/strong> 완료.*연결 \(\d점\)/)
     assert.match(markup, /aria-label="보호 각인 선택" aria-pressed="true"/)
     assert.match(markup, /class="rune-mark is-covered[^"]*is-dimmed"[^>]*data-rune-mark="glow"/)
     assert.match(markup, /class="rune-mark is-covered\s*"[^>]*data-rune-mark="ward"/)

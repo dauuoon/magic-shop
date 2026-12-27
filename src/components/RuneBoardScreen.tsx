@@ -129,7 +129,7 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, secon
   const cellsOf = (piece: RunePlacement) => runeCells(piece, modifierId, leaderShape, secondaryMaterialId)
   const [placements, setPlacements] = useState<RunePlacement[]>(initialBoard?.placements ?? [])
   const [selected, setSelected] = useState<string | null>(null)
-  const [turns, setTurns] = useState(0)
+  const [turnsByMaterial, setTurnsByMaterial] = useState<Record<string, number>>({})
   const [preview, setPreview] = useState<RunePlacement | null>(null)
   const [dragVisual, setDragVisual] = useState<DragVisual | null>(null)
   const [landing, setLanding] = useState<{ id: string; sequence: number } | null>(null)
@@ -161,19 +161,7 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, secon
   const frameCovered = Boolean(framePiece && dragVisual?.materialId !== framePiece.materialId)
   const complete = materialIds.every(id => placements.some(piece => piece.materialId === id))
     && Boolean(chosenMark) && (!frameMark || frameCovered) && !dragVisual
-  const engravingStatus = chosenMark
-    ? `${RUNE_EFFECT_NAMES[chosenMark.effect]} 각인 완료`
-    : marks.length > 1
-      ? coveredMarks.length > 1 ? '각인 선택 필요' : '각인 덮기 필요'
-      : `${RUNE_EFFECT_NAMES[marks[0].effect]} 각인 필요`
-  const requiredStatus = `필수: ${engravingStatus}, ${frameMark
-    ? `${STONE_FRAMES[frameMark.frame].name} 틀 ${frameCovered ? '완료' : '필요'}`
-    : '틀 없음'}`
-  const optionalStatus = `선택: ${ornament
-    ? `${STONE_ORNAMENTS[ornament.kind].name} 장식 ${ornamentCovered ? '획득' : '미획득'}`
-    : '장식 없음'}, ${powder ? `가루 ${powder.amount}% ${powderCovered ? '획득' : '미획득'}` : '가루 없음'}`
-  const footerStatus = [requiredStatus, optionalStatus, `연결 (${getRuneConnectionScore(board)}점)`, message]
-    .filter(Boolean).join(' · ')
+  const displayedMark = chosenMark ?? (marks.length === 1 ? marks[0] : null)
 
   const cancelRemoval = () => {
     if (blockedSelection) {
@@ -225,7 +213,9 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, secon
     if (marks.some(mark => mark.effect === selectedEffect && cellsOf(piece).some(cell => same(cell, mark.position)))) setSelectedEffect(null)
     setPlacements(next)
     setSelected(piece.materialId)
-    if (piece.materialId === modifierId || piece.materialId === secondaryMaterialId) setTurns(piece.turns)
+    if (piece.materialId === modifierId || piece.materialId === secondaryMaterialId) {
+      setTurnsByMaterial(current => ({ ...current, [piece.materialId]: piece.turns }))
+    }
     setMessage('')
   }
 
@@ -366,7 +356,7 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, secon
   const rotate = (materialId: string) => {
     if (placements.some(piece => piece.materialId === materialId) || dragRef.current) return
     setSelected(materialId)
-    setTurns(current => (current + 1) % 4)
+    setTurnsByMaterial(current => ({ ...current, [materialId]: ((current[materialId] ?? 0) + 1) % 4 }))
     setMessage('')
   }
 
@@ -396,7 +386,7 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, secon
                   } else if (piece) {
                     returnToTray(piece)
                   } else if (selected) {
-                    place({ materialId: selected, anchor: point, turns: selected === modifierId || selected === secondaryMaterialId ? turns : 0 })
+                    place({ materialId: selected, anchor: point, turns: turnsByMaterial[selected] ?? 0 })
                   }
                 }
                 return (
@@ -419,10 +409,10 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, secon
                 const large = piece.materialId === modifierId
                 const double = piece.materialId === secondaryMaterialId
                 const style: CSSProperties & { '--rune-glow': string } = {
-                  left: `calc(${bounds.x} * (var(--rune-cell) + var(--rune-gap)))`,
-                  top: `calc(${bounds.y} * (var(--rune-cell) + var(--rune-gap)))`,
-                  width: `calc(${bounds.width} * var(--rune-cell) + ${bounds.width - 1} * var(--rune-gap))`,
-                  height: `calc(${bounds.height} * var(--rune-cell) + ${bounds.height - 1} * var(--rune-gap))`,
+                  left: `calc(${bounds.x} * (var(--rune-cell) + var(--rune-gap)) + 0.04 * var(--rune-cell))`,
+                  top: `calc(${bounds.y} * (var(--rune-cell) + var(--rune-gap)) + 0.04 * var(--rune-cell))`,
+                  width: `calc(${bounds.width - 0.08} * var(--rune-cell) + ${bounds.width - 1} * var(--rune-gap))`,
+                  height: `calc(${bounds.height - 0.08} * var(--rune-cell) + ${bounds.height - 1} * var(--rune-gap))`,
                   '--rune-glow': MATERIAL_COLOR_STOPS[piece.materialId][0],
                 }
                 return (
@@ -513,7 +503,7 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, secon
             const large = id === modifierId
             const double = id === secondaryMaterialId
             const existing = placements.find(entry => entry.materialId === id)
-            const piece = { materialId: id, anchor: [0, 0] as RunePoint, turns: existing?.turns ?? (large || double ? turns : 0) }
+            const piece = { materialId: id, anchor: [0, 0] as RunePoint, turns: existing?.turns ?? turnsByMaterial[id] ?? 0 }
             const bounds = boundsOf(piece, modifierId, leaderShape, secondaryMaterialId)
             const placed = Boolean(existing)
             const onTap = () => {
@@ -545,7 +535,23 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, secon
           })}
         </div>
         <div className="rune-footer">
-          <p className="rune-message" role="status">{footerStatus}</p>
+          <div className="rune-message" role="status">
+            <div className="rune-status-line">
+              필수: {displayedMark
+                ? <><strong>{RUNE_EFFECT_NAMES[displayedMark.effect]} 각인</strong> {chosenMark ? '완료' : '필요'}</>
+                : coveredMarks.length > 1 ? '각인 선택 필요' : '각인 덮기 필요'}, {frameMark
+                ? <><strong>{STONE_FRAMES[frameMark.frame].name} 틀</strong> {frameCovered ? '완료' : '필요'}</>
+                : '틀 없음'}
+            </div>
+            <div className="rune-status-line">
+              선택: {ornament
+                ? <><strong>{STONE_ORNAMENTS[ornament.kind].name} 장식</strong> {ornamentCovered ? '획득' : '미획득'}</>
+                : '장식 없음'}, {powder
+                ? <><strong>가루 {powder.amount}%</strong> {powderCovered ? '획득' : '미획득'}</>
+                : '가루 없음'} · 연결 ({getRuneConnectionScore(board)}점)
+            </div>
+            {message && <div>{message}</div>}
+          </div>
           <CraftActionButton disabled={!complete} onClick={() => onContinue(board)}>솥으로 옮기기</CraftActionButton>
         </div>
       </main>

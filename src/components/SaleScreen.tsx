@@ -173,6 +173,11 @@ export default function SaleScreen() {
       setReaction({ expression: 'idle', speech, tone: 'neutral' })
     }
   }, [selectedId, selectedChapterLetter, buyerId, Boolean(selected), relationships, chapterOne.phase])
+  useEffect(() => {
+    if (selectedChapterLetter) {
+      setReaction({ expression: 'interest', speech: '편지의 봉인과 표식을 살펴볼게요.', tone: 'neutral' })
+    }
+  }, [selectedChapterLetter])
   const askAboutChapterLetter = () => {
     if (displayBuyer !== 'serena' && displayBuyer !== 'edwin') return
     const alreadyAsked = displayBuyer === 'serena' ? chapterOne.serenaClue : chapterOne.edwinClue
@@ -249,13 +254,16 @@ export default function SaleScreen() {
           <div className="sale-actions"><button type="button" onClick={finishExpiredAppraisals}>가격표 저장 다시 시도</button></div>
         </div>}
         <div ref={targetRef} className="trade-stone-target" aria-hidden />
-        {selectedChapterLetter && chapterLetterAvailable ? <div className="sale-placed-stone sale-placed-letter" role="group" aria-label="감정대에 올려둔 숲속에서 발견한 편지">
-          <div className="sale-letter-paper">
-            <img src={asset('assets/particle/post_icon.png')} alt="" draggable={false} />
-            <span>숲속의 편지</span>
+        {selectedChapterLetter && chapterLetterAvailable ? <div
+          className={`sale-placed-stone sale-placed-letter ${letterZoomOpen ? 'is-inspecting' : ''}`}
+          role="group" aria-label="감정대에 올려둔 숲속에서 발견한 편지"
+          onKeyDown={event => { if (event.key === 'Escape') setLetterZoomOpen(false) }}>
+          <div className="sale-stone-landing">
+            <img className="sale-letter-image" src={asset('assets/particle/post_icon.png')} alt="" draggable={false} />
           </div>
-          <button type="button" className="sale-letter-zoom" aria-label="편지 확대해서 보기" onClick={() => setLetterZoomOpen(true)}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5" /></svg>
+          <button type="button" className="sale-magnifier" aria-label={letterZoomOpen ? '편지 확대 닫기' : '편지 확대해서 보기'}
+            aria-expanded={letterZoomOpen} onClick={() => setLetterZoomOpen(value => !value)}>
+            <img src={asset('assets/particle/magnific-point.png')} alt="" draggable={false} />
           </button>
         </div>
           : selected ? <AppraiseStone key={selected[0]} id={selected[0]} item={selected[1]} ready={ready} onReaction={setReaction}
@@ -277,28 +285,17 @@ export default function SaleScreen() {
           <TradeStoneBag items={stones}
             selectedId={selected?.[0] ?? (selectedChapterLetter ? CHAPTER_ONE_LETTER_ID : null)}
             appraisals={appraisals} targetRef={targetRef} reservedId={reservedId} disabled={pendingAppraisal}
-            onSelect={id => { setSelectedChapterLetter(false); setSelectedId(id) }}
-            storyLetter={chapterLetterAvailable} selectedStoryLetter={selectedChapterLetter}
+            onSelect={id => { setSelectedChapterLetter(false); setLetterZoomOpen(false); setSelectedId(id) }}
+            storyLetter={chapterLetterAvailable}
             onSelectStoryLetter={() => {
-              setSelectedId(null)
-              setSelectedChapterLetter(value => !value)
+              setSelectedChapterLetter(true)
+              setLetterZoomOpen(false)
               setChapterError('')
-              setReaction({ expression: 'interest', speech: '편지의 봉인과 표식을 살펴볼게요.', tone: 'neutral' })
+              setSelectedId(null)
             }} />
         </div>
       </section>
     </main>
-    {letterZoomOpen && <div className="sale-letter-zoom-overlay" role="dialog" aria-modal="true" aria-labelledby="sale-letter-zoom-title"
-      onClick={() => setLetterZoomOpen(false)} onKeyDown={event => { if (event.key === 'Escape') setLetterZoomOpen(false) }}>
-      <section className="sale-letter-zoom-panel" onClick={event => event.stopPropagation()}>
-        <button type="button" aria-label="편지 확대 닫기" className="sale-letter-zoom-close" onClick={() => setLetterZoomOpen(false)}>×</button>
-        <h2 id="sale-letter-zoom-title">숲속에서 발견한 편지</h2>
-        <div className="sale-letter-zoom-paper">
-          <img src={asset('assets/particle/post_icon.png')} alt="" draggable={false} />
-          <p>받는 사람의 이름은 보이지 않습니다.<br />봉인과 낯선 표식이 남아 있습니다.</p>
-        </div>
-      </section>
-    </div>}
     <PreferenceDiscoveryToast notice={preferenceNotice} />
   </div>
 }

@@ -44,7 +44,7 @@ export function StonePriceTag({ appraisal, inBag = false, rarity }: {
 }
 
 export default function TradeStoneBag({ items, selectedId, appraisals, targetRef, onSelect, reservedId, disabled = false, showBackground = true,
-  storyLetter = false, selectedStoryLetter = false, onSelectStoryLetter }: {
+  storyLetter = false, onSelectStoryLetter }: {
   items: [string, CraftedItemDef][]
   selectedId: string | null
   appraisals: Record<string, StoneAppraisal>
@@ -54,7 +54,6 @@ export default function TradeStoneBag({ items, selectedId, appraisals, targetRef
   disabled?: boolean
   showBackground?: boolean
   storyLetter?: boolean
-  selectedStoryLetter?: boolean
   onSelectStoryLetter?: () => void
 }) {
   const [page, setPage] = useState(0)
@@ -93,7 +92,7 @@ export default function TradeStoneBag({ items, selectedId, appraisals, targetRef
   }, [selectedId, items, storyLetter])
 
   useEffect(() => {
-    if (!selectedId || !items.some(([id]) => id === selectedId)) { lastPlacedId.current = null; return }
+    if (!selectedId || (selectedId !== CHAPTER_ONE_LETTER_ID && !items.some(([id]) => id === selectedId))) { lastPlacedId.current = null; return }
     if (lastPlacedId.current === selectedId) return
     lastPlacedId.current = selectedId
     playStoneDropSound()
@@ -111,17 +110,20 @@ export default function TradeStoneBag({ items, selectedId, appraisals, targetRef
     return () => target?.classList.remove('is-target')
   }, [dragVisual, targetRef])
 
+  const select = (id: string) => {
+    if (id === CHAPTER_ONE_LETTER_ID) onSelectStoryLetter?.()
+    else onSelect(id)
+  }
   const place = (visual: Visual) => {
     if (flying.current || visual.id === selectedId || disabled || visual.id === reservedId) return
     const target = targetRef.current?.getBoundingClientRect()
-    if (!target || reducedMotion) { onSelect(visual.id); return }
+    if (!target || reducedMotion) { select(visual.id); return }
     flying.current = true
     setFlight({ ...visual, targetX: target.left + target.width / 2, targetY: target.top + target.height / 2, targetSize: target.width })
   }
   const startDrag = (event: PointerEvent<HTMLDivElement>) => {
     if (!event.isPrimary || event.button !== 0 || flying.current) return
     if (!(event.target instanceof Element)) return
-    if (event.target.closest('[data-story-letter]')) return
     const button = event.target.closest<HTMLButtonElement>('[data-stone-id]')
     const id = button?.dataset.stoneId ?? null
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -170,6 +172,7 @@ export default function TradeStoneBag({ items, selectedId, appraisals, targetRef
   }
   const visual = flight ?? dragVisual
   const visualItem = visual && items.find(([id]) => id === visual.id)?.[1]
+  const visualLetter = visual?.id === CHAPTER_ONE_LETTER_ID && storyLetter
 
   return <div className="sale-bag-surface">
     {showBackground && <img className="sale-bag-background" src={asset('assets/background/sell_back.png')} alt="" draggable={false} />}
@@ -197,10 +200,15 @@ export default function TradeStoneBag({ items, selectedId, appraisals, targetRef
               {id === reservedId ? <span className="sale-bag-locked">경매 진행 중</span> : <StonePriceTag appraisal={appraisals[id]} inBag />}
             </button>)}
             {storyLetter && Math.floor(items.length / 3) === index && Math.abs(index - currentPage) <= 1
-              && <button type="button" data-story-letter aria-pressed={selectedStoryLetter} aria-label="숲속에서 발견한 편지"
+              && <button type="button" data-stone-id={CHAPTER_ONE_LETTER_ID} aria-pressed={selectedId === CHAPTER_ONE_LETTER_ID} aria-label="숲속에서 발견한 편지"
                 disabled={disabled} data-suppress-tap-sfx="true" draggable={false} tabIndex={index === currentPage ? 0 : -1}
-                className={`sale-bag-item is-story-letter ${selectedStoryLetter ? 'is-selected' : ''}`}
-                onClick={() => onSelectStoryLetter?.()}>
+                className={`sale-bag-item is-story-letter ${dragVisual?.id === CHAPTER_ONE_LETTER_ID ? 'is-dragging' : ''}`}
+                onClick={event => {
+                  if (event.detail !== 0) return
+                  const icon = event.currentTarget.querySelector('.sale-bag-icon')?.getBoundingClientRect()
+                  if (icon) place({ id: CHAPTER_ONE_LETTER_ID, x: icon.left + icon.width / 2, y: icon.top + icon.height / 2, size: icon.width })
+                  else select(CHAPTER_ONE_LETTER_ID)
+                }}>
                 <span className="sale-bag-icon"><img src={asset('assets/particle/post_icon.png')} alt="" draggable={false} /></span>
                 <span>숲속의 편지</span>
               </button>}
@@ -213,16 +221,18 @@ export default function TradeStoneBag({ items, selectedId, appraisals, targetRef
       {storyLetter && <span className="sr-only">숲속에서 발견한 편지가 마법석 가방에 들어 있어요.</span>}
       {items.length === 0 && !storyLetter && <p className="trade-bag-empty">가방에 마법석이 없어요.</p>}
     </section>
-    {visual && visualItem && createPortal(flight
+    {visual && (visualItem || visualLetter) && createPortal(flight
       ? <motion.div className="sale-drag-stone" aria-hidden
         initial={{ left: flight.x, top: flight.y, width: flight.size }}
         animate={{ left: flight.targetX, top: flight.targetY, width: flight.targetSize }}
         transition={{ duration: 0.38, ease: 'easeInOut' }}
-        onAnimationComplete={() => { flying.current = false; setFlight(null); onSelect(flight.id) }}>
-        <TradeStoneIcon item={visualItem} className="h-full w-full" />
+        onAnimationComplete={() => { flying.current = false; setFlight(null); select(flight.id) }}>
+        {visualItem ? <TradeStoneIcon item={visualItem} className="h-full w-full" />
+          : <img className="sale-letter-image" src={asset('assets/particle/post_icon.png')} alt="" draggable={false} />}
       </motion.div>
       : <div className="sale-drag-stone" aria-hidden style={{ left: visual.x, top: visual.y, width: visual.size }}>
-        <TradeStoneIcon item={visualItem} className="h-full w-full" />
+        {visualItem ? <TradeStoneIcon item={visualItem} className="h-full w-full" />
+          : <img className="sale-letter-image" src={asset('assets/particle/post_icon.png')} alt="" draggable={false} />}
       </div>, document.body)}
   </div>
 }

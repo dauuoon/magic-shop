@@ -208,14 +208,11 @@ body:has(.craft-stir-screen) .dev-remote-editor {
 }
 
 .rune-placed-image {
-  --rune-scale: 0.92;
   position: absolute;
   z-index: 1;
   pointer-events: none;
   filter: drop-shadow(3px 5px 3px #100817aa) drop-shadow(0 0 4px var(--rune-glow));
-  transform: scale(var(--rune-scale));
 }
-.rune-placed-image.is-large { --rune-scale: 0.97; }
 
 .rune-piece-art {
   position: relative;
@@ -263,8 +260,8 @@ body:has(.craft-stir-screen) .dev-remote-editor {
 .rune-placed-image.is-landing { animation: rune-land 280ms ease-out; }
 @keyframes rune-land {
   0% { transform: translateY(-7px) scale(1); }
-  70% { transform: translateY(1px) scale(calc(var(--rune-scale) * 0.98)); }
-  100% { transform: translateY(0) scale(var(--rune-scale)); }
+  70% { transform: translateY(1px) scale(0.98); }
+  100% { transform: translateY(0) scale(1); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -329,8 +326,8 @@ body:has(.craft-stir-screen) .dev-remote-editor {
   pointer-events: none;
 }
 .rune-frame-mark img {
-  width: 78%;
-  height: 78%;
+  width: 52%;
+  height: 52%;
   object-fit: contain;
   filter: brightness(0) invert(1) drop-shadow(0 0 4px #ffe09a);
   opacity: .38;
@@ -389,7 +386,8 @@ body:has(.craft-stir-screen) .dev-remote-editor {
 .rune-card-image.is-double { width: calc(var(--rune-mini) * 2); }
 .rune-card-image.is-hidden { visibility: hidden; }
 .rune-ratio { color: #e0c3c6; font-size: 13px; }
-.rune-message { min-height: 24px; padding: 5px 0; color: #f5c2c7; font-size: 12px; text-align: center; }
+.rune-message { width: 100%; min-height: 24px; padding: 5px 4px; color: #f5c2c7; font-size: clamp(10px, 3vw, 12px); line-height: 1.5; text-align: center; }
+.rune-status-line strong { font-weight: 700; }
 
 .rune-footer {
   display: flex;
@@ -397,4 +395,5 @@ body:has(.craft-stir-screen) .dev-remote-editor {
   flex-shrink: 0;
   flex-direction: column;
   align-items: center;
+  gap: 6px;
 }

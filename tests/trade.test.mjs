@@ -668,6 +668,21 @@ test('both trade bags center one-page items and paginate only when needed', asyn
   }
 })
 
+test('the chapter letter uses the same selectable bag item as a stone', async () => {
+  await withStore({}, async ({ vite }) => {
+    const { default: Bag, CHAPTER_ONE_LETTER_ID } = await vite.ssrLoadModule('/src/components/TradeStoneBag.tsx')
+    for (const selectedId of [null, CHAPTER_ONE_LETTER_ID]) {
+      const html = renderToStaticMarkup(React.createElement(Bag, {
+        items: [], selectedId, appraisals: {}, targetRef: { current: null }, onSelect() {},
+        storyLetter: true, onSelectStoryLetter() {},
+      }))
+      assert.match(html, new RegExp(`data-stone-id="${CHAPTER_ONE_LETTER_ID}" aria-pressed="${selectedId !== null}"`))
+      assert.match(html, /class="sale-bag-item is-story-letter /)
+      assert.doesNotMatch(html, /is-selected|data-story-letter/)
+    }
+  })
+})
+
 test('completed appraisal tags show the correct rarity sprite without hiding the one-line price', async () => {
   for (const [rarity, label] of [['common', '일반'], ['rare', '레어'], ['epic', '에픽'], ['legendary', '전설']]) {
     await withStore({
@@ -996,11 +1011,11 @@ test('a last-call leader change saves before settlement and preserves the winnin
     const auction = store.getState().auction
     store.setState({ auction: { ...auction, active: { ...auction.active, phase: 'waiting',
       bids: [{ participantId: 'heart', amount: 100 }],
-      participants: [{ id: 'glow', name: '룬', preference: '', kind: 'frame', value: 'rounded', baseMultiplier: 2, bonusMultiplier: 0 }],
+      participants: [{ id: 'glow', name: '룬', preference: '', kind: 'frame', value: 'rounded', baseMultiplier: 0.9, bonusMultiplier: 0 }],
     } } })
     const active = store.getState().auction.active
     const bid = getUpcomingAuctionBid(store.getState().craftedItems[id(1)], active, 'extra')
-    assert.deepEqual(bid, { participantId: 'glow', amount: 105 })
+    assert.equal(bid, null)
     const values = [0, 0]
     const finalCall = rollAuctionFinalCall(store.getState().craftedItems[id(1)], active, () => values.shift() ?? 0)
     assert.equal(finalCall.outcome, 'greatSuccess')
@@ -1452,7 +1467,7 @@ test('appraiser codex detail uses idle portrait and heart relationship status', 
     assert.match(html, /말풍선 소통 \(0\/3\)/)
     assert.match(html, /관계 단계: 어색함/)
     assert.ok(html.indexOf('관계 단계: 어색함') < html.indexOf('appraiser-idle-sprite is-edwin'))
-    assert.doesNotMatch(html, /만나지 못함|친숙함|단골/)
+    assert.doesNotMatch(html, /잘 모름|친숙함|단골/)
     assert.match(html, /마법석을 세심하게 살펴보는 감정사 에드윈입니다/)
     assert.match(html, /· 발견한 취향 ·/)
     assert.equal((html.match(/aria-label="아직 발견하지 못한 취향"/g) ?? []).length, 9)
@@ -2232,7 +2247,7 @@ test('extra calls are limited to one and empty responses preserve the stone', as
       store.setState({ auction: { ...second, active: { ...second.active, phase: 'waiting', participants: [] } } })
       Math.random = () => 2 / 3
       store.getState().callAuctionBid()
-      assert.equal(store.getState().auction.active.extraBidOutcome, 'failure')
+      assert.equal(store.getState().auction.active.extraBidOutcome, 'none')
       store.getState().settleAuction()
       assert.equal(store.getState().inventory[id(2)], 1)
       assert.equal(store.getState().coins, 180)
@@ -2242,7 +2257,7 @@ test('extra calls are limited to one and empty responses preserve the stone', as
   })
 })
 
-test('final-call outcomes have equal thirds, apply their requested increase ranges, and respect bidder limits', async () => {
+test('successful final calls always create a bid even above bidder limits', async () => {
   await withStore({}, async ({ vite }) => {
     const { rollAuctionFinalCall } = await vite.ssrLoadModule('/src/data/trade.ts')
     const item = stone(id(1))
@@ -2258,14 +2273,68 @@ test('final-call outcomes have equal thirds, apply their requested increase rang
     assert.deepEqual(slight, { outcome: 'slightSuccess', increase: 40, bid: { participantId: 'glow', amount: 140 } })
     const failure = rollAuctionFinalCall(item, auction, sequence([2 / 3]))
     assert.deepEqual(failure, { outcome: 'failure', increase: 0, bid: null })
-    const capped = rollAuctionFinalCall(item, {
-      ...auction,
-      participants: [{ ...auction.participants[0], baseMultiplier: 0.9 }],
-    }, sequence([0, 0]))
-    assert.equal(capped.outcome, 'greatSuccess')
-    assert.equal(capped.increase, 80)
-    assert.equal(capped.bid, null)
+    const capped = { ...auction, participants: [{ ...auction.participants[0], baseMultiplier: 0.1 }] }
+    assert.deepEqual(rollAuctionFinalCall(item, capped, sequence([0, 0])),
+      { outcome: 'greatSuccess', increase: 80, bid: { participantId: 'glow', amount: 180 } })
+    assert.deepEqual(rollAuctionFinalCall(item, capped, sequence([1 / 3, 0])),
+      { outcome: 'slightSuccess', increase: 5, bid: { participantId: 'glow', amount: 105 } })
+    const onlyLeader = { ...capped, participants: [{ ...capped.participants[0], id: 'heart' }] }
+    assert.deepEqual(rollAuctionFinalCall(item, onlyLeader, sequence([0, 0])).bid, { participantId: 'heart', amount: 180 })
+    assert.deepEqual(rollAuctionFinalCall(item, { ...capped, bids: [{ participantId: 'heart', amount: 60 }] },
+      sequence([1 / 3, 0])).bid, { participantId: 'glow', amount: 105 })
+    assert.deepEqual(rollAuctionFinalCall(item, { ...auction, participants: [] }, sequence([0])),
+      { outcome: 'none', increase: 0, bid: null })
   })
+})
+
+test('a slight-success bid above the budget is saved and settled at the new price', async () => {
+  const active = {
+    version: 4, itemId: id(1), appraisal: 100, opening: 100, minimum: 100, gaugeMaximum: 200,
+    participants: [{ id: 'glow', name: '룬', preference: '', kind: 'frame', value: 'rounded', baseMultiplier: 0.1, bonusMultiplier: 0 }],
+    bids: [{ participantId: 'glow', amount: 100 }], phase: 'waiting', extraBidOutcome: null,
+    result: { winnerId: null, price: 0 }, status: 'pending', ticketUsed: true,
+  }
+  await withStore({
+    inventory: { [id(1)]: 1 }, craftedItems: { [id(1)]: stone(id(1)) },
+    stoneAppraisals: { [id(1)]: completed(100) }, auction: { ...auctionState(0), active },
+  }, async ({ store, reload }) => {
+    const originalRandom = Math.random
+    const rolls = [1 / 3, 0]
+    try {
+      Math.random = () => rolls.shift() ?? 0
+      assert.equal(store.getState().callAuctionBid('value').ok, true)
+    } finally { Math.random = originalRandom }
+    assert.equal(store.getState().auction.active.extraBidOutcome, 'slightSuccess')
+    assert.equal(store.getState().auction.active.extraBidAccepted, true)
+    const restored = (await reload()).store
+    assert.deepEqual(restored.getState().auction.active.bids.at(-1), { participantId: 'glow', amount: 105 })
+    assert.equal(restored.getState().settleAuction().ok, true)
+    assert.deepEqual(restored.getState().auction.active.result, { winnerId: 'glow', price: 105 })
+  })
+})
+
+test('final-call dialogue expresses reactions without announcing outcome labels or repeating the choice', async () => {
+  for (const outcome of ['greatSuccess', 'slightSuccess', 'failure', 'none']) {
+    const active = {
+      version: 4, itemId: id(1), appraisal: 100, opening: 100, minimum: 100, gaugeMaximum: 200,
+      participants: [{ id: 'heart', name: '미라', preference: '', kind: 'frame', value: 'classic', baseMultiplier: 0.9, bonusMultiplier: 0 }],
+      bids: [{ participantId: 'heart', amount: 120 }], phase: 'waiting', extraBidOutcome: outcome,
+      extraBidChoice: 'value', extraBidAccepted: outcome === 'greatSuccess' || outcome === 'slightSuccess',
+      result: { winnerId: null, price: 0 }, status: 'pending', ticketUsed: true,
+    }
+    await withStore({
+      inventory: { [id(1)]: 1 }, craftedItems: { [id(1)]: stone(id(1)) },
+      stoneAppraisals: { [id(1)]: completed(100) }, auction: { ...auctionState(0), active },
+    }, async ({ vite }) => {
+      const { default: Screen } = await vite.ssrLoadModule('/src/components/AuctionScreen.tsx')
+      const html = renderToStaticMarkup(React.createElement(Screen))
+      const bubble = html.match(/<p class="auction-bubble[^"]*"[^>]*>(.*?)<\/p>/)?.[1]
+      assert.ok(bubble)
+      assert.doesNotMatch(bubble, /대성공|성공|실패|응찰한 사람이 없|가치를 알아봐 주세요/)
+      if (outcome === 'failure') assert.match(bubble, /마음에 들지만/)
+      if (outcome === 'none') assert.match(bubble, /인연이 닿지 않았네요/)
+    })
+  }
 })
 
 test('legacy pending auctions preserve bids, predetermined results and previously consumed tickets', async () => {

@@ -1,20 +1,23 @@
 .next-day-button {
   position: relative;
   isolation: isolate;
-  overflow: hidden;
-  border-color: #e0bd67;
-  background: radial-gradient(circle at 35% 18%, #e6c36b 0%, #bd9238 31%, #8c6320 69%, #4b3216 100%);
-  box-shadow: inset 0 2px 7px rgba(255, 225, 142, .28), 0 0 18px rgba(194, 145, 43, .35), 0 4px 12px rgba(0, 0, 0, .4);
+  border: 0;
+  background-color: transparent;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, .45)) drop-shadow(0 0 8px rgba(255, 215, 72, .65));
 }
 
 .next-day-button::before {
   position: absolute;
   z-index: 0;
-  inset: -50%;
+  inset: 9%;
+  border-radius: 50%;
   content: '';
-  background: linear-gradient(115deg, transparent 37%, rgba(255, 246, 204, .04) 43%, rgba(255, 245, 195, .58) 50%, rgba(255, 222, 142, .12) 57%, transparent 63%);
+  background: linear-gradient(115deg, transparent 37%, rgba(255, 246, 204, .04) 43%, rgba(255, 245, 195, .4) 50%, rgba(255, 222, 142, .12) 57%, transparent 63%);
+  background-size: 300% 100%;
   opacity: 0;
-  transform: translateX(-115%) rotate(24deg);
   animation: next-day-shimmer 4.2s ease-in-out infinite;
   pointer-events: none;
 }
@@ -25,9 +28,9 @@
 }
 
 @keyframes next-day-shimmer {
-  0%, 65% { opacity: 0; transform: translateX(-115%) rotate(24deg); }
+  0%, 65% { opacity: 0; background-position: 100% 0; }
   72% { opacity: .85; }
-  88%, 100% { opacity: 0; transform: translateX(115%) rotate(24deg); }
+  88%, 100% { opacity: 0; background-position: 0 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

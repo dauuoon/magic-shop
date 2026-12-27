@@ -16,7 +16,7 @@ export type RuneFrameMark = { position: RunePoint; frame: StoneFrame }
 export type RunePowderMark = { position: RunePoint; amount: 10 | 30 | 60 | 90; type?: GlowType }
 export type RuneBoard = { size: number; placements: RunePlacement[]; effects: RuneEffect[]; paths: RunePath[]; version?: 2 | 3 | 4 | 5 | 6 | 7; leaderId?: string; leaderShape?: RuneLeaderShape; secondaryId?: string; mark?: RuneMark; frameMark?: RuneFrameMark; openCells?: RunePoint[]; ornamentMark?: RuneOrnamentMark | null; ornament?: StoneOrnament; powderMark?: RunePowderMark | null; powderAmount?: RunePowderMark['amount'] }
 export type RunePuzzle = { size: 3 | 4; openCells: RunePoint[]; marks: [RuneMark]; frameMark?: RuneFrameMark; ornament: RuneOrnamentMark | null; powder?: RunePowderMark | null }
-export const RUNE_PUZZLE_SETTINGS = { ornamentOnly: .3, powderOnly: .3, both: .3, rotationNeededAmongBoth: .3, blockedCellCost: 50 } as const
+export const RUNE_PUZZLE_SETTINGS = { ornamentOnly: .3, powderOnly: .3, both: .3, rotationNeededAmongBoth: .3, blockedCellCost: 30 } as const
 export const RUNE_EFFECT_NAMES: Record<RuneEffect, string> = { glow: '광채', ward: '보호', stable: '안정' }
 export function formatRuneEffects(board: RuneBoard): string {
   return [...board.effects.map(effect => RUNE_EFFECT_NAMES[effect]), ...(board.paths.length ? ['공명'] : [])].join(' · ') || '발현된 효과 없음'
