@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import { motion, useReducedMotion } from 'framer-motion'
 import type { CraftedItemDef } from '../data/itemCrafting'
 import { getStoneDisplayName } from '../data/trade'
+import { CHAPTER_ONE_LETTER_IMAGE } from '../data/chapterOne'
 import { SPIRIT_RARITY_TOKENS } from '../data/rarity'
 import type { SpiritRarity } from '../types/game'
 import type { StoneAppraisal } from '../data/trade'
@@ -209,7 +210,7 @@ export default function TradeStoneBag({ items, selectedId, appraisals, targetRef
                   if (icon) place({ id: CHAPTER_ONE_LETTER_ID, x: icon.left + icon.width / 2, y: icon.top + icon.height / 2, size: icon.width })
                   else select(CHAPTER_ONE_LETTER_ID)
                 }}>
-                <span className="sale-bag-icon"><img src={asset('assets/particle/post_icon.png')} alt="" draggable={false} /></span>
+                <span className="sale-bag-icon"><img src={asset(CHAPTER_ONE_LETTER_IMAGE)} alt="" draggable={false} /></span>
                 <span>숲속의 편지</span>
               </button>}
           </div>)}
@@ -228,11 +229,11 @@ export default function TradeStoneBag({ items, selectedId, appraisals, targetRef
         transition={{ duration: 0.38, ease: 'easeInOut' }}
         onAnimationComplete={() => { flying.current = false; setFlight(null); select(flight.id) }}>
         {visualItem ? <TradeStoneIcon item={visualItem} className="h-full w-full" />
-          : <img className="sale-letter-image" src={asset('assets/particle/post_icon.png')} alt="" draggable={false} />}
+          : <img className="sale-letter-image" src={asset(CHAPTER_ONE_LETTER_IMAGE)} alt="" draggable={false} />}
       </motion.div>
       : <div className="sale-drag-stone" aria-hidden style={{ left: visual.x, top: visual.y, width: visual.size }}>
         {visualItem ? <TradeStoneIcon item={visualItem} className="h-full w-full" />
-          : <img className="sale-letter-image" src={asset('assets/particle/post_icon.png')} alt="" draggable={false} />}
+          : <img className="sale-letter-image" src={asset(CHAPTER_ONE_LETTER_IMAGE)} alt="" draggable={false} />}
       </div>, document.body)}
   </div>
 }

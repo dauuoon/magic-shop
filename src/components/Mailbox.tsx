@@ -9,6 +9,7 @@ import { ROWEN } from '../data/rowen'
 import { CRAFTING_MATERIALS } from '../data/items'
 import { MAIL_MAX_LENGTH, MAIL_POSTAGE, mailSendBlock, personGiftLabel } from '../data/mail'
 import useAppStore from '../lib/store'
+import { playMailboxSound } from '../lib/mailboxSound'
 import CraftedItemIcon from './CraftedItemIcon'
 import BidderIdleSprite from './BidderIdleSprite'
 import GoldAmount from './GoldAmount'
@@ -17,15 +18,6 @@ import './Mailbox.css'
 
 export const personName = (person: PersonId) => person === 'rowen' ? ROWEN.name
   : isBidderId(person) ? getBidder(person).name : BUYERS[person].name
-
-export function playMailboxSound(sound: 'paper' | 'send' | 'merchant_open') {
-  try {
-    const audio = new Audio(`${import.meta.env.BASE_URL}assets/sound/${sound}.mp3`)
-    void audio.play().catch((error: unknown) => console.warn('우편 효과음을 재생하지 못했습니다.', error))
-  } catch (error) {
-    console.warn('우편 효과음을 재생하지 못했습니다.', error)
-  }
-}
 
 function PersonPortrait({ person }: { person: PersonId }) {
   return <span className="mail-person-portrait" aria-hidden="true">

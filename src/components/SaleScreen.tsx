@@ -6,6 +6,7 @@ import type { CraftedItemDef } from '../data/itemCrafting'
 import { BUYERS, getOwnedTradeStones, TRADE_SETTINGS } from '../data/trade'
 import type { AppraisalChoice, BuyerFeature, BuyerId, StoneAppraisal } from '../data/trade'
 import { CRAFTING_MATERIALS } from '../data/items'
+import { CHAPTER_ONE_LETTER_IMAGE } from '../data/chapterOne'
 import { APPRAISER_IDS, getAppraiserClue } from '../data/appraiserRelationships'
 import type { PreferenceDiscovery } from '../data/appraiserRelationships'
 import { RUNE_EFFECT_NAMES } from '../lib/runeBoard'
@@ -20,6 +21,8 @@ import TopBar from './TopBar'
 import AppraiserAffinityHearts from './AppraiserAffinityHearts'
 import PreferenceDiscoveryToast from './PreferenceDiscoveryToast'
 import type { PreferenceNotice } from './PreferenceDiscoveryToast'
+import ChapterOneScene from './ChapterOneScene'
+import type { ChapterOneSceneFrame } from './ChapterOneScene'
 import './AppraiserIdleSprite.css'
 import './SaleScreen.css'
 
@@ -29,8 +32,10 @@ type Reaction = { expression: Expression; speech: string; tone: 'neutral' | 'pos
 const expressionNames: Record<Expression, string> = {
   idle: '기본', focus: '감정 집중', interest: '흥미', accepted: '감정 성공', rejected: '감정 완료',
 }
-const SERENA_CHAPTER_CLUE = '봉인은 깨지지 않았어요. 별 재료를 중심으로 만든 마법석을 가까이 대면 반응할 것 같아요.'
-const EDWIN_CHAPTER_CLUE = '장식 문양이 아니라 방향 표식입니다. 별 재료가 중심이 되도록 만들고, 숲의 우편함에 가져가 보세요.'
+const SERENA_CHAPTER_CLUE_LINES = ['봉인은 깨지지 않았어요.', '별 재료를 중심으로 만든 마법석을', '가까이 대면 반응할 것 같아요.']
+const EDWIN_CHAPTER_CLUE_LINES = ['장식 문양이 아니라 방향 표식입니다.', '별 재료가 중심이 되도록 만들고,', '숲의 우편함에 가져가 보세요.']
+const SERENA_CHAPTER_CLUE = SERENA_CHAPTER_CLUE_LINES.join(' ')
+const EDWIN_CHAPTER_CLUE = EDWIN_CHAPTER_CLUE_LINES.join(' ')
 
 export function getInspectedFeature(x: number, y: number, hasEngraving: boolean, ornament?: { x: number; y: number }): Exclude<BuyerFeature, 'material' | 'powder'> | null {
   if (ornament && Math.hypot(x - ornament.x, y - ornament.y) <= .14) return 'ornament'
@@ -91,6 +96,7 @@ export default function SaleScreen() {
   const [chapterError, setChapterError] = useState('')
   const [selectedChapterLetter, setSelectedChapterLetter] = useState(false)
   const [letterZoomOpen, setLetterZoomOpen] = useState(false)
+  const [chapterScene, setChapterScene] = useState<ChapterOneSceneFrame | null>(null)
   const [preferenceNotice, setPreferenceNotice] = useState<PreferenceNotice | null>(null)
   const [reaction, setReaction] = useState<Reaction>({ expression: 'idle', speech: getAppraiserClue(buyerId, relationships[buyerId]), tone: 'neutral' })
   const [sceneHeight, setSceneHeight] = useState(SCENE_DESIGN_HEIGHT)
@@ -188,7 +194,11 @@ export default function SaleScreen() {
       return
     }
     setChapterError('')
-    setReaction({ expression: 'interest', speech: displayBuyer === 'serena' ? SERENA_CHAPTER_CLUE : EDWIN_CHAPTER_CLUE, tone: 'positive' })
+    const clue = displayBuyer === 'serena' ? SERENA_CHAPTER_CLUE : EDWIN_CHAPTER_CLUE
+    setReaction({ expression: 'interest', speech: clue, tone: 'positive' })
+    setChapterScene({ image: 'stamp.png', alt: '별과 바람이 새겨진 편지 봉인',
+      speaker: BUYERS[displayBuyer].name, speakerId: displayBuyer,
+      dialogue: (displayBuyer === 'serena' ? SERENA_CHAPTER_CLUE_LINES : EDWIN_CHAPTER_CLUE_LINES).join('\n') })
   }
   const finishExpiredAppraisals = () => {
     setExpiryError('')
@@ -259,7 +269,7 @@ export default function SaleScreen() {
           role="group" aria-label="감정대에 올려둔 숲속에서 발견한 편지"
           onKeyDown={event => { if (event.key === 'Escape') setLetterZoomOpen(false) }}>
           <div className="sale-stone-landing">
-            <img className="sale-letter-image" src={asset('assets/particle/post_icon.png')} alt="" draggable={false} />
+            <img className="sale-letter-image" src={asset(CHAPTER_ONE_LETTER_IMAGE)} alt="" draggable={false} />
           </div>
           <button type="button" className="sale-magnifier" aria-label={letterZoomOpen ? '편지 확대 닫기' : '편지 확대해서 보기'}
             aria-expanded={letterZoomOpen} onClick={() => setLetterZoomOpen(value => !value)}>
@@ -297,6 +307,8 @@ export default function SaleScreen() {
       </section>
     </main>
     <PreferenceDiscoveryToast notice={preferenceNotice} />
+    {chapterScene && <ChapterOneScene frame={chapterScene} actionLabel="확인"
+      onAdvance={() => setChapterScene(null)} onClose={() => setChapterScene(null)} />}
   </div>
 }
 

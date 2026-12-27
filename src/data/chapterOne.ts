@@ -1,3 +1,5 @@
+export const CHAPTER_ONE_LETTER_IMAGE = 'assets/story/story1/letter-close.png?v=2'
+
 export type ChapterOnePhase = 'notStarted' | 'welcome' | 'request' | 'waiting' | 'intro' | 'clues' | 'craft' | 'delivery' | 'complete'
 
 export type ChapterOneState = {

@@ -18,6 +18,66 @@ const markedBoard = (ids, leaderId) => ({
   paths: [],
 })
 
+test('chapter story scene presents its artwork, dialogue and retry error accessibly', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { default: Scene } = await vite.ssrLoadModule('/src/components/ChapterOneScene.tsx')
+    const html = renderToStaticMarkup(React.createElement(Scene, {
+      frame: { image: 'letter-close-bright.png', alt: '빛나는 봉인', speaker: '로웬', speakerId: 'rowen', dialogue: '봉인이\n빛나요.' },
+      actionLabel: '다시 시도', onAdvance: () => {}, onClose: () => {}, error: '저장하지 못했어요.',
+    }))
+    assert.match(html, /role="dialog"/)
+    assert.match(html, /assets\/story\/story1\/letter-close-bright\.png/)
+    assert.match(html, /alt="빛나는 봉인"/)
+    assert.match(html, /chapter-one-scene-avatar/)
+    assert.match(html, /assets\/character\/auction\/rowen\.png/)
+    assert.match(html, /봉인이\n빛나요\./)
+    assert.match(html, /role="alert"/)
+    assert.match(html, /저장하지 못했어요\./)
+    assert.match(html, /다시 시도/)
+    const letter = renderToStaticMarkup(React.createElement(Scene, {
+      frame: { image: 'letter-open.png', alt: '펼쳐진 편지', speaker: '편지', dialogue: '바람의 협곡에서.' },
+      actionLabel: '다음', onAdvance: () => {}, onClose: () => {},
+    }))
+    assert.doesNotMatch(letter, /chapter-one-scene-avatar/)
+  } finally { await vite.close() }
+})
+
+test('story scene plays one paper sound for each advance or close action', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  const originalAudio = globalThis.Audio
+  const played = []
+  globalThis.Audio = class {
+    constructor(src) { this.src = src }
+    play() { played.push(this.src); return Promise.resolve() }
+  }
+  try {
+    const { default: Scene } = await vite.ssrLoadModule('/src/components/ChapterOneScene.tsx')
+    let advances = 0
+    let closes = 0
+    const scene = Scene({
+      frame: { image: 'letter-open.png', alt: '편지', speaker: '편지', dialogue: '바람의 협곡에서.' },
+      actionLabel: '다음', onAdvance: () => { advances++ }, onClose: () => { closes++ },
+    })
+    const children = React.Children.toArray(scene.props.children)
+    const close = children.find(child => child.props['aria-label'] === '이야기 닫기')
+    const caption = children.find(child => child.props.className === 'chapter-one-scene-caption')
+    const advance = React.Children.toArray(caption.props.children).find(child => child.type === 'button')
+    assert.deepEqual(played, [])
+    for (const button of [advance, close]) {
+      assert.equal(button.props['data-suppress-tap-sfx'], 'true')
+      button.props.onClick()
+    }
+    assert.equal(advances, 1)
+    assert.equal(closes, 1)
+    assert.equal(played.length, 2)
+    assert.ok(played.every(src => src.endsWith('/assets/sound/paper.mp3')))
+  } finally {
+    globalThis.Audio = originalAudio
+    await vite.close()
+  }
+})
+
 test('crafting displays the current chapter guidance on the original request parchment', async () => {
   globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })

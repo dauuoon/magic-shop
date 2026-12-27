@@ -13,9 +13,19 @@ import { getOwnedTradeStones } from '../data/trade'
 import RowenVisit from './RowenVisit'
 import AnimatedNumber from './AnimatedNumber'
 import { playCoinSound } from '../lib/coinSound'
-import Mailbox, { playMailboxSound } from './Mailbox'
+import { playMailboxSound } from '../lib/mailboxSound'
+import Mailbox from './Mailbox'
 import PersonGiftVisit from './PersonGiftVisit'
 import './MainScreen.css'
+
+function playVisitBell() {
+  try {
+    const sound = new Audio(`${import.meta.env.BASE_URL}assets/sound/door-bell.mp3`)
+    void sound.play().catch((error: unknown) => console.warn('방문 벨소리를 재생하지 못했습니다.', error))
+  } catch (error) {
+    console.warn('방문 벨소리를 재생하지 못했습니다.', error)
+  }
+}
 
 export default function MainScreen() {
   const a = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`
@@ -64,6 +74,7 @@ export default function MainScreen() {
   const coinSequence = useRef(0)
   const previousCoins = useRef(coins)
   const previousTutorialCompleted = useRef(tutorialCompleted)
+  const lastChapterVisit = useRef<string | null>(null)
   const reducedMotion = useReducedMotion()
   const [customPageId, setCustomPageId] = useState<string | null>(null)
   const [pressedLayerId, setPressedLayerId] = useState<string | null>(null)
@@ -132,6 +143,18 @@ export default function MainScreen() {
   }, [screen, chapterOne.phase])
 
   useEffect(() => {
+    if (chapterOne.phase === 'notStarted') {
+      lastChapterVisit.current = null
+      return
+    }
+    if (!rowenVisitOpen || rowenEntry !== 'chapter' || currentCustomPage) return
+    const visit = chapterOne.phase === 'request' ? 'welcome' : chapterOne.phase
+    if (!['welcome', 'intro', 'delivery'].includes(visit) || lastChapterVisit.current === visit) return
+    lastChapterVisit.current = visit
+    playVisitBell()
+  }, [chapterOne.phase, rowenVisitOpen, rowenEntry, currentCustomPage])
+
+  useEffect(() => {
     const onDoc = (e: MouseEvent) => {
       if (!menuRef.current) return
       if (!menuRef.current.contains(e.target as Node)) setMenuOpen(false)
@@ -163,7 +186,10 @@ export default function MainScreen() {
   useEffect(() => {
     if (!pendingPersonVisit || personVisitId || rowenNoticePending || rowenVisitOpen || mailOpen || currentCustomPage
       || !tutorialCompleted || screen !== 'main' || showLevelUpPopup || pendingLevelUp || dayTransition !== null || ticketRewardPending) return
-    const timer = window.setTimeout(() => setPersonVisitId(pendingPersonVisit.id), 350)
+    const timer = window.setTimeout(() => {
+      setPersonVisitId(pendingPersonVisit.id)
+      playVisitBell()
+    }, 350)
     return () => window.clearTimeout(timer)
   }, [pendingPersonVisit, personVisitId, rowenNoticePending, rowenVisitOpen, mailOpen, currentCustomPage,
     tutorialCompleted, screen, showLevelUpPopup, pendingLevelUp, dayTransition, ticketRewardPending])
@@ -480,7 +506,7 @@ export default function MainScreen() {
       {chapterOneError && <p role="alert" className="absolute bottom-4 left-4 right-4 z-[95] rounded-lg bg-[#291b25] p-3 text-sm text-[#ffb5a8]">{chapterOneError}</p>}
       <RowenVisit open={rowenVisitOpen} setOpen={setRowenVisitOpen} entry={rowenEntry} hasArrivedMail={hasArrivedMail} hasUnreadMail={hasUnreadMail}
         blocked={Boolean(personVisitId) || mailOpen || chapterOne.phase !== 'complete'}
-        onAutoVisit={() => { setRowenEntry('event'); setRowenVisitOpen(true) }}
+        onAutoVisit={() => { playVisitBell(); setRowenEntry('event'); setRowenVisitOpen(true) }}
         onOpenMailbox={() => { playMailboxSound('paper'); setRowenVisitOpen(false); setMailOpen(true) }}
         onReward={(from, source) => animateCoinGain(from, source)} />
       {personVisitId && <PersonGiftVisit id={personVisitId} onClose={() => setPersonVisitId(null)} />}

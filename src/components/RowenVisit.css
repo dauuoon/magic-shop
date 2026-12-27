@@ -83,6 +83,8 @@ body:has(.rowen-visit-overlay) .dev-remote-panel {
   font-weight: 700;
 }
 
+.rowen-visit-reward.is-request { border-color: #d6b77a40; }
+
 .rowen-visit-reward img {
   width: 18px;
   height: 18px;

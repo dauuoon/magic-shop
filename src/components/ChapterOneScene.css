@@ -1,0 +1,125 @@
+.chapter-one-scene {
+  position: absolute;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 64px 0 24px;
+  background: rgb(10 7 15 / 90%);
+  color: #f5d994;
+  container-type: size;
+}
+
+.chapter-one-scene-close {
+  position: absolute;
+  z-index: 1;
+  top: 16px;
+  right: 16px;
+  width: 44px;
+  height: 44px;
+  color: #f5d994;
+  font-size: 32px;
+  line-height: 1;
+}
+
+.chapter-one-scene-art {
+  display: flex;
+  width: 80cqw;
+  max-width: 580px;
+  min-height: 0;
+  flex: 0 1 auto;
+  align-items: center;
+  justify-content: center;
+  animation: chapter-one-reveal .45s ease-out both;
+}
+
+.chapter-one-scene-art img {
+  width: auto;
+  height: auto;
+  max-width: min(100%, 580px);
+  max-height: min(500px, 48cqh);
+  object-fit: contain;
+}
+
+.chapter-one-scene-caption {
+  display: flex;
+  width: min(100%, 560px);
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 12px 24px 0;
+  text-align: center;
+  text-shadow: 0 2px 8px #000;
+}
+
+.chapter-one-scene-speaker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #eec676;
+  font-size: 14px;
+}
+
+.chapter-one-scene-avatar {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  flex: 0 0 1em;
+  overflow: hidden;
+  border-radius: 50%;
+  background: #ead1ae;
+}
+
+.chapter-one-scene-avatar > span {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.chapter-one-scene-caption p {
+  margin: 0;
+  color: #f5d994;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: pre-line;
+  word-break: keep-all;
+}
+
+.chapter-one-scene-caption .chapter-one-scene-error {
+  color: #ffb5a8;
+  font-size: 13px;
+}
+
+.chapter-one-scene-caption button {
+  min-height: 42px;
+  padding: 8px 22px;
+  border: 0;
+  border-radius: 9px;
+  background: rgb(74 51 41 / 80%);
+  color: #ffedc0;
+  font-weight: 700;
+}
+
+.chapter-one-scene-caption button span {
+  display: block;
+  transform: translateY(-2px);
+}
+
+.chapter-one-scene button:focus-visible {
+  outline: 2px solid #fff0bd;
+  outline-offset: 3px;
+}
+
+@keyframes chapter-one-reveal {
+  from { opacity: 0; transform: scale(.97); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chapter-one-scene-art { animation: none; }
+}
