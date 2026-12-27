@@ -77,7 +77,7 @@
   background: var(--speech-background, linear-gradient(180deg, #fff4d5, #e4c995));
   box-shadow: 0 5px 15px #0005, inset 0 1px #ffffffb3;
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.6;
   text-align: center;
   white-space: pre-line;
   word-break: keep-all;

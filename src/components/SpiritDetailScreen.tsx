@@ -8,9 +8,9 @@ import { SPIRIT_RARITY_TOKENS } from '../data/rarity'
 import { getSpiritSummonHistory } from '../lib/spiritSummonHistory'
 import { formatDialogue } from '../lib/dialogueText'
 import { getPersonPreferences, getRelationshipStage } from '../data/appraiserRelationships'
-import { APPRAISER_CONVERSATION_COST, APPRAISER_CONVERSATION_DAILY_LIMIT } from '../data/appraiserConversations'
+import { APPRAISER_CONVERSATION_COST, APPRAISER_CONVERSATION_DAILY_LIMIT, APPRAISER_INTRODUCTIONS } from '../data/appraiserConversations'
 import { BUYERS, getBidder } from '../data/trade'
-import type { BuyerId, PersonId } from '../data/trade'
+import type { PersonId } from '../data/trade'
 import { BIDDER_PROFILES, isBidderId } from '../data/bidderProfiles'
 import { STONE_ORNAMENTS } from '../data/stoneOrnaments'
 import { EngravingIcon, FramePreferenceIcon } from './StoneAppraisalCard'
@@ -20,11 +20,6 @@ import GoldAmount from './GoldAmount'
 import './AppraiserIdleSprite.css'
 import './SpiritDetailScreen.css'
 import { ROWEN } from '../data/rowen'
-
-const appraiserIntroductions: Record<BuyerId, string> = {
-  serena: '안녕하세요.\n마법석을 차근차근 살펴보는 감정사 세레나예요.',
-  edwin: '반갑습니다.\n마법석을 세심하게 살펴보는 감정사 에드윈입니다.',
-}
 
 export default function SpiritDetailScreen() {
   const selectedAppraiserId = useAppStore(state => state.selectedAppraiserId)
@@ -49,7 +44,7 @@ export function AppraiserDetailScreen({ buyer }: { buyer: PersonId }) {
   const [feedback, setFeedback] = useState('')
   const a = (path: string) => `${import.meta.env.BASE_URL}${path}`
   const name = buyer === 'rowen' ? ROWEN.name : isBidderId(buyer) ? getBidder(buyer).name : BUYERS[buyer].name
-  const introduction = formatDialogue(buyer === 'rowen' ? ROWEN.introduction : isBidderId(buyer) ? BIDDER_PROFILES[buyer].introduction : appraiserIntroductions[buyer])
+  const introduction = formatDialogue(buyer === 'rowen' ? ROWEN.introduction : isBidderId(buyer) ? BIDDER_PROFILES[buyer].introduction : APPRAISER_INTRODUCTIONS[buyer])
   const occupation = buyer === 'rowen' ? ROWEN.occupation : isBidderId(buyer) ? '입찰자' : '감정사'
   const count = conversations.dayKey === todayKey ? conversations.counts[buyer] ?? 0 : 0
   const isTalkLimitReached = count >= APPRAISER_CONVERSATION_DAILY_LIMIT

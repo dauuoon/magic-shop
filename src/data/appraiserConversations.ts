@@ -7,6 +7,11 @@ import { ROWEN_CONVERSATION_LINES } from './rowen'
 export const APPRAISER_CONVERSATION_DAILY_LIMIT = 3
 export const APPRAISER_CONVERSATION_COST = 10
 
+export const APPRAISER_INTRODUCTIONS: Record<BuyerId, string> = {
+  serena: '안녕하세요.\n마법석을 차근차근 살펴보는 감정사 세레나예요.',
+  edwin: '반갑습니다.\n마법석을 세심하게 살펴보는 감정사 에드윈입니다.',
+}
+
 export const APPRAISER_CONVERSATION_LINES: Record<BuyerId, Record<RelationshipStage, readonly string[]>> = {
   serena: {
     firstMeeting: [

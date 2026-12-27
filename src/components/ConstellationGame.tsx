@@ -4,18 +4,27 @@ import { motion } from 'framer-motion'
 import { CONSTELLATION_LENGTH, CONSTELLATION_SIZE, updateConstellationPath } from '../data/constellation'
 import { CRAFTING_MATERIALS } from '../data/items'
 import { MATERIAL_COLORS } from '../data/materialColors'
+import './ConstellationGame.css'
+
+const SPARKLES = [
+  { along: .16, offset: -3, radius: 1.6 },
+  { along: .3, offset: 4, radius: 1.1 },
+  { along: .46, offset: -2, radius: 2 },
+  { along: .62, offset: 5, radius: 1.3 },
+  { along: .78, offset: -4, radius: 1.5 },
+  { along: .9, offset: 2, radius: 1 },
+]
 
 type Props = {
   board: string[]
   onComplete: (path: number[]) => boolean
   onDone: () => boolean
-  onCancel: () => void
   error: string
   legacy?: boolean
   initialConfirmed?: boolean
 }
 
-export default function ConstellationGame({ board, onComplete, onDone, onCancel, error, legacy = false, initialConfirmed = false }: Props) {
+export default function ConstellationGame({ board, onComplete, onDone, error, legacy = false, initialConfirmed = false }: Props) {
   const [path, setPath] = useState<number[]>([])
   const [confirmed, setConfirmed] = useState(initialConfirmed)
   const [needsRetry, setNeedsRetry] = useState(false)
@@ -61,7 +70,11 @@ export default function ConstellationGame({ board, onComplete, onDone, onCancel,
 
   return <div role="dialog" aria-modal="true" aria-labelledby="constellation-title"
     className="absolute inset-0 z-[40] flex items-center justify-center bg-black/75 px-4 backdrop-blur-sm">
-    <div className="w-full max-w-[360px] rounded-2xl bg-[#17182b] p-4 text-center shadow-[0_16px_40px_rgba(0,0,0,0.6)]">
+    <div className="relative flex aspect-[3/4] w-full max-w-[360px] flex-col justify-center px-7 py-8 text-center">
+      <img src={`${import.meta.env.BASE_URL}assets/background/back_link.png`} alt="" aria-hidden="true" draggable={false}
+        className="pointer-events-none absolute inset-0 h-full w-full"
+        onError={() => console.error('재료 잇기 배경을 불러오지 못했습니다.')} />
+      <div className="relative">
       <h2 id="constellation-title" className="text-lg font-bold text-[#f4dfb4]">재료 잇기</h2>
       <p className="mt-2 text-sm text-white/85">{legacy ? '재료 4개를 이어 모아보세요.' : '같은 재료 4개를 이어 모아보세요.'}</p>
       <p aria-live="polite" className="mt-2 text-sm font-bold tabular-nums text-[#e2efff]">{path.length}/4</p>
@@ -98,7 +111,11 @@ export default function ConstellationGame({ board, onComplete, onDone, onCancel,
             return <button key={index} type="button" disabled={confirmed}
               aria-label={`${name}, ${Math.floor(index / 4) + 1}행 ${index % 4 + 1}열${selectedIndex >= 0 ? `, ${selectedIndex + 1}번째 연결` : ''}`}
               onClick={event => {
-                if (event.detail === 0 && !committedRef.current) setSelection(updateConstellationPath(pathRef.current, index, legacy ? undefined : board))
+                if (event.detail === 0 && !committedRef.current) {
+                  const next = updateConstellationPath(pathRef.current, index, legacy ? undefined : board)
+                  setSelection(next)
+                  if (next.length === CONSTELLATION_LENGTH) commit()
+                }
               }}
               style={selectedIndex >= 0 ? { background: MATERIAL_COLORS[id] ?? '#65799e' } : undefined}
               className={`relative m-1 rounded-xl border ${selectedIndex >= 0 ? 'border-transparent' : 'border-white/15 bg-white/5'}`}>
@@ -114,8 +131,17 @@ export default function ConstellationGame({ board, onComplete, onDone, onCancel,
           {path.slice(1).map((cell, index) => {
             const from = point(path[index])
             const to = point(cell)
+            const dx = to.x - from.x
+            const dy = to.y - from.y
+            const length = Math.hypot(dx, dy)
             return <g key={`${path[index]}-${cell}`}>
-              <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke="#d7e6fb" strokeWidth="2" opacity=".8" />
+              <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke="#f6db9d" strokeWidth="9" strokeLinecap="round" opacity=".2" />
+              <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke="#fff4dd" strokeWidth="3.5" strokeLinecap="round" opacity=".95" />
+              {SPARKLES.map((sparkle, sparkleIndex) => <circle key={sparkleIndex}
+                cx={from.x + dx * sparkle.along - dy / length * sparkle.offset}
+                cy={from.y + dy * sparkle.along + dx / length * sparkle.offset}
+                r={sparkle.radius} fill={sparkleIndex % 2 ? '#ffe4a3' : '#fff'}
+                className="constellation-sparkle" style={{ animationDelay: `${sparkleIndex * -0.22}s` }} />)}
               {confirmed && <motion.line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke="#fff" strokeWidth="5"
                 initial={{ opacity: 0 }} animate={{ opacity: [0, 1, 0] }} transition={{ duration: 0.45, delay: index * 0.2 }} />}
             </g>
@@ -126,11 +152,7 @@ export default function ConstellationGame({ board, onComplete, onDone, onCancel,
       {confirmed && needsRetry && <button type="button" onClick={() => {
         if (onDone()) setNeedsRetry(false)
       }} className="mt-3 rounded-lg border border-[#e4cda1]/45 bg-[#72523c]/80 px-4 py-2 text-sm text-[#f8e4c3]">다시 시도</button>}
-      {!confirmed && <div className="mt-3 flex justify-center gap-3">
-        <button type="button" onClick={onCancel} className="rounded-lg border border-white/25 px-4 py-2 text-sm text-white/75">돌아가기</button>
-        <button type="button" disabled={path.length !== CONSTELLATION_LENGTH} onClick={commit}
-          className="rounded-lg border border-[#e4cda1]/45 bg-[#72523c]/80 px-4 py-2 text-sm text-[#f8e4c3] disabled:opacity-40">연결 확정</button>
-      </div>}
+      </div>
     </div>
   </div>
 }

@@ -2571,16 +2571,6 @@ export default function AdventureMapScreen({
         <ConstellationGame board={constellationRun.board} error={constellationError}
           legacy={!constellationRun.eventSnapshot}
           initialConfirmed={!!constellationRun.eventSnapshot && !!constellationRun.result}
-          onCancel={() => {
-            if (!clearConstellation(constellationRun.id).ok) {
-              setConstellationError('재료 잇기를 닫지 못했어요. 다시 시도해 주세요.')
-              return
-            }
-            constellationBaseResultRef.current = null
-            constellationCompletedRef.current = null
-            setConstellationError('')
-            setShowConstellation(false)
-          }}
           onComplete={path => {
             constellationBaseResultRef.current ??= constellationRun.eventSnapshot
               ? { exp: 0, gold: 0, mana: 0, auctionTickets: 0, materials: 0, itemRewards: [], etcRewards: [] }
@@ -3780,8 +3770,8 @@ function ResultModal({
             </div>
           </div>}
 
-          {chapterCraft && result.itemRewards.some(item => item.id === 'star' && item.count > 0) && <p className="relative z-[1] mt-2 text-[12px] font-semibold text-[#f4d395]">
-            별 재료를 찾았어요! 바람 재료도 모아 편지의 밀랍 봉인을 살펴볼 마법석을 만들어 보세요.
+          {chapterCraft && result.itemRewards.some(item => item.id === 'star' && item.count > 0) && <p className="relative z-[1] mt-2 whitespace-pre-line text-[12px] font-semibold text-[#f4d395]">
+            {'별 재료를 찾았어요!\n바람 재료도 모아 편지의 밀랍을 떼어줄 마법석을 만들어 보세요.'}
           </p>}
           <div className="relative z-[1] mt-3 w-full max-w-[360px] flex items-center justify-center gap-2">
             <button

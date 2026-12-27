@@ -310,7 +310,7 @@ type AppState = {
   beginChapterOneRequest: () => { ok: true } | { ok: false; reason: 'invalidPhase' | 'storage' }
   completeChapterOneIntroRequest: () => { ok: true } | { ok: false; reason: 'invalidPhase' | 'insufficientMaterial' | 'storage' }
   acceptChapterOneLetter: () => { ok: true } | { ok: false; reason: 'invalidPhase' | 'storage' }
-  askChapterOneAppraiser: (appraiser: 'serena' | 'edwin') => { ok: true; phase: ChapterOneState['phase'] } | { ok: false; reason: 'invalidPhase' | 'storage' }
+  askChapterOneAppraiser: (appraiser: 'serena' | 'edwin') => { ok: true; phase: ChapterOneState['phase'] } | { ok: false; reason: 'invalidPhase' | 'serenaFirst' | 'storage' }
   completeChapterOneDelivery: () => { ok: true } | { ok: false; reason: 'invalidItem' | 'storage' }
   claimRowenGift: () => { ok: true } | { ok: false; reason: 'noGift' | 'storage' }
   mail: Mailbox
@@ -1646,6 +1646,7 @@ const useAppStore = create<AppState>((set, get) => ({
   askChapterOneAppraiser: (appraiser) => {
     const state = get()
     if (state.chapterOne.phase !== 'clues') return { ok: false, reason: 'invalidPhase' }
+    if (appraiser === 'edwin' && !state.chapterOne.serenaClue && !state.chapterOne.edwinClue) return { ok: false, reason: 'serenaFirst' }
     const chapterOne = {
       ...state.chapterOne,
       ...(appraiser === 'serena' ? { serenaClue: true } : { edwinClue: true }),

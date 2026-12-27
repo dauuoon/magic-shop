@@ -32,6 +32,7 @@ test('chapter story scene presents its artwork, dialogue and retry error accessi
     assert.match(html, /alt="빛나는 봉인"/)
     assert.match(html, /chapter-one-scene-avatar/)
     assert.match(html, /assets\/character\/auction\/rowen\.png/)
+    assert.match(html, /· 우편배달부/)
     assert.match(html, /봉인이\n빛나요\./)
     assert.match(html, /role="alert"/)
     assert.match(html, /저장하지 못했어요\./)
@@ -41,12 +42,26 @@ test('chapter story scene presents its artwork, dialogue and retry error accessi
       actionLabel: '다음', onAdvance: () => {}, onClose: () => {},
     }))
     assert.doesNotMatch(letter, /chapter-one-scene-avatar/)
+    assert.doesNotMatch(letter, /chapter-one-scene-occupation/)
     assert.doesNotMatch(letter, /is-glowing/)
+    const writtenLetter = renderToStaticMarkup(React.createElement(Scene, {
+      frame: { image: 'letter-open.png', alt: '펼쳐진 편지', speaker: '편지', dialogue: '덕분에 오래 기다리던\n소식을 들을 수 있었답니다.\n\n정말 고마워요.\n\n바람의 협곡에서.', letterOnPaper: true },
+      actionLabel: '다음', onAdvance: () => {}, onClose: () => {},
+    }))
+    assert.match(writtenLetter, /chapter-one-scene-art has-letter/)
+    assert.match(writtenLetter, /편지의 앞부분은 흐려서 읽을 수 없습니다/)
+    assert.match(writtenLetter, /chapter-one-scene-letter-faded/)
+    assert.match(writtenLetter, /덕분에 오래 기다리던\n소식을 들을 수 있었답니다\.\n\n정말 고마워요\.\n\n바람의 협곡에서\./)
     const stamp = renderToStaticMarkup(React.createElement(Scene, {
       frame: { image: 'stamp-bright.png', alt: '빛나는 봉인', speaker: '로웬', dialogue: '봉인이 빛나요.' },
       actionLabel: '다음', onAdvance: () => {}, onClose: () => {},
     }))
     assert.match(stamp, /chapter-one-scene-art is-glowing/)
+    const appraiser = renderToStaticMarkup(React.createElement(Scene, {
+      frame: { image: 'stamp.png', alt: '봉인', speaker: '세레나', speakerId: 'serena', dialogue: '살펴볼게요.' },
+      actionLabel: '다음', onAdvance: () => {}, onClose: () => {},
+    }))
+    assert.match(appraiser, /· 감정사/)
     const stone = renderToStaticMarkup(React.createElement(Scene, {
       frame: { image: 'letter-close.png', alt: '편지', speaker: '로웬', dialogue: '별빛을 비춰 볼게요.' },
       actionLabel: '다음', onAdvance: () => {}, onClose: () => {},
@@ -241,7 +256,7 @@ test('chapter one rejects actions out of order and an unrelated delivered stone'
   }
 })
 
-test('clues can be saved in either order and failed saves leave them available for retry', async () => {
+test('Serena is consulted first, failed saves can be retried, and older Edwin-first saves remain playable', async () => {
   let shouldFailStorage = false
   globalThis.localStorage = {
     getItem: () => null,
@@ -252,12 +267,14 @@ test('clues can be saved in either order and failed saves leave them available f
   try {
     const { default: store } = await vite.ssrLoadModule('/src/lib/store.ts')
     store.setState({ chapterOne: { ...store.getState().chapterOne, phase: 'clues' } })
+    assert.deepEqual(store.getState().askChapterOneAppraiser('edwin'), { ok: false, reason: 'serenaFirst' })
     shouldFailStorage = true
-    assert.deepEqual(store.getState().askChapterOneAppraiser('edwin'), { ok: false, reason: 'storage' })
-    assert.equal(store.getState().chapterOne.edwinClue, false)
-    shouldFailStorage = false
-    assert.deepEqual(store.getState().askChapterOneAppraiser('edwin'), { ok: true, phase: 'clues' })
+    assert.deepEqual(store.getState().askChapterOneAppraiser('serena'), { ok: false, reason: 'storage' })
     assert.equal(store.getState().chapterOne.serenaClue, false)
+    shouldFailStorage = false
+    assert.deepEqual(store.getState().askChapterOneAppraiser('serena'), { ok: true, phase: 'clues' })
+    assert.deepEqual(store.getState().askChapterOneAppraiser('edwin'), { ok: true, phase: 'craft' })
+    store.setState(state => ({ chapterOne: { ...state.chapterOne, phase: 'clues', serenaClue: false, edwinClue: true } }))
     assert.deepEqual(store.getState().askChapterOneAppraiser('serena'), { ok: true, phase: 'craft' })
   } finally { await vite.close(); delete globalThis.localStorage }
 })

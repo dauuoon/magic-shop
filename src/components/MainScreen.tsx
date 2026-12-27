@@ -443,7 +443,7 @@ export default function MainScreen() {
             />}
 
             {/* 던전 앞 라벨 + 텍스트 */}
-            <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 bottom-[calc(-5%+220px)] z-[3] w-[46%] max-w-none ml-[-5px]">
+            <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 bottom-[calc(-5%+225px)] z-[3] w-[46%] max-w-none">
               <img
                 src={a('assets/particle/M_brown.png')}
                 alt="라벨"
@@ -484,7 +484,7 @@ export default function MainScreen() {
               />}
 
               {/* 솥 앞 라벨 + 텍스트 */}
-              <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 bottom-[-6%] z-[3] w-[56%] max-w-none">
+              <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 bottom-[calc(-6%+10px)] z-[3] w-[56%] max-w-none">
                 <img
                   src={a('assets/particle/M_brown.png')}
                   alt="라벨"

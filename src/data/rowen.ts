@@ -10,7 +10,7 @@ export const ROWEN = {
   englishName: 'Rowen',
   occupation: '우편배달부',
   englishOccupation: 'Traveling Courier',
-  introduction: '다섯 지역을 돌며 편지와 작은 소포를 전하는 우편배달부. 다음 마을로 떠나기 전, 답장이 있는지 물으러 마법 상점에 들르곤 한다.',
+  introduction: '여러 지역을 돌며 편지를 전하는 우편배달부.\n종종 편지 말고도 부탁하러 마법 상점에 들르곤 한다.',
   portrait: 'assets/character/auction/rowen.png',
 } as const
 

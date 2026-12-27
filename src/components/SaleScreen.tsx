@@ -8,6 +8,7 @@ import type { AppraisalChoice, BuyerFeature, BuyerId, StoneAppraisal } from '../
 import { CRAFTING_MATERIALS } from '../data/items'
 import { CHAPTER_ONE_LETTER_IMAGE } from '../data/chapterOne'
 import { APPRAISER_IDS, getAppraiserClue } from '../data/appraiserRelationships'
+import { APPRAISER_INTRODUCTIONS } from '../data/appraiserConversations'
 import type { PreferenceDiscovery } from '../data/appraiserRelationships'
 import { RUNE_EFFECT_NAMES } from '../lib/runeBoard'
 import { getOrnamentFocus, STONE_ORNAMENTS } from '../data/stoneOrnaments'
@@ -39,8 +40,8 @@ const CHAPTER_CLUE_LINES: Record<ChapterAppraiser, string[]> = {
     '이 밀랍 봉인… 오래된 것 같은데도\n손상된 곳이 없네요.',
     '억지로 열려고 하면\n안에 든 내용까지 손상이 될 수 있겠어요.',
     '잠깐만요!\n밀랍 봉인의 문양이 반응하는 것 같아요.',
-    '별 재료가 들어간 마법석이라면,\n밀랍 봉인을 깔끔하게 떼어내는 데\n도움이 될지도 몰라요.',
-    '밀랍 봉인은 별 빛에\n반응하는 듯하다.',
+    '마법석이라면,\n밀랍 봉인을 깔끔하게 떼어내는 데\n도움이 될지도 몰라요.',
+    '편지의 밀랍 봉인은\n마법석에 반응하는 듯하다.',
   ],
   edwin: [
     '흥미롭군요.\n처음에는 단순한 문양인줄 알았는데...',
@@ -50,7 +51,7 @@ const CHAPTER_CLUE_LINES: Record<ChapterAppraiser, string[]> = {
   ],
 }
 const CHAPTER_CLUE_RECAP: Record<ChapterAppraiser, string> = {
-  serena: '밀랍 봉인이 별의 빛에 반응하는 것 같아요.',
+  serena: '밀랍 봉인이 마법석에 반응하는 것 같아요.',
   edwin: '밀랍 봉인의 문양에는 별과 바람 모양이 그려져 있습니다.',
 }
 
@@ -117,7 +118,7 @@ export default function SaleScreen() {
   const [letterLens, setLetterLens] = useState({ x: .9, y: .72 })
   const [chapterScene, setChapterScene] = useState<{ buyer: ChapterAppraiser; page: number } | null>(null)
   const [preferenceNotice, setPreferenceNotice] = useState<PreferenceNotice | null>(null)
-  const [reaction, setReaction] = useState<Reaction>({ expression: 'idle', speech: getAppraiserClue(buyerId, relationships[buyerId]), tone: 'neutral' })
+  const [reaction, setReaction] = useState<Reaction>({ expression: 'idle', speech: APPRAISER_INTRODUCTIONS[buyerId], tone: 'neutral' })
   const [sceneHeight, setSceneHeight] = useState(SCENE_DESIGN_HEIGHT)
   const [direction, setDirection] = useState(1)
   const reducedMotion = useReducedMotion()
@@ -157,7 +158,8 @@ export default function SaleScreen() {
         tone: hasAsked ? 'positive' : 'neutral' })
       return
     }
-    setReaction({ expression: unappraised ? 'focus' : 'idle', speech: getAppraiserClue(next, relationships[next], unappraised), tone: 'neutral' })
+    setReaction({ expression: unappraised ? 'focus' : 'idle',
+      speech: unappraised ? getAppraiserClue(next, relationships[next], unappraised) : APPRAISER_INTRODUCTIONS[next], tone: 'neutral' })
   }
 
   useEffect(() => {
@@ -179,10 +181,13 @@ export default function SaleScreen() {
   useEffect(() => {
     if (visited.current) return
     visited.current = true
-    const result = buyerPersisted ? { ok: true } : selectAppraiser(buyerId)
+    const firstBuyer = chapterOne.phase === 'clues' && !pendingAppraisal && !selected
+      ? !chapterOne.serenaClue ? 'serena' : !chapterOne.edwinClue ? 'edwin' : buyerId
+      : buyerId
+    const result = buyerPersisted && firstBuyer === buyerId ? { ok: true } : selectAppraiser(firstBuyer)
     if (result.ok) setReady(true)
     else setMarketError('감정사 방문을 저장하지 못했어요. 다시 방문해 주세요.')
-  }, [buyerPersisted, buyerId, selectAppraiser])
+  }, [buyerPersisted, buyerId, chapterOne, pendingAppraisal, selected, selectAppraiser])
   useEffect(() => {
     if (chapterOne.phase !== 'clues') {
       setSelectedChapterLetter(false)
@@ -192,7 +197,7 @@ export default function SaleScreen() {
   }, [chapterOne.phase])
   useEffect(() => {
     if (!selected && !selectedChapterLetter) {
-      setReaction({ expression: 'idle', speech: getAppraiserClue(buyerId, relationships[buyerId]), tone: 'neutral' })
+      setReaction({ expression: 'idle', speech: APPRAISER_INTRODUCTIONS[buyerId], tone: 'neutral' })
     }
   }, [selectedId, selectedChapterLetter, buyerId, Boolean(selected), relationships])
   useEffect(() => {
@@ -204,7 +209,7 @@ export default function SaleScreen() {
     if (!selectedChapterLetter || !chapterLetterAvailable) return
     if (displayBuyer !== 'serena' && displayBuyer !== 'edwin') return
     const alreadyAsked = displayBuyer === 'serena' ? chapterOne.serenaClue : chapterOne.edwinClue
-    if (alreadyAsked) return
+    if (alreadyAsked || (displayBuyer === 'edwin' && !chapterOne.serenaClue)) return
     setChapterError('')
     setChapterScene({ buyer: displayBuyer, page: 0 })
   }
@@ -221,13 +226,25 @@ export default function SaleScreen() {
     }
     const result = askChapterOneAppraiser(buyer)
     if (!result.ok) {
-      setChapterError(result.reason === 'storage' ? '편지에 관한 단서를 저장하지 못했어요. 다시 시도해 주세요.' : '지금은 편지를 감정할 수 없어요.')
+      setChapterError(result.reason === 'storage' ? '편지에 관한 단서를 저장하지 못했어요. 다시 시도해 주세요.'
+        : result.reason === 'serenaFirst' ? '세레나의 단서를 먼저 확인해 주세요.' : '지금은 편지를 감정할 수 없어요.')
       return
     }
     setChapterError('')
-    setReaction(result.phase === 'craft'
-      ? { expression: 'idle', speech: getAppraiserClue(buyer, relationships[buyer]), tone: 'neutral' }
-      : { expression: 'interest', speech: CHAPTER_CLUE_RECAP[buyer], tone: 'positive' })
+    if (result.phase !== 'craft' && buyer === 'serena') {
+      const next = selectAppraiser('edwin')
+      if (next.ok) {
+        setDirection(1)
+        setReaction({ expression: 'focus', speech: '편지의 밀랍 봉인과 표식을 살펴볼게요.', tone: 'neutral' })
+      } else {
+        setChapterError('에드윈으로 전환하지 못했어요. 감정사를 직접 바꿔 주세요.')
+        setReaction({ expression: 'interest', speech: CHAPTER_CLUE_RECAP.serena, tone: 'positive' })
+      }
+    } else {
+      setReaction(result.phase === 'craft'
+        ? { expression: 'idle', speech: APPRAISER_INTRODUCTIONS[buyer], tone: 'neutral' }
+        : { expression: 'interest', speech: CHAPTER_CLUE_RECAP[buyer], tone: 'positive' })
+    }
     setChapterScene(null)
     if (result.phase === 'craft') setScreen('craft')
   }
@@ -285,7 +302,7 @@ export default function SaleScreen() {
         <div className={`sale-speech is-${reaction.tone}`} role="status">
           <svg className="sale-speech-tail" viewBox="0 0 24 12" aria-hidden="true"><path d="M1 11 L12 1 L23 11" /></svg>
           <div className="sale-speech-body">
-            <strong className="sale-appraiser-name">{BUYERS[displayBuyer].name}</strong>
+            <strong className="sale-appraiser-name">{BUYERS[displayBuyer].name} · 감정사</strong>
             <AppraiserAffinityHearts affinity={relationships[displayBuyer].affinity} className="mb-1" />
             <span className="sale-speech-accessible">{formatDialogue(reaction.speech)}</span>
             <span key={reaction.speech} aria-hidden="true">
@@ -357,9 +374,10 @@ export default function SaleScreen() {
             <span>{selectedId === reservedId && reservedId ? '경매가 진행 중인 마법석이에요.' : '✦ 마법석을 올려주세요 ✦'}</span>
           </div> : null}
         {selectedChapterLetter && chapterLetterAvailable && <button type="button" className="sale-letter-ask"
-          disabled={(displayBuyer === 'serena' && chapterOne.serenaClue) || (displayBuyer === 'edwin' && chapterOne.edwinClue)}
+          disabled={(displayBuyer === 'serena' && chapterOne.serenaClue) || (displayBuyer === 'edwin' && (chapterOne.edwinClue || !chapterOne.serenaClue))}
           onClick={askAboutChapterLetter}>
-          {(displayBuyer === 'serena' ? chapterOne.serenaClue : chapterOne.edwinClue)
+          {displayBuyer === 'edwin' && !chapterOne.serenaClue ? '세레나의 단서를 먼저 확인해 주세요'
+            : (displayBuyer === 'serena' ? chapterOne.serenaClue : chapterOne.edwinClue)
             ? '이 감정사의 단서는 이미 확인했어요'
             : <><span className={`sale-letter-person-portrait appraiser-idle-sprite is-${displayBuyer}`}
               style={{ backgroundImage: `url("${asset(BUYERS[displayBuyer].idlePortrait)}")` }} />

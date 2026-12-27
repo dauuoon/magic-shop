@@ -1,0 +1,12 @@
+.constellation-sparkle {
+  animation: constellation-twinkle 1.3s ease-in-out infinite alternate;
+}
+
+@keyframes constellation-twinkle {
+  from { opacity: .35; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .constellation-sparkle { animation: none; }
+}

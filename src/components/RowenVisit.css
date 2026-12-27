@@ -78,6 +78,8 @@ body:has(.rowen-visit-overlay) .dev-remote-panel {
   line-height: 1;
 }
 
+.rowen-visit-close.is-menu { bottom: calc(53% + 55px); }
+
 .rowen-visit-close:focus-visible {
   outline: 2px solid #fff0bd;
   outline-offset: 2px;
@@ -162,7 +164,7 @@ body:has(.rowen-visit-overlay) .dev-remote-panel {
   overflow-y: auto;
   color: #4a2e20;
   font-size: 19px;
-  line-height: 1.3;
+  line-height: 1.4;
 }
 
 .rowen-visit-dialogue p, .rowen-dialogue-line { margin: 2px 0 0; }
@@ -179,10 +181,11 @@ body:has(.rowen-visit-overlay) .dev-remote-panel {
   bottom: 26.4%;
   padding: 0 12px 4px;
   color: #f9e3bf;
-  background: #895b3e;
+  background: #582a25;
   font-size: 20px;
   line-height: 1.3;
 }
+.rowen-visit-occupation { font-size: .7em; }
 
 .rowen-visit-menu {
   position: absolute;
@@ -208,6 +211,10 @@ body:has(.rowen-visit-overlay) .dev-remote-panel {
 }
 
 .rowen-visit-menu button:disabled { opacity: .65; }
+.rowen-visit-menu .rowen-visit-story {
+  border-color: #f5d894bb;
+  background: #956b2eed;
+}
 .rowen-visit-menu small { display: block; font-size: 10px; font-weight: 400; }
 .rowen-visit-menu-badge {
   position: absolute;
@@ -261,6 +268,13 @@ body:has(.rowen-visit-overlay) .dev-remote-panel {
   display: block;
   transform: translateY(-2px);
 }
+.rowen-visit-next-arrow {
+  position: fixed;
+  right: 15px;
+  bottom: 15px;
+  z-index: 9999;
+  font-size: 15px;
+}
 .rowen-visit-next-text {
   width: auto;
   min-width: 25px;
@@ -268,8 +282,7 @@ body:has(.rowen-visit-overlay) .dev-remote-panel {
   font-size: 13px;
   white-space: nowrap;
 }
-.rowen-visit-next-text.is-welcome { margin-top: 6px; }
-.rowen-visit-next-text.is-request { margin-top: -9px; }
+.rowen-visit-next-text.rowen-visit-next-arrow { font-size: 13px; }
 .rowen-dialogue-stone {
   display: inline-flex;
   width: 1.45em;
