@@ -94,6 +94,10 @@ export default function MainScreen() {
   const hasArrivedMail = mail.letters.some(letter => letter.arrivalDay <= mailDay)
     || (mail.gifts?.some(gift => gift.date <= mailDay) ?? false)
   const pendingPersonVisit = mail.gifts?.find(gift => gift.visitPending && gift.date <= mailDay)
+  const closeRowenVisit = () => {
+    if (rowenVisitOpen) playMailboxSound('merchant_open')
+    setRowenVisitOpen(false)
+  }
   const getMainLayer = (id: string) => {
     const savedLayer = mainPage?.layers.find(layer => layer.id === id)
     if (savedLayer) return savedLayer
@@ -124,7 +128,8 @@ export default function MainScreen() {
   }, [customPageId, sceneProject])
 
   useEffect(() => {
-    if (!tutorialCompleted || chapterOne.phase !== 'notStarted') return
+    if (!tutorialCompleted || screen !== 'main' || dayTransition !== null || ticketRewardPending
+      || showLevelUpPopup || pendingLevelUp || chapterOne.phase !== 'notStarted') return
     const result = startChapterOne()
     if (!result.ok) {
       console.error('제1장을 시작하지 못했습니다.')
@@ -134,13 +139,14 @@ export default function MainScreen() {
       setRowenEntry('chapter')
       setRowenVisitOpen(true)
     }
-  }, [tutorialCompleted, chapterOne.phase, startChapterOne])
+  }, [tutorialCompleted, screen, dayTransition, ticketRewardPending, showLevelUpPopup, pendingLevelUp, chapterOne.phase, startChapterOne])
 
   useEffect(() => {
-    if (screen !== 'main' || !['welcome', 'request', 'intro', 'delivery'].includes(chapterOne.phase)) return
+    if (screen !== 'main' || dayTransition !== null || ticketRewardPending || showLevelUpPopup || pendingLevelUp
+      || !['welcome', 'request', 'intro', 'delivery'].includes(chapterOne.phase)) return
     setRowenEntry('chapter')
     setRowenVisitOpen(true)
-  }, [screen, chapterOne.phase])
+  }, [screen, dayTransition, ticketRewardPending, showLevelUpPopup, pendingLevelUp, chapterOne.phase])
 
   useEffect(() => {
     if (chapterOne.phase === 'notStarted') {
@@ -504,10 +510,10 @@ export default function MainScreen() {
         {mailOpen && <Mailbox key="mailbox" onClose={() => setMailOpen(false)} onOpenRowen={() => { setMailOpen(false); setRowenEntry('event'); setRowenVisitOpen(true) }} />}
       </AnimatePresence>
       {chapterOneError && <p role="alert" className="absolute bottom-4 left-4 right-4 z-[95] rounded-lg bg-[#291b25] p-3 text-sm text-[#ffb5a8]">{chapterOneError}</p>}
-      <RowenVisit open={rowenVisitOpen} setOpen={setRowenVisitOpen} entry={rowenEntry} hasArrivedMail={hasArrivedMail} hasUnreadMail={hasUnreadMail}
+      <RowenVisit open={rowenVisitOpen} setOpen={open => open ? setRowenVisitOpen(true) : closeRowenVisit()} entry={rowenEntry} hasArrivedMail={hasArrivedMail} hasUnreadMail={hasUnreadMail}
         blocked={Boolean(personVisitId) || mailOpen || chapterOne.phase !== 'complete'}
         onAutoVisit={() => { playVisitBell(); setRowenEntry('event'); setRowenVisitOpen(true) }}
-        onOpenMailbox={() => { playMailboxSound('paper'); setRowenVisitOpen(false); setMailOpen(true) }}
+        onOpenMailbox={() => { playMailboxSound('paper'); closeRowenVisit(); setMailOpen(true) }}
         onReward={(from, source) => animateCoinGain(from, source)} />
       {personVisitId && <PersonGiftVisit id={personVisitId} onClose={() => setPersonVisitId(null)} />}
       {coinGain && !reducedMotion && createPortal(<div aria-hidden="true" className="pointer-events-none fixed inset-0 z-[9999]">

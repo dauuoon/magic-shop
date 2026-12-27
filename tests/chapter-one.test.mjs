@@ -28,6 +28,7 @@ test('chapter story scene presents its artwork, dialogue and retry error accessi
     }))
     assert.match(html, /role="dialog"/)
     assert.match(html, /assets\/story\/story1\/letter-close-bright\.png/)
+    assert.match(html, /chapter-one-scene-art is-glowing/)
     assert.match(html, /alt="빛나는 봉인"/)
     assert.match(html, /chapter-one-scene-avatar/)
     assert.match(html, /assets\/character\/auction\/rowen\.png/)
@@ -40,6 +41,19 @@ test('chapter story scene presents its artwork, dialogue and retry error accessi
       actionLabel: '다음', onAdvance: () => {}, onClose: () => {},
     }))
     assert.doesNotMatch(letter, /chapter-one-scene-avatar/)
+    assert.doesNotMatch(letter, /is-glowing/)
+    const stamp = renderToStaticMarkup(React.createElement(Scene, {
+      frame: { image: 'stamp-bright.png', alt: '빛나는 봉인', speaker: '로웬', dialogue: '봉인이 빛나요.' },
+      actionLabel: '다음', onAdvance: () => {}, onClose: () => {},
+    }))
+    assert.match(stamp, /chapter-one-scene-art is-glowing/)
+    const stone = renderToStaticMarkup(React.createElement(Scene, {
+      frame: { image: 'letter-close.png', alt: '편지', speaker: '로웬', dialogue: '별빛을 비춰 볼게요.' },
+      actionLabel: '다음', onAdvance: () => {}, onClose: () => {},
+      stone: React.createElement('span', null, '제작한 마법석'),
+    }))
+    assert.match(stone, /chapter-one-scene-starlight/)
+    assert.match(stone, /제작한 마법석/)
   } finally { await vite.close() }
 })
 
@@ -88,8 +102,8 @@ test('crafting displays the current chapter guidance on the original request par
     const previousChapter = initial.chapterOne
     try {
       for (const [phase, text] of [
-        ['clues', '감정 화면에서 숲속의 편지'],
-        ['craft', '별 재료가 가장 많이 들어간 마법석'],
+        ['clues', '감정 화면에서 오래된 편지를'],
+        ['craft', '재료가 들어간 마법석을 만들어'],
         ['delivery', '마법석을 만들었어요'],
       ]) {
         initial.chapterOne = { ...previousChapter, phase }
@@ -98,8 +112,13 @@ test('crafting displays the current chapter guidance on the original request par
         assert.ok(html.includes(text))
         assert.match(html, /data-tutorial-target="quest"/)
       }
-      initial.chapterOne = { ...previousChapter, phase: 'waiting' }
-      assert.equal(renderToStaticMarkup(React.createElement(Quest)), '')
+      for (const phase of ['notStarted', 'welcome', 'request', 'waiting', 'intro', 'complete']) {
+        initial.chapterOne = { ...previousChapter, phase }
+        const html = renderToStaticMarkup(React.createElement(Quest))
+        assert.match(html, /paper_bg_light_l\.png/)
+        assert.match(html, /의뢰 내용이 없습니다/)
+        assert.doesNotMatch(html, /제1장 · 오래된 편지/)
+      }
     } finally { initial.chapterOne = previousChapter }
   } finally { await vite.close(); delete globalThis.localStorage }
 })
@@ -124,12 +143,14 @@ test('chapter one persists from Rowen letter through appraiser clues, star-led c
 
   try {
     const store = await loadStore()
+    assert.ok(Object.values(store.getState().inventory).every(count => count === 0))
+    assert.deepEqual(store.getState().completeTutorial(), { ok: true, reward: 100 })
+    assert.equal(store.getState().inventory.flower, 1)
     assert.equal(store.getState().startChapterOne().ok, true)
     assert.equal(store.getState().chapterOne.phase, 'welcome')
     assert.equal(store.getState().rowen.met, true)
     assert.equal(store.getState().beginChapterOneRequest().ok, true)
     const startingCoins = store.getState().coins
-    store.setState({ inventory: { ...store.getState().inventory, flower: 1 } })
     shouldFailStorage = true
     assert.deepEqual(store.getState().completeChapterOneIntroRequest(), { ok: false, reason: 'storage' })
     assert.equal(store.getState().inventory.flower, 1)
@@ -147,10 +168,16 @@ test('chapter one persists from Rowen letter through appraiser clues, star-led c
     assert.deepEqual(store.getState().askChapterOneAppraiser('serena'), { ok: true, phase: 'clues' })
     assert.deepEqual(store.getState().askChapterOneAppraiser('edwin'), { ok: true, phase: 'craft' })
 
-    const materials = ['star', 'soil', 'wind']
-    store.setState({ inventory: { star: 1, soil: 1, wind: 1 } })
+    const firstMaterials = ['star', 'soil', 'leaf']
+    store.setState({ inventory: { star: 2, soil: 2, wind: 1, leaf: 1 } })
+    const unrelated = store.getState().craftItemFromMaterials(
+      firstMaterials, [40, 30, 30], 'data:image/png;base64,aGVsbG8=', 'star', 300, markedBoard(firstMaterials, 'star'), 344,
+    )
+    assert.equal(unrelated.ok, true)
+    assert.equal(store.getState().chapterOne.phase, 'craft')
+    const materials = ['wind', 'soil', 'star']
     const crafted = store.getState().craftItemFromMaterials(
-      materials, [40, 30, 30], 'data:image/png;base64,aGVsbG8=', 'star', 300, markedBoard(materials, 'star'), 344,
+      materials, [40, 30, 30], 'data:image/png;base64,aGVsbG8=', 'wind', 300, markedBoard(materials, 'wind'), 344,
     )
     assert.equal(crafted.ok, true)
     assert.equal(store.getState().chapterOne.phase, 'delivery')
@@ -199,10 +226,38 @@ test('chapter one rejects actions out of order and an unrelated delivered stone'
       craftedItems: { [unrelatedId]: { id: unrelatedId, craftedMaterialIds: ['flower', 'leaf', 'water'], modifierMaterialId: 'soil' } },
       inventory: { [unrelatedId]: 1 },
     })
+
     assert.deepEqual(store.getState().completeChapterOneDelivery(), { ok: false, reason: 'invalidItem' })
     assert.equal(store.getState().inventory[unrelatedId], 1)
+
+    store.setState(state => ({
+      craftedItems: { [unrelatedId]: { ...state.craftedItems[unrelatedId], modifierMaterialId: 'star' } },
+    }))
+    assert.deepEqual(store.getState().completeChapterOneDelivery(), { ok: true })
+    assert.equal(store.getState().inventory[unrelatedId], 0)
   } finally {
     await vite.close()
     delete globalThis.localStorage
   }
+})
+
+test('clues can be saved in either order and failed saves leave them available for retry', async () => {
+  let shouldFailStorage = false
+  globalThis.localStorage = {
+    getItem: () => null,
+    setItem: () => { if (shouldFailStorage) throw new Error('Storage unavailable') },
+    removeItem: () => {},
+  }
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { default: store } = await vite.ssrLoadModule('/src/lib/store.ts')
+    store.setState({ chapterOne: { ...store.getState().chapterOne, phase: 'clues' } })
+    shouldFailStorage = true
+    assert.deepEqual(store.getState().askChapterOneAppraiser('edwin'), { ok: false, reason: 'storage' })
+    assert.equal(store.getState().chapterOne.edwinClue, false)
+    shouldFailStorage = false
+    assert.deepEqual(store.getState().askChapterOneAppraiser('edwin'), { ok: true, phase: 'clues' })
+    assert.equal(store.getState().chapterOne.serenaClue, false)
+    assert.deepEqual(store.getState().askChapterOneAppraiser('serena'), { ok: true, phase: 'craft' })
+  } finally { await vite.close(); delete globalThis.localStorage }
 })

@@ -2,6 +2,9 @@ import { motion } from 'framer-motion'
 import { useState, useEffect, useRef } from 'react'
 import { TUTORIAL_STEPS, type TutorialStep } from '../data/tutorial'
 import useAppStore from '../lib/store'
+import { formatDialogue } from '../lib/dialogueText'
+import { TUTORIAL_COMPLETION_GOLD_REWARD } from '../data/economy'
+import { CHAPTER_ONE_FIRST_REQUEST } from '../data/chapterOne'
 
 type Props = {
   onComplete: () => boolean
@@ -10,6 +13,7 @@ type Props = {
 export default function TutorialOverlay({ onComplete }: Props) {
   const a = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`
   const setScreen = useAppStore(s => s.setScreen)
+  const tutorialRewardClaimed = useAppStore(s => s.tutorialRewardClaimed)
   const [currentStep, setCurrentStep] = useState(0)
   const [highlightRect, setHighlightRect] = useState<DOMRect | null>(null)
   const [isExiting, setIsExiting] = useState(false)
@@ -228,8 +232,11 @@ export default function TutorialOverlay({ onComplete }: Props) {
           <div className="relative px-6 py-6 md:px-8 md:py-7">
             {/* Text content */}
             <p className="text-[#4A3A6F] text-center text-base md:text-lg leading-relaxed font-medium whitespace-pre-line">
-              {step.text}
+              {formatDialogue(step.text)}
             </p>
+            {isLastStep && !tutorialRewardClaimed && <p className="mt-2 text-center text-sm font-bold text-[#6b527d]">
+              완료 보상 · {TUTORIAL_COMPLETION_GOLD_REWARD}골드 · 꽃 {CHAPTER_ONE_FIRST_REQUEST.amount}개
+            </p>}
             {completionError && <p role="alert" className="mt-3 text-center text-sm font-semibold text-[#96365c]">{completionError}</p>}
 
             {/* Button group */}

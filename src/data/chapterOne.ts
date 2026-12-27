@@ -1,4 +1,11 @@
 export const CHAPTER_ONE_LETTER_IMAGE = 'assets/story/story1/letter-close.png?v=2'
+export const CHAPTER_ONE_FIRST_REQUEST = { materialId: 'flower', amount: 1 } as const
+export const isChapterOneStone = (materialIds: readonly string[]) =>
+  materialIds.includes('star') && materialIds.includes('wind')
+
+// Existing delivery saves may contain stones crafted under the former star-first rule.
+export const isChapterOneDeliveryStone = (item: { craftedMaterialIds: readonly string[]; modifierMaterialId: string }) =>
+  isChapterOneStone(item.craftedMaterialIds) || item.modifierMaterialId === 'star'
 
 export type ChapterOnePhase = 'notStarted' | 'welcome' | 'request' | 'waiting' | 'intro' | 'clues' | 'craft' | 'delivery' | 'complete'
 

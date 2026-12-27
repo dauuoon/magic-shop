@@ -5,6 +5,7 @@ import { AUCTION_FINAL_CALL_CHOICES, AUCTION_GAUGE_MAXIMUM, auctionGaugePosition
 import type { AuctionBid, AuctionFinalCallChoiceId, AuctionParticipant } from '../data/trade'
 import { SCENE_DESIGN_HEIGHT } from '../lib/screenEditor'
 import useAppStore from '../lib/store'
+import { formatDialogue } from '../lib/dialogueText'
 import { playCoinSound } from '../lib/coinSound'
 import { playSlideSound } from '../lib/slideSound'
 import { AUCTION_BID_PREVIEW_MS, disposePrimedDramaticBidSound, primeDramaticBidSound, startDramaticBidSound } from '../lib/auctionBidSound'
@@ -412,7 +413,7 @@ export default function AuctionScreen() {
   const canStrike = active?.status === 'pending'
   const waitingForBidders = Boolean(active && hasPendingGuaranteedBidders(active))
   const speechSpeaker = speaker ?? (active?.extraBidOutcome ? leader : undefined)
-  const speech: ReactNode = active?.phase === 'waiting' && active.extraBidOutcome === null
+  const speech = active?.phase === 'waiting' && active.extraBidOutcome === null
     ? '마지막으로 입찰자들에게 말을 건네 보세요.'
     : active?.extraBidOutcome === 'failure'
       ? speechSpeaker ? '마음에 들지만, 이번에는 여기까지 할게요.' : '이번에는 인연이 닿지 않았네요.'
@@ -455,7 +456,7 @@ export default function AuctionScreen() {
         <button type="button" className="auction-arrow" disabled={Boolean(delivery)} aria-label="다음 입찰자" data-suppress-tap-sfx="true" onClick={() => scrollRoster(180)}>›</button>
       </div>
       <p className={`auction-bubble ${speechSpeaker && active?.extraBidOutcome !== 'none' ? 'has-speaker' : ''}`} ref={bubbleRef}
-        style={{ '--speaker-x': `${pointerX}%` } as CSSProperties} role="status">{speech}</p>
+        style={{ '--speaker-x': `${pointerX}%` } as CSSProperties} role="status">{formatDialogue(speech)}</p>
       <div ref={targetRef} className="trade-stone-target auction-stone-target" aria-hidden />
       {item && <div key={item.id} ref={lotRef} className={`auction-lot ${delivery ? 'is-delivering' : ''}`}>
         <motion.div className="auction-lot-content" initial={false}

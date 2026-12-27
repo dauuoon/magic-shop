@@ -14,6 +14,7 @@ import { getOrnamentFocus, STONE_ORNAMENTS } from '../data/stoneOrnaments'
 import { GLOW_POWDERS, LEGACY_GLOW_POINTS } from '../data/glowPowder'
 import { SCENE_DESIGN_HEIGHT } from '../lib/screenEditor'
 import { playSlideSound } from '../lib/slideSound'
+import { formatDialogue } from '../lib/dialogueText'
 import useAppStore from '../lib/store'
 import StoneAppraisalCard, { EngravingIcon, FramePreferenceIcon } from './StoneAppraisalCard'
 import TradeStoneBag, { CHAPTER_ONE_LETTER_ID, StonePriceTag, TradeStoneIcon } from './TradeStoneBag'
@@ -32,10 +33,26 @@ type Reaction = { expression: Expression; speech: string; tone: 'neutral' | 'pos
 const expressionNames: Record<Expression, string> = {
   idle: '기본', focus: '감정 집중', interest: '흥미', accepted: '감정 성공', rejected: '감정 완료',
 }
-const SERENA_CHAPTER_CLUE_LINES = ['봉인은 깨지지 않았어요.', '별 재료를 중심으로 만든 마법석을', '가까이 대면 반응할 것 같아요.']
-const EDWIN_CHAPTER_CLUE_LINES = ['장식 문양이 아니라 방향 표식입니다.', '별 재료가 중심이 되도록 만들고,', '숲의 우편함에 가져가 보세요.']
-const SERENA_CHAPTER_CLUE = SERENA_CHAPTER_CLUE_LINES.join(' ')
-const EDWIN_CHAPTER_CLUE = EDWIN_CHAPTER_CLUE_LINES.join(' ')
+type ChapterAppraiser = 'serena' | 'edwin'
+const CHAPTER_CLUE_LINES: Record<ChapterAppraiser, string[]> = {
+  serena: [
+    '이 밀랍 봉인… 오래된 것 같은데도\n손상된 곳이 없네요.',
+    '억지로 열려고 하면\n안에 든 내용까지 손상이 될 수 있겠어요.',
+    '잠깐만요!\n밀랍 봉인의 문양이 반응하는 것 같아요.',
+    '별 재료가 들어간 마법석이라면,\n밀랍 봉인을 깔끔하게 떼어내는 데\n도움이 될지도 몰라요.',
+    '밀랍 봉인은 별 빛에\n반응하는 듯하다.',
+  ],
+  edwin: [
+    '흥미롭군요.\n처음에는 단순한 문양인줄 알았는데...',
+    '하지만 중앙에 별 모양과\n그 아래 위에는 바람 모양이 보이네요?',
+    '혹시 별과 바람이 들어간 마법석이라면?\n마법석이 완성되면 로웬에게 전해 주세요.\n편지와 함께 확인해볼 수 있을 겁니다.',
+    '밀랍 봉인의 문양에는\n별과 바람 모양이 그려져 있다.',
+  ],
+}
+const CHAPTER_CLUE_RECAP: Record<ChapterAppraiser, string> = {
+  serena: '밀랍 봉인이 별의 빛에 반응하는 것 같아요.',
+  edwin: '밀랍 봉인의 문양에는 별과 바람 모양이 그려져 있습니다.',
+}
 
 export function getInspectedFeature(x: number, y: number, hasEngraving: boolean, ornament?: { x: number; y: number }): Exclude<BuyerFeature, 'material' | 'powder'> | null {
   if (ornament && Math.hypot(x - ornament.x, y - ornament.y) <= .14) return 'ornament'
@@ -55,7 +72,7 @@ function resultReaction(record: Extract<StoneAppraisal, { status: 'completed' }>
 
 export function AppraiserSpeech({ speech }: { speech: string }) {
   let offset = 0
-  return <>{speech.replace(/([.!?])\s+/g, '$1\n').split(/(광채 각인|육각형? 틀)/g).map((text, part) => {
+  return <>{formatDialogue(speech).split(/(광채 각인|육각형? 틀)/g).map((text, part) => {
     const start = offset
     const characters = Array.from(text, (character, index) => character === '\n'
       ? <br key={index} />
@@ -85,8 +102,9 @@ export default function SaleScreen() {
   const relationships = useAppStore(state => state.appraiserRelationships)
   const selectedId = useAppStore(state => state.tradeItemId)
   const setSelectedId = useAppStore(state => state.setTradeItemId)
+  const setScreen = useAppStore(state => state.setScreen)
   const returnFromTrade = useAppStore(state => state.returnFromTrade)
-  const visitMarket = useAppStore(state => state.visitMarket)
+  const buyerPersisted = useAppStore(state => state.buyerPersisted)
   const gameDay = useAppStore(state => state.gameDay)
   const pendingAppraisal = gameDay.pending?.kind === 'appraisal'
   const [ready, setReady] = useState(false)
@@ -96,7 +114,8 @@ export default function SaleScreen() {
   const [chapterError, setChapterError] = useState('')
   const [selectedChapterLetter, setSelectedChapterLetter] = useState(false)
   const [letterZoomOpen, setLetterZoomOpen] = useState(false)
-  const [chapterScene, setChapterScene] = useState<ChapterOneSceneFrame | null>(null)
+  const [letterLens, setLetterLens] = useState({ x: .9, y: .72 })
+  const [chapterScene, setChapterScene] = useState<{ buyer: ChapterAppraiser; page: number } | null>(null)
   const [preferenceNotice, setPreferenceNotice] = useState<PreferenceNotice | null>(null)
   const [reaction, setReaction] = useState<Reaction>({ expression: 'idle', speech: getAppraiserClue(buyerId, relationships[buyerId]), tone: 'neutral' })
   const [sceneHeight, setSceneHeight] = useState(SCENE_DESIGN_HEIGHT)
@@ -104,6 +123,9 @@ export default function SaleScreen() {
   const reducedMotion = useReducedMotion()
   const screenRef = useRef<HTMLDivElement>(null)
   const targetRef = useRef<HTMLDivElement>(null)
+  const letterRef = useRef<HTMLDivElement>(null)
+  const letterDrag = useRef<{ pointerId: number; x: number; y: number; lensX: number; lensY: number; moved: boolean } | null>(null)
+  const suppressLetterClick = useRef(false)
   const visited = useRef(false)
   const stones = useMemo(() => getOwnedTradeStones(craftedItems, inventory), [craftedItems, inventory])
   const chapterLetterAvailable = chapterOne.phase === 'clues'
@@ -130,9 +152,8 @@ export default function SaleScreen() {
     setSwitchError('')
     if (chapterOne.phase === 'clues' && selectedChapterLetter) {
       const hasAsked = next === 'serena' ? chapterOne.serenaClue : chapterOne.edwinClue
-      const clue = next === 'serena' ? SERENA_CHAPTER_CLUE : EDWIN_CHAPTER_CLUE
       setReaction({ expression: hasAsked ? 'interest' : 'focus',
-        speech: hasAsked ? clue : '편지의 봉인을 보여주시면 표식을 살펴볼게요.',
+        speech: hasAsked ? CHAPTER_CLUE_RECAP[next] : '편지의 밀랍 봉인과 표식을 살펴볼게요.',
         tone: hasAsked ? 'positive' : 'neutral' })
       return
     }
@@ -158,10 +179,10 @@ export default function SaleScreen() {
   useEffect(() => {
     if (visited.current) return
     visited.current = true
-    const result = visitMarket()
+    const result = buyerPersisted ? { ok: true } : selectAppraiser(buyerId)
     if (result.ok) setReady(true)
-    else setMarketError('장터 방문을 저장하지 못했어요. 다시 방문해 주세요.')
-  }, [visitMarket])
+    else setMarketError('감정사 방문을 저장하지 못했어요. 다시 방문해 주세요.')
+  }, [buyerPersisted, buyerId, selectAppraiser])
   useEffect(() => {
     if (chapterOne.phase !== 'clues') {
       setSelectedChapterLetter(false)
@@ -171,35 +192,52 @@ export default function SaleScreen() {
   }, [chapterOne.phase])
   useEffect(() => {
     if (!selected && !selectedChapterLetter) {
-      const speech = chapterOne.phase === 'clues'
-        ? '가방에서 숲속의 편지를 골라 감정대에 올려 주세요.'
-        : chapterOne.phase === 'craft'
-          ? '두 감정사의 단서를 모았어요. 공방에서 별 재료를 중심으로 만들어 주세요.'
-          : getAppraiserClue(buyerId, relationships[buyerId])
-      setReaction({ expression: 'idle', speech, tone: 'neutral' })
+      setReaction({ expression: 'idle', speech: getAppraiserClue(buyerId, relationships[buyerId]), tone: 'neutral' })
     }
-  }, [selectedId, selectedChapterLetter, buyerId, Boolean(selected), relationships, chapterOne.phase])
+  }, [selectedId, selectedChapterLetter, buyerId, Boolean(selected), relationships])
   useEffect(() => {
     if (selectedChapterLetter) {
-      setReaction({ expression: 'interest', speech: '편지의 봉인과 표식을 살펴볼게요.', tone: 'neutral' })
+      setReaction({ expression: 'interest', speech: '편지의 밀랍 봉인과 표식을 살펴볼게요.', tone: 'neutral' })
     }
   }, [selectedChapterLetter])
   const askAboutChapterLetter = () => {
+    if (!selectedChapterLetter || !chapterLetterAvailable) return
     if (displayBuyer !== 'serena' && displayBuyer !== 'edwin') return
     const alreadyAsked = displayBuyer === 'serena' ? chapterOne.serenaClue : chapterOne.edwinClue
     if (alreadyAsked) return
-    const result = askChapterOneAppraiser(displayBuyer)
+    setChapterError('')
+    setChapterScene({ buyer: displayBuyer, page: 0 })
+  }
+  const advanceChapterClue = () => {
+    if (!chapterScene) return
+    const { buyer, page } = chapterScene
+    if (page < CHAPTER_CLUE_LINES[buyer].length - 1) {
+      setChapterScene({ buyer, page: page + 1 })
+      return
+    }
+    if (!selectedChapterLetter || !chapterLetterAvailable) {
+      setChapterError('편지를 감정대에 다시 올려 주세요.')
+      return
+    }
+    const result = askChapterOneAppraiser(buyer)
     if (!result.ok) {
       setChapterError(result.reason === 'storage' ? '편지에 관한 단서를 저장하지 못했어요. 다시 시도해 주세요.' : '지금은 편지를 감정할 수 없어요.')
       return
     }
     setChapterError('')
-    const clue = displayBuyer === 'serena' ? SERENA_CHAPTER_CLUE : EDWIN_CHAPTER_CLUE
-    setReaction({ expression: 'interest', speech: clue, tone: 'positive' })
-    setChapterScene({ image: 'stamp.png', alt: '별과 바람이 새겨진 편지 봉인',
-      speaker: BUYERS[displayBuyer].name, speakerId: displayBuyer,
-      dialogue: (displayBuyer === 'serena' ? SERENA_CHAPTER_CLUE_LINES : EDWIN_CHAPTER_CLUE_LINES).join('\n') })
+    setReaction(result.phase === 'craft'
+      ? { expression: 'idle', speech: getAppraiserClue(buyer, relationships[buyer]), tone: 'neutral' }
+      : { expression: 'interest', speech: CHAPTER_CLUE_RECAP[buyer], tone: 'positive' })
+    setChapterScene(null)
+    if (result.phase === 'craft') setScreen('craft')
   }
+  const chapterFrame: ChapterOneSceneFrame | null = chapterScene ? {
+      image: chapterScene.buyer === 'serena' && chapterScene.page === 2 ? 'stamp-bright.png' : 'stamp.png',
+      alt: '별과 바람이 새겨진 밀랍 봉인',
+      speaker: chapterScene.page === CHAPTER_CLUE_LINES[chapterScene.buyer].length - 1 ? '✦ 단서 획득' : BUYERS[chapterScene.buyer].name,
+      speakerId: chapterScene.page === CHAPTER_CLUE_LINES[chapterScene.buyer].length - 1 ? undefined : chapterScene.buyer,
+      dialogue: CHAPTER_CLUE_LINES[chapterScene.buyer][chapterScene.page],
+    } : null
   const finishExpiredAppraisals = () => {
     setExpiryError('')
     const state = useAppStore.getState()
@@ -249,7 +287,7 @@ export default function SaleScreen() {
           <div className="sale-speech-body">
             <strong className="sale-appraiser-name">{BUYERS[displayBuyer].name}</strong>
             <AppraiserAffinityHearts affinity={relationships[displayBuyer].affinity} className="mb-1" />
-            <span className="sale-speech-accessible">{reaction.speech}</span>
+            <span className="sale-speech-accessible">{formatDialogue(reaction.speech)}</span>
             <span key={reaction.speech} aria-hidden="true">
               <AppraiserSpeech speech={reaction.speech} />
             </span>
@@ -264,15 +302,52 @@ export default function SaleScreen() {
           <div className="sale-actions"><button type="button" onClick={finishExpiredAppraisals}>가격표 저장 다시 시도</button></div>
         </div>}
         <div ref={targetRef} className="trade-stone-target" aria-hidden />
-        {selectedChapterLetter && chapterLetterAvailable ? <div
+        {selectedChapterLetter && chapterLetterAvailable ? <div ref={letterRef}
           className={`sale-placed-stone sale-placed-letter ${letterZoomOpen ? 'is-inspecting' : ''}`}
           role="group" aria-label="감정대에 올려둔 숲속에서 발견한 편지"
           onKeyDown={event => { if (event.key === 'Escape') setLetterZoomOpen(false) }}>
           <div className="sale-stone-landing">
             <img className="sale-letter-image" src={asset(CHAPTER_ONE_LETTER_IMAGE)} alt="" draggable={false} />
           </div>
-          <button type="button" className="sale-magnifier" aria-label={letterZoomOpen ? '편지 확대 닫기' : '편지 확대해서 보기'}
-            aria-expanded={letterZoomOpen} onClick={() => setLetterZoomOpen(value => !value)}>
+          <button type="button" className={`sale-magnifier${letterZoomOpen ? ' is-inspecting' : ''}`}
+            aria-label={letterZoomOpen ? '편지 돋보기 이동: 드래그하거나 방향키로 이동, 누르면 닫기' : '편지 확대해서 보기'}
+            style={letterZoomOpen ? { left: `${letterLens.x * 100}%`, top: `${letterLens.y * 100}%` } : undefined}
+            aria-expanded={letterZoomOpen}
+            onClick={() => {
+              if (suppressLetterClick.current) { suppressLetterClick.current = false; return }
+              setLetterZoomOpen(value => !value)
+            }}
+            onPointerDown={event => {
+              if (!letterZoomOpen || !event.isPrimary || event.button !== 0) return
+              event.currentTarget.setPointerCapture(event.pointerId)
+              letterDrag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, lensX: letterLens.x, lensY: letterLens.y, moved: false }
+            }}
+            onPointerMove={event => {
+              const drag = letterDrag.current
+              const rect = letterRef.current?.getBoundingClientRect()
+              if (!drag || drag.pointerId !== event.pointerId || !rect?.width || !rect.height) return
+              const dx = event.clientX - drag.x
+              const dy = event.clientY - drag.y
+              if (Math.hypot(dx, dy) > 3) drag.moved = true
+              setLetterLens({ x: Math.max(-.15, Math.min(1.15, drag.lensX + dx / rect.width)),
+                y: Math.max(-.15, Math.min(1.15, drag.lensY + dy / rect.height)) })
+            }}
+            onPointerUp={event => {
+              if (letterDrag.current?.pointerId !== event.pointerId) return
+              suppressLetterClick.current = letterDrag.current.moved
+              letterDrag.current = null
+            }}
+            onPointerCancel={() => { letterDrag.current = null }}
+            onLostPointerCapture={() => { letterDrag.current = null }}
+            onKeyDown={event => {
+              if (!letterZoomOpen) return
+              const directions: Record<string, [number, number]> = { ArrowLeft: [-.15, 0], ArrowRight: [.15, 0], ArrowUp: [0, -.15], ArrowDown: [0, .15] }
+              const direction = directions[event.key]
+              if (!direction) return
+              event.preventDefault()
+              setLetterLens(lens => ({ x: Math.max(-.15, Math.min(1.15, lens.x + direction[0])),
+                y: Math.max(-.15, Math.min(1.15, lens.y + direction[1])) }))
+            }}>
             <img src={asset('assets/particle/magnific-point.png')} alt="" draggable={false} />
           </button>
         </div>
@@ -290,7 +365,7 @@ export default function SaleScreen() {
               style={{ backgroundImage: `url("${asset(BUYERS[displayBuyer].idlePortrait)}")` }} />
               {BUYERS[displayBuyer].name}에게 편지 표식을 물어본다</>}
         </button>}
-        {chapterError && <p role="alert" className="sale-letter-error">{chapterError}</p>}
+        {chapterError && !chapterScene && <p role="alert" className="sale-letter-error">{chapterError}</p>}
         <div className="sale-bottom is-empty">
           <TradeStoneBag items={stones}
             selectedId={selected?.[0] ?? (selectedChapterLetter ? CHAPTER_ONE_LETTER_ID : null)}
@@ -300,6 +375,7 @@ export default function SaleScreen() {
             onSelectStoryLetter={() => {
               setSelectedChapterLetter(true)
               setLetterZoomOpen(false)
+              setLetterLens({ x: .9, y: .72 })
               setChapterError('')
               setSelectedId(null)
             }} />
@@ -307,8 +383,11 @@ export default function SaleScreen() {
       </section>
     </main>
     <PreferenceDiscoveryToast notice={preferenceNotice} />
-    {chapterScene && <ChapterOneScene frame={chapterScene} actionLabel="확인"
-      onAdvance={() => setChapterScene(null)} onClose={() => setChapterScene(null)} />}
+    {chapterScene && chapterFrame && <ChapterOneScene frame={chapterFrame}
+      actionLabel={chapterScene.page === CHAPTER_CLUE_LINES[chapterScene.buyer].length - 1
+        ? (chapterScene.buyer === 'serena' ? chapterOne.edwinClue : chapterOne.serenaClue) ? '공방으로 돌아가기' : '확인'
+        : '다음'}
+      onAdvance={advanceChapterClue} onClose={() => { setChapterScene(null); setChapterError('') }} error={chapterError} />}
   </div>
 }
 

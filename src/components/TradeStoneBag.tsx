@@ -9,6 +9,7 @@ import { SPIRIT_RARITY_TOKENS } from '../data/rarity'
 import type { SpiritRarity } from '../types/game'
 import type { StoneAppraisal } from '../data/trade'
 import { playStoneDropSound } from '../lib/stoneDropSound'
+import { playMailboxSound } from '../lib/mailboxSound'
 import { playSlideSound } from '../lib/slideSound'
 import CraftedItemIcon from './CraftedItemIcon'
 import './SaleScreen.css'
@@ -96,7 +97,8 @@ export default function TradeStoneBag({ items, selectedId, appraisals, targetRef
     if (!selectedId || (selectedId !== CHAPTER_ONE_LETTER_ID && !items.some(([id]) => id === selectedId))) { lastPlacedId.current = null; return }
     if (lastPlacedId.current === selectedId) return
     lastPlacedId.current = selectedId
-    playStoneDropSound()
+    if (selectedId === CHAPTER_ONE_LETTER_ID) playMailboxSound('paper')
+    else playStoneDropSound()
   }, [selectedId, items])
 
   const isOverTarget = (x: number, y: number) => {
@@ -211,7 +213,7 @@ export default function TradeStoneBag({ items, selectedId, appraisals, targetRef
                   else select(CHAPTER_ONE_LETTER_ID)
                 }}>
                 <span className="sale-bag-icon"><img src={asset(CHAPTER_ONE_LETTER_IMAGE)} alt="" draggable={false} /></span>
-                <span>숲속의 편지</span>
+                <span>오래된 편지</span>
               </button>}
           </div>)}
         </motion.div>

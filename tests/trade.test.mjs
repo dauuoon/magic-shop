@@ -2457,7 +2457,7 @@ test('an appraiser whose initial save failed is persisted on market retry', asyn
     assert.equal(store.getState().auction.tickets, 2)
   })
 
-  test('first market rewards are combined into one popup only after a successful save', async () => {
+  test('first auction entry grants one ticket only after a successful save', async () => {
     await withStore({ auction: { tickets: 4, experienceGranted: false, visitedMarketIds: [], active: null } },
       async ({ store, reload, fail }) => {
         fail(true)
@@ -2466,14 +2466,15 @@ test('an appraiser whose initial save failed is persisted on market retry', asyn
         assert.deepEqual(store.getState().ticketRewardQueue, [])
         fail(false)
         assert.equal(store.getState().visitMarket().ok, true)
-        assert.equal(store.getState().auction.tickets, 6)
-        assert.deepEqual(store.getState().ticketRewardQueue.map(reward => reward.count), [2])
+        assert.equal(store.getState().auction.tickets, 5)
+        assert.deepEqual(store.getState().ticketRewardQueue.map(reward => reward.count), [1])
+        assert.equal(store.getState().ticketRewardQueue[0].title, '경매장 첫 방문 보상')
         assert.equal(store.getState().visitMarket().ok, true)
         assert.equal(store.getState().ticketRewardQueue.length, 1)
         store.getState().dismissTicketReward()
-        assert.equal(store.getState().auction.tickets, 6)
+        assert.equal(store.getState().auction.tickets, 5)
         const restored = (await reload()).store.getState()
-        assert.equal(restored.auction.tickets, 6)
+        assert.equal(restored.auction.tickets, 5)
         assert.deepEqual(restored.ticketRewardQueue, [])
         assert.equal(restored.visitMarket().ok, true)
         assert.deepEqual((await reload()).store.getState().ticketRewardQueue, [])

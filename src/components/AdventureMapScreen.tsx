@@ -3688,6 +3688,7 @@ function ResultModal({
   onGoExpeditionMap: () => void
 }) {
   const [selectedLootId, setSelectedLootId] = useState<string | null>(null)
+  const chapterCraft = useAppStore(state => state.chapterOne.phase === 'craft')
 
   useEffect(() => {
     playSfx(RESULT_POP_SFX_PATH, 0.9)
@@ -3779,6 +3780,9 @@ function ResultModal({
             </div>
           </div>}
 
+          {chapterCraft && result.itemRewards.some(item => item.id === 'star' && item.count > 0) && <p className="relative z-[1] mt-2 text-[12px] font-semibold text-[#f4d395]">
+            별 재료를 찾았어요! 바람 재료도 모아 편지의 밀랍 봉인을 살펴볼 마법석을 만들어 보세요.
+          </p>}
           <div className="relative z-[1] mt-3 w-full max-w-[360px] flex items-center justify-center gap-2">
             <button
               type="button"

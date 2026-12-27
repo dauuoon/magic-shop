@@ -36,7 +36,6 @@ export const TRADE_SETTINGS = {
   appraisalZoomMs: 320,
   appraisalFeatureBonus: 15,
   experienceTickets: 1,
-  marketTickets: 1,
   defaultMarket: { id: 'starlight', name: '별빛 숲 교역소' },
   bidIncrement: 5,
   maxAutomaticBids: 13,

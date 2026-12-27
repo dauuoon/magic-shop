@@ -15,7 +15,7 @@ import { getLevelUpRewardsForLevel, TUTORIAL_COMPLETION_GOLD_REWARD } from '../d
 import { getLevelTitle } from '../data/levelTitles'
 import { REGIONS } from '../data/regions'
 import { EXPEDITION_SKIP_TRACE_COST } from '../data/progression'
-import { createChapterOneState, parseChapterOneState } from '../data/chapterOne'
+import { CHAPTER_ONE_FIRST_REQUEST, createChapterOneState, isChapterOneDeliveryStone, isChapterOneStone, parseChapterOneState } from '../data/chapterOne'
 import type { ChapterOneState } from '../data/chapterOne'
 import { SPIRITS } from '../data/spirits'
 import { clearSpiritSummonHistory } from './spiritSummonHistory'
@@ -752,24 +752,7 @@ const saveDiscoveredSpiritIds = (spiritIds: string[]) => {
   }
 }
 
-const createInitialInventory = () => {
-  const base = Object.fromEntries(ITEMS.map(it => [it.id, 0])) as Record<string, number>
-
-  // Keep a richer local test state so bag UI/filters can be verified quickly.
-  if (import.meta.env.DEV) {
-    Object.assign(base, {
-      flower: 5,
-      leaf: 3,
-      water: 4,
-      fire: 2,
-      gem: 1,
-      forest_trace: 2,
-      wind_trace: 1,
-    })
-  }
-
-  return base
-}
+const createInitialInventory = () => Object.fromEntries(ITEMS.map(it => [it.id, 0])) as Record<string, number>
 
 const createFreshGameState = (): PersistedGameState => ({
   appraiserRelationships: createAppraiserRelationships(),
@@ -1196,7 +1179,7 @@ function advanceDay(state: AppState) {
   const gift = rollPersonGift(gameDay.date, state.level, state.appraiserRelationships)
   const mail = gift ? { ...state.mail, gifts: [...(state.mail.gifts ?? []), gift] } : state.mail
   const dayNews = [{ label: '날씨', value: gameDay.weather === 'clear' ? '맑음' : gameDay.weather === 'rain' ? '비' : '눈&바람' }]
-  if (state.chapterOne.phase === 'waiting' && chapterOne.phase === 'intro') dayNews.push({ label: '제1장', value: '숲속의 편지 확인 가능' })
+  if (state.chapterOne.phase === 'waiting' && chapterOne.phase === 'intro') dayNews.push({ label: '제1장', value: '오래된 편지 확인 가능' })
   if (!state.rowen.request && rowen.request) dayNews.push({ label: '로웬', value: '새 부탁 도착' })
   if (!state.rowen.gift && rowen.gift) dayNews.push({ label: '로웬', value: '선물 도착' })
   if (state.mail.letters.some(letter => !letter.read && letter.arrivalDay === gameDay.date)) dayNews.push({ label: '우편', value: '새 답장 도착' })
@@ -1625,10 +1608,11 @@ const useAppStore = create<AppState>((set, get) => ({
   completeChapterOneIntroRequest: () => {
     const state = get()
     if (state.chapterOne.phase !== 'request') return { ok: false, reason: 'invalidPhase' }
-    if ((state.inventory.flower ?? 0) < 1) return { ok: false, reason: 'insufficientMaterial' }
+    const { materialId, amount } = CHAPTER_ONE_FIRST_REQUEST
+    if ((state.inventory[materialId] ?? 0) < amount) return { ok: false, reason: 'insufficientMaterial' }
     const waitUntilDay = state.gameDay.day + 1
     if (!Number.isSafeInteger(waitUntilDay)) return { ok: false, reason: 'invalidPhase' }
-    const inventory = { ...state.inventory, flower: state.inventory.flower - 1 }
+    const inventory = { ...state.inventory, [materialId]: state.inventory[materialId] - amount }
     const coins = state.coins + ROWEN_MATERIAL_REWARD
     const chapterOne = { ...state.chapterOne, phase: 'waiting' as const, waitUntilDay }
     const relationship = state.appraiserRelationships.rowen
@@ -1711,7 +1695,7 @@ const useAppStore = create<AppState>((set, get) => ({
     const state = get()
     const itemId = state.chapterOne.craftedItemId
     const item = itemId ? state.craftedItems[itemId] : undefined
-    if (state.chapterOne.phase !== 'delivery' || !itemId || !item || item.modifierMaterialId !== 'star'
+    if (state.chapterOne.phase !== 'delivery' || !itemId || !item || !isChapterOneDeliveryStone(item)
       || (state.inventory[itemId] ?? 0) < 1
       || (state.auction.active?.status === 'pending' && state.auction.active.itemId === itemId)) {
       return { ok: false, reason: 'invalidItem' }
@@ -2335,10 +2319,13 @@ const useAppStore = create<AppState>((set, get) => ({
     if (state.tutorialCompleted) return { ok: true, reward: 0 }
     const reward = state.tutorialRewardClaimed ? 0 : TUTORIAL_COMPLETION_GOLD_REWARD
     const coins = state.coins + reward
+    const { materialId, amount } = CHAPTER_ONE_FIRST_REQUEST
+    const inventory = state.tutorialRewardClaimed ? state.inventory
+      : { ...state.inventory, [materialId]: (state.inventory[materialId] ?? 0) + amount }
     try {
       saveGameStateStrict({
         level: state.level, expInLevel: state.expInLevel, coins,
-        inventory: state.inventory, mana: state.mana, manaUpdatedAt: state.manaUpdatedAt,
+        inventory, mana: state.mana, manaUpdatedAt: state.manaUpdatedAt,
         tutorialCompleted: true, tutorialRewardClaimed: true,
       })
     } catch (error) {
@@ -2346,7 +2333,7 @@ const useAppStore = create<AppState>((set, get) => ({
       return { ok: false, reason: 'storage' }
     }
     saveTutorialCompleted(true)
-    set({ coins, tutorialCompleted: true, tutorialRewardClaimed: true })
+    set({ coins, inventory, tutorialCompleted: true, tutorialRewardClaimed: true })
     return { ok: true, reward }
   },
   resetTutorial: () => {
@@ -2667,7 +2654,7 @@ const useAppStore = create<AppState>((set, get) => ({
     if (!firstExperience && !firstVisit && state.buyerPersisted) return { ok: true }
     const auction: AuctionState = {
       ...previous,
-      tickets: previous.tickets + (firstExperience ? TRADE_SETTINGS.experienceTickets : 0) + (firstVisit ? TRADE_SETTINGS.marketTickets : 0),
+      tickets: previous.tickets + (firstExperience ? TRADE_SETTINGS.experienceTickets : 0),
       experienceGranted: true,
       visitedMarketIds: firstVisit ? [...previous.visitedMarketIds, TRADE_SETTINGS.defaultMarket.id] : previous.visitedMarketIds,
     }
@@ -2677,7 +2664,7 @@ const useAppStore = create<AppState>((set, get) => ({
     }
     const awarded = auction.tickets - previous.tickets
     set({ auction, buyerPersisted: true,
-      ticketRewardQueue: awarded > 0 ? [...state.ticketRewardQueue, ticketReward(awarded)] : state.ticketRewardQueue })
+      ticketRewardQueue: awarded > 0 ? [...state.ticketRewardQueue, ticketReward(awarded, '경매장 첫 방문 보상')] : state.ticketRewardQueue })
     return { ok: true }
   },
   startAuction: (itemId) => {
@@ -2887,7 +2874,7 @@ const useAppStore = create<AppState>((set, get) => ({
       glowType: glowPaint?.type ?? null, ...(glowPaint ? { glowPoints: glowPaint.points } : {}),
       connectionScore: getRuneConnectionScore(parsedBoard), ...(parsedBoard ? { runeBoard: parsedBoard } : {}), ...(ornamentPosition ? { ornamentPosition } : {}) }
     const nextCraftedItems = { ...state.craftedItems, [craftedItem.id]: craftedItem }
-    const chapterOne: ChapterOneState = state.chapterOne.phase === 'craft' && craftedItem.modifierMaterialId === 'star'
+    const chapterOne: ChapterOneState = state.chapterOne.phase === 'craft' && isChapterOneStone(craftedItem.craftedMaterialIds)
       ? { ...state.chapterOne, phase: 'delivery', craftedItemId: craftedItem.id }
       : state.chapterOne
     const previousHint = state.magicStoneHints[modifierId]

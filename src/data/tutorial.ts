@@ -40,7 +40,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     target: 'none',
-    text: '정령들은 당신을 기다리고 있습니다.\n튜토리얼을 마치면 시작 지원금 200골드를 드릴게요.',
+    text: '정령들은 당신을 기다리고 있습니다.',
     screen: 'main',
   },
 ]

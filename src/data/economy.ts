@@ -16,7 +16,7 @@ export const CRAFT_FAILURE_EXP = 12 as const
 export const CRAFT_FAILURE_GOLD_MIN = 5 as const
 export const CRAFT_FAILURE_GOLD_MAX = 10 as const
 export const CRAFT_HINT_COSTS = [50, 100, 200] as const
-export const TUTORIAL_COMPLETION_GOLD_REWARD = 200 as const
+export const TUTORIAL_COMPLETION_GOLD_REWARD = 100 as const
 
 export const LEVEL_UP_REWARD_TIERS = [
   { minLevel: 1, maxLevel: 19, gold: 10, mana: 1 },

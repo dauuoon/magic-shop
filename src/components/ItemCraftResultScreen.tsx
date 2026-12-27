@@ -13,6 +13,7 @@ export default function ItemCraftResultScreen() {
   const currentCraftResult = useAppStore(state => state.craftResult)
   const [craftResult] = useState(currentCraftResult)
   const craftedItems = useAppStore((state) => state.craftedItems)
+  const chapterOne = useAppStore(state => state.chapterOne)
   const clearCraftResult = useAppStore((state) => state.clearCraftResult)
   const setScreen = useAppStore((state) => state.setScreen)
   const openTrade = useAppStore((state) => state.openTrade)
@@ -144,6 +145,9 @@ export default function ItemCraftResultScreen() {
             )}
             <p className="mt-2 text-[12px] text-white/55">{materialNames?.join(' · ')}</p>
             {isCraftedItem(item) && item.runeBoard && <p className="mt-2 text-[13px] text-[#f4d395]">세공 효과 · {formatRuneEffects(item.runeBoard)}</p>}
+            {chapterOne.phase === 'delivery' && chapterOne.craftedItemId === item.id && <p className="mt-3 text-[13px] font-semibold text-[#f4d395]">
+              별과 바람을 담은 마법석을 만들었어요.<br />로웬에게 전해 편지의 밀랍 봉인을 살펴보세요.
+            </p>}
           </>
         ) : (
           <>

@@ -331,15 +331,10 @@ function MapEntryModal({
   const trace = ITEMS.find(item => item.id === traceItemId)
   return (
     <div className="absolute inset-0 z-[40] bg-black/65 backdrop-blur-[2px] flex items-center justify-center px-5">
-      <div className="relative w-full max-w-[426px] shadow-[0_18px_50px_rgba(0,0,0,0.45)] text-center">
-        <img
-          src={a('assets/background/paper_bg_dark_l.png')}
-          alt="입장 확인 배경"
-          className="block w-full h-auto"
-          draggable={false}
-        />
-        <div className="absolute inset-0 px-6 py-5 flex flex-col items-center justify-center">
-          <div className="text-white text-[21px] font-medium leading-tight">정말 입장하시겠습니까?</div>
+      <div role="dialog" aria-modal="true" aria-labelledby="map-entry-title"
+        className="w-full max-w-[340px] max-h-[90%] overflow-y-auto rounded-2xl border border-[#e3cfa9]/35 bg-[rgba(14,12,18,0.96)] px-5 py-6 text-center shadow-[0_18px_45px_rgba(0,0,0,0.55)]">
+        <div className="flex flex-col items-center justify-center">
+          <div id="map-entry-title" className="text-white text-[21px] font-medium leading-tight">정말 입장하시겠습니까?</div>
               <p className="mt-1 text-white/75 text-[14px] leading-relaxed">
                 <span className="text-[#efdcaf] font-semibold">{mapName}</span> 입장 시 아래 비용이 소요됩니다.
               </p>
@@ -359,7 +354,7 @@ function MapEntryModal({
                 <span className="text-white/70">({skipCount}회)</span>
               </button>
 
-          <div className="mt-1 flex items-center justify-center gap-3">
+          <div className="mt-1 flex w-full items-center justify-center gap-3">
                 <button
                   type="button"
                   onClick={() => {
@@ -367,7 +362,7 @@ function MapEntryModal({
                     onCancel()
                   }}
                   data-suppress-tap-sfx="true"
-                  className="relative h-11 w-[132px] rounded-lg overflow-hidden border border-slate-200/45 bg-[rgba(130,140,150,0.35)] text-white transition-transform duration-100 active:scale-95"
+                  className="relative h-11 w-full max-w-[132px] rounded-lg overflow-hidden border border-slate-200/45 bg-[rgba(130,140,150,0.35)] text-white transition-transform duration-100 active:scale-95"
                 >
                   <img
                     src={a('assets/particle/btn_bg_sliver.png')}
@@ -386,7 +381,7 @@ function MapEntryModal({
                   }}
                   data-suppress-tap-sfx="true"
                   disabled={!canEnter}
-                  className="relative h-11 w-[132px] rounded-lg overflow-hidden border border-[#e4cda1]/40 bg-[rgba(132,99,56,0.45)] text-white transition-transform duration-100 active:scale-95 disabled:opacity-45"
+                  className="relative h-11 w-full max-w-[132px] rounded-lg overflow-hidden border border-[#e4cda1]/40 bg-[rgba(132,99,56,0.45)] text-white transition-transform duration-100 active:scale-95 disabled:opacity-45"
                 >
                   <img
                     src={a('assets/particle/btn_bg_brown.png')}

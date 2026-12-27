@@ -6,6 +6,7 @@ import { getSpiritAnimationFrames, getSpiritArtworkPath, SPIRITS } from '../data
 import { DEFAULT_SPIRIT_DETAIL_META, SPIRIT_DETAIL_META } from '../data/spiritDetails'
 import { SPIRIT_RARITY_TOKENS } from '../data/rarity'
 import { getSpiritSummonHistory } from '../lib/spiritSummonHistory'
+import { formatDialogue } from '../lib/dialogueText'
 import { getPersonPreferences, getRelationshipStage } from '../data/appraiserRelationships'
 import { APPRAISER_CONVERSATION_COST, APPRAISER_CONVERSATION_DAILY_LIMIT } from '../data/appraiserConversations'
 import { BUYERS, getBidder } from '../data/trade'
@@ -48,7 +49,7 @@ export function AppraiserDetailScreen({ buyer }: { buyer: PersonId }) {
   const [feedback, setFeedback] = useState('')
   const a = (path: string) => `${import.meta.env.BASE_URL}${path}`
   const name = buyer === 'rowen' ? ROWEN.name : isBidderId(buyer) ? getBidder(buyer).name : BUYERS[buyer].name
-  const introduction = buyer === 'rowen' ? ROWEN.introduction : isBidderId(buyer) ? BIDDER_PROFILES[buyer].introduction : appraiserIntroductions[buyer]
+  const introduction = formatDialogue(buyer === 'rowen' ? ROWEN.introduction : isBidderId(buyer) ? BIDDER_PROFILES[buyer].introduction : appraiserIntroductions[buyer])
   const occupation = buyer === 'rowen' ? ROWEN.occupation : isBidderId(buyer) ? '입찰자' : '감정사'
   const count = conversations.dayKey === todayKey ? conversations.counts[buyer] ?? 0 : 0
   const isTalkLimitReached = count >= APPRAISER_CONVERSATION_DAILY_LIMIT
@@ -90,7 +91,7 @@ export function AppraiserDetailScreen({ buyer }: { buyer: PersonId }) {
       return
     }
     setConversationError('')
-    setLine(result.line)
+    setLine(formatDialogue(result.line))
     setFeedback(`-${result.cost}`)
     const audio = new Audio(a('assets/sound/num_coin.mp3'))
     void audio.play().catch(error => console.warn('대화 보상 효과음을 재생하지 못했습니다.', error))
@@ -273,7 +274,7 @@ function SpiritDetailContent() {
   const [typedTalkText, setTypedTalkText] = useState('')
   const [talkFeedback, setTalkFeedback] = useState<string | null>(null)
   const todayKey = useAppStore(state => state.gameDay.date)
-  const activeTalkLine = effectiveConversationLines[talkLineIndex] ?? ''
+  const activeTalkLine = formatDialogue(effectiveConversationLines[talkLineIndex] ?? '')
   const todayClaimedCount = spiritCommunicationRewards.dayKey === todayKey
     ? (spiritCommunicationRewards.claimedCountBySpiritId[spirit.id] ?? 0)
     : 0

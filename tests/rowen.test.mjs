@@ -381,38 +381,72 @@ test('rowen conversations preserve old relationships and persist costs, affinity
   })
 })
 
-test('a reset game starts with no gold and tutorial completion grants 200 gold only once', async () => {
+test('a reset game grants gold and the first request material only once', async () => {
   await withStore(async ({ store }) => {
     store.getState().resetGameData()
     assert.equal(store.getState().coins, 0)
-    assert.deepEqual(store.getState().completeTutorial(), { ok: true, reward: 200 })
-    assert.equal(store.getState().coins, 200)
+    assert.deepEqual(store.getState().completeTutorial(), { ok: true, reward: 100 })
+    assert.equal(store.getState().coins, 100)
+    assert.equal(store.getState().inventory.flower, 1)
     assert.deepEqual(store.getState().completeTutorial(), { ok: true, reward: 0 })
-    assert.equal(store.getState().coins, 200)
+    assert.equal(store.getState().coins, 100)
+    assert.equal(store.getState().inventory.flower, 1)
   })
 })
 
 test('tutorial reward remains claimed after reload and tutorial reset', async () => {
   await withStore(async ({ store, reload }) => {
-    assert.deepEqual(store.getState().completeTutorial(), { ok: true, reward: 200 })
+    store.setState(state => ({ inventory: { ...state.inventory, flower: 3 } }))
+    assert.deepEqual(store.getState().completeTutorial(), { ok: true, reward: 100 })
     const restored = (await reload()).store
-    assert.equal(restored.getState().coins, 250)
+    assert.equal(restored.getState().coins, 150)
     assert.equal(restored.getState().tutorialCompleted, true)
     assert.equal(restored.getState().tutorialRewardClaimed, true)
+    assert.equal(restored.getState().inventory.flower, 4)
+    assert.equal(restored.getState().inventory[itemId], 1)
     restored.getState().resetTutorial()
     assert.deepEqual(restored.getState().completeTutorial(), { ok: true, reward: 0 })
-    assert.equal(restored.getState().coins, 250)
+    assert.equal(restored.getState().coins, 150)
+    assert.equal(restored.getState().inventory.flower, 4)
   })
 })
 
-test('tutorial completion does not award gold when saving fails', async () => {
+test('tutorial completion does not award gold or material when saving fails', async () => {
   await withStore(async ({ store, fail }) => {
+    store.setState(state => ({ inventory: { ...state.inventory, flower: 2 } }))
     fail(true)
     assert.deepEqual(store.getState().completeTutorial(), { ok: false, reason: 'storage' })
     assert.equal(store.getState().coins, 50)
+    assert.equal(store.getState().inventory.flower, 2)
     assert.equal(store.getState().tutorialCompleted, false)
     fail(false)
-    assert.deepEqual(store.getState().completeTutorial(), { ok: true, reward: 200 })
-    assert.equal(store.getState().coins, 250)
+    assert.deepEqual(store.getState().completeTutorial(), { ok: true, reward: 100 })
+    assert.equal(store.getState().coins, 150)
+    assert.equal(store.getState().inventory.flower, 3)
+  })
+})
+
+test('legacy completed tutorials do not retroactively grant rewards', async () => {
+  await withStore(async ({ saved, reload }) => {
+    const data = JSON.parse(saved.get(key))
+    data.tutorialCompleted = true
+    delete data.tutorialRewardClaimed
+    saved.set(key, JSON.stringify(data))
+    const { store } = await reload()
+    const flowers = store.getState().inventory.flower
+    store.getState().resetTutorial()
+    assert.deepEqual(store.getState().completeTutorial(), { ok: true, reward: 0 })
+    assert.equal(store.getState().coins, 50)
+    assert.equal(store.getState().inventory.flower, flowers)
+    assert.equal(store.getState().inventory[itemId], 1)
+  })
+})
+
+test('dialogue formatting preserves existing breaks and joins sentence endings with newlines', async () => {
+  await withStore(async ({ vite }) => {
+    const { formatDialogue } = await vite.ssrLoadModule('/src/lib/dialogueText.ts')
+    assert.equal(formatDialogue('안녕하세요! 반가워요. 잘 지내셨나요? 네.'), '안녕하세요!\n반가워요.\n잘 지내셨나요?\n네.')
+    assert.equal(formatDialogue('“좋아요.” 다음이에요.\n\n기존 줄이에요.'), '“좋아요.”\n다음이에요.\n\n기존 줄이에요.')
+    assert.equal(formatDialogue('3.14입니다... 정말요?'), '3.14입니다...\n정말요?')
   })
 })
