@@ -6,6 +6,8 @@ import type { AuctionBid, AuctionFinalCallChoiceId, AuctionParticipant } from '.
 import { SCENE_DESIGN_HEIGHT } from '../lib/screenEditor'
 import useAppStore from '../lib/store'
 import { formatDialogue } from '../lib/dialogueText'
+import { dialogueKeywords } from './DialogueKeywords'
+import DialogueSound from './DialogueSound'
 import { playCoinSound } from '../lib/coinSound'
 import { playSlideSound } from '../lib/slideSound'
 import { AUCTION_BID_PREVIEW_MS, disposePrimedDramaticBidSound, primeDramaticBidSound, startDramaticBidSound } from '../lib/auctionBidSound'
@@ -456,7 +458,9 @@ export default function AuctionScreen() {
         <button type="button" className="auction-arrow" disabled={Boolean(delivery)} aria-label="다음 입찰자" data-suppress-tap-sfx="true" onClick={() => scrollRoster(180)}>›</button>
       </div>
       <p className={`auction-bubble ${speechSpeaker && active?.extraBidOutcome !== 'none' ? 'has-speaker' : ''}`} ref={bubbleRef}
-        style={{ '--speaker-x': `${pointerX}%` } as CSSProperties} role="status">{formatDialogue(speech)}</p>
+        style={{ '--speaker-x': `${pointerX}%` } as CSSProperties} role="status">
+        <DialogueSound key={speechSpeaker?.id} text={speech} enabled={Boolean(speechSpeaker) && !(active?.phase === 'waiting' && active.extraBidOutcome === null) && active?.extraBidOutcome !== 'none'} />
+        {dialogueKeywords(formatDialogue(speech))}</p>
       <div ref={targetRef} className="trade-stone-target auction-stone-target" aria-hidden />
       {item && <div key={item.id} ref={lotRef} className={`auction-lot ${delivery ? 'is-delivering' : ''}`}>
         <motion.div className="auction-lot-content" initial={false}

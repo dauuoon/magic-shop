@@ -7,6 +7,7 @@ import { isBidderId } from '../data/bidderProfiles'
 import { formatDialogue } from '../lib/dialogueText'
 import BidderIdleSprite from './BidderIdleSprite'
 import GoldAmount from './GoldAmount'
+import DialogueSound from './DialogueSound'
 import { personName } from './Mailbox'
 import './AppraiserIdleSprite.css'
 import './RowenVisit.css'
@@ -52,6 +53,7 @@ export default function PersonGiftVisit({ id, onClose }: { id: string; onClose: 
       <img src={`${import.meta.env.BASE_URL}assets/background/event_back.png`} alt="" className="rowen-visit-background" draggable={false} />
       <strong className="rowen-visit-name">{name}</strong>
       <div className="rowen-visit-dialogue">
+        <DialogueSound text={gift.claimed ? '마음에 들었으면 좋겠어요. 다음에 또 만나요!' : '늘 함께해 줘서 고마워요. 작은 선물을 준비했어요.'} />
         <p>{formatDialogue(gift.claimed ? '“마음에 들었으면 좋겠어요. 다음에 또 만나요!”' : '“늘 함께해 줘서 고마워요. 작은 선물을 준비했어요.”')}</p>
         {error && <p role="alert" className="text-xs text-[#8b221d]">{error}</p>}
       </div>

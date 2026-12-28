@@ -1,42 +1,38 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import useAppStore from '../lib/store'
-import { ROWEN } from '../data/rowen'
-import { BUYERS } from '../data/trade'
-import type { ChapterTwoPhase } from '../data/chapterTwo'
+import { BUYERS, getOwnedTradeStones } from '../data/trade'
+import { getStoryUnlocks } from '../data/chapterTwo'
 import { formatDialogue } from '../lib/dialogueText'
+import DialogueSound from './DialogueSound'
+import TypewriterDialogue from './TypewriterDialogue'
 import './AppraiserIdleSprite.css'
-import './BidderIdleSprite.css'
 import './RowenVisit.css'
 
-type Speaker = 'serena' | 'edwin' | 'rowen'
-type Line = { speaker: Speaker; text: string }
+const SERENA_LINES = [
+  '지난번 로웬에게 전한 마법석이 편지를 여는 데 큰 도움이 됐다고 들었어요.',
+  '마법석은 재료와 틀, 각인에 따라 저마다 다른 매력을 지니고 있답니다.',
+  '감정대에서 돋보기로 살펴보고 제가 좋아할 특징을 찾아 어필하면 감정 보너스를 받을 수 있어요.',
+  '먼저 공방에서 마법석 하나를 만들어 감정까지 해 볼까요?',
+]
 
-const LINES: Record<'serena' | 'edwin' | 'aftermath', readonly Line[]> = {
-  serena: [
-    { speaker: 'serena', text: '안녕하세요. 로웬은 바람의 협곡으로 배달을 떠났다고 들었어요.' },
-    { speaker: 'serena', text: '오늘은 제가 부탁드릴 일이 있어요.\n누군가 빛을 잃은 마법석을 맡기고 갔거든요.' },
-    { speaker: 'serena', text: '새 마법석으로 바꾸는 편이 쉬울지도 몰라요.\n하지만 주인분은 이 돌을 다시 빛나게 하고 싶대요.' },
-    { speaker: 'serena', text: '각인과 재료가 오랫동안 닳은 것 같아요.\n에드윈에게 틀도 살펴봐 달라고 부탁해 볼게요.' },
-  ],
-  edwin: [
-    { speaker: 'edwin', text: '세레나에게 이야기를 들었습니다.\n마법석의 틀을 살펴보죠.' },
-    { speaker: 'edwin', text: '여러 번 고쳐 쓴 흔적이 남아 있군요.\n주인에게 소중한 돌인가 봅니다.' },
-    { speaker: 'edwin', text: '틀은 제가 손볼게요.\n별과 바람 재료를 하나씩 모아 주시겠어요?' },
-  ],
-  aftermath: [
-    { speaker: 'serena', text: '다시 빛나기 시작했어요!\n주인분께 소중히 돌려드릴게요.' },
-    { speaker: 'edwin', text: '오래 곁에 있던 물건도 다시 빛날 수 있군요.\n도와주셔서 감사합니다.' },
-    { speaker: 'serena', text: '직접 만든 다른 마법석은 경매에서 소개할 수도 있어요.\n맡겨 주신 이 돌은 주인분께 돌려드리고요.' },
-    { speaker: 'serena', text: '아, 로웬에게서 편지가 왔어요.\n바람의 협곡 소식인가 봐요.' },
-    { speaker: 'rowen', text: '배달은 무사히 마쳤어요!\n편지를 아는 분은 아직 못 만났지만, 조금 더 물어보고 돌아갈게요.' },
-  ],
-}
+const EXCHANGE_LINES = [
+  '재료가 모자라면 탐험 외에 교환소에서도 구해볼 수 있어요.',
+  '가방의 재료나 감정이 끝난 마법석을 저울에 올리면 오늘의 교환 제안을 확인할 수 있답니다.',
+  '올린 물건과 제안의 가치를 비교하고, 괜찮은 교환인지 살펴본 뒤 결정해 보세요.',
+]
 
 export default function ChapterTwoVisit({ onClose }: { onClose: () => void }) {
   const phase = useAppStore(state => state.chapterTwo)
+  const day = useAppStore(state => state.gameDay.day)
+  const chapterOne = useAppStore(state => state.chapterOne.phase)
+  const chapterThree = useAppStore(state => state.chapterThree)
+  const progressionEnabled = useAppStore(state => state.progressionEnabled)
   const inventory = useAppStore(state => state.inventory)
-  const advance = useAppStore(state => state.advanceChapterTwo)
+  const craftedItems = useAppStore(state => state.craftedItems)
+  const appraisals = useAppStore(state => state.stoneAppraisals)
+  const chapterStoneId = useAppStore(state => state.chapterTwoCraftedItemId)
+  const openTrade = useAppStore(state => state.openTrade)
   const setScreen = useAppStore(state => state.setScreen)
   const [page, setPage] = useState(0)
   const [error, setError] = useState('')
@@ -44,28 +40,41 @@ export default function ChapterTwoVisit({ onClose }: { onClose: () => void }) {
   useEffect(() => { setPage(0); setError('') }, [phase])
   if (phase === 'notStarted' || phase === 'complete') return null
 
-  const lines = phase === 'repair' ? null : LINES[phase]
-  const line = lines?.[Math.min(page, lines.length - 1)]
-  const speaker = line?.speaker ?? 'edwin'
-  const name = speaker === 'rowen' ? '로웬의 편지' : BUYERS[speaker].name
-  const portrait = speaker === 'rowen' ? ROWEN.portrait : BUYERS[speaker].idlePortrait
-  const available = (inventory.star ?? 0) >= 1 && (inventory.wind ?? 0) >= 1
-  const act = (current: ChapterTwoPhase) => {
-    const result = advance(current)
+  const lines = phase === 'serena' ? SERENA_LINES : phase === 'exchange' ? EXCHANGE_LINES : null
+  const dialogue = phase === 'craft'
+    ? '재료 세 가지를 골라 마법석을 만들어 보세요. 재료가 부족하다면 교환소에서 찾아볼 수도 있어요.'
+    : phase === 'appraisal'
+      ? '만든 마법석을 감정대에 올리고 돋보기를 눌러 감정을 시작하세요. 시간이 끝나도 기본 가격으로 감정이 완료돼요.'
+      : lines?.[Math.min(page, lines.length - 1)] ?? ''
+  const ownedStones = getOwnedTradeStones(craftedItems, inventory)
+  const appraisalItemId = chapterStoneId && inventory[chapterStoneId]
+    ? chapterStoneId : ownedStones.find(([id]) => appraisals[id]?.status !== 'completed')?.[0]
+  const alreadyAppraised = Boolean(appraisalItemId && appraisals[appraisalItemId]?.status === 'completed')
+  const exchangeUnlocked = getStoryUnlocks(chapterOne, phase, progressionEnabled, day, chapterThree).exchange
+
+  const advance = (current: 'serena' | 'appraisal' | 'exchange') => {
+    const result = useAppStore.getState().advanceChapterTwo(current)
     if (!result.ok) {
-      setError(result.reason === 'storage' ? '이야기를 저장하지 못했어요. 다시 시도해 주세요.'
-        : result.reason === 'insufficientMaterial' ? '별과 바람 재료가 하나씩 필요해요.' : '지금은 진행할 수 없어요.')
+      setError('이야기 진행을 저장하지 못했어요. 다시 시도해 주세요.')
+      return false
     }
+    setError('')
+    return true
   }
   const next = () => {
     if (!lines) return
-    if (page < lines.length - 1) setPage(page + 1)
-    else if (phase !== 'repair') {
-      const last = phase === 'aftermath'
-      const result = advance(phase)
-      if (!result.ok) setError(result.reason === 'storage' ? '이야기를 저장하지 못했어요. 다시 시도해 주세요.' : '지금은 진행할 수 없어요.')
-      else if (last) onClose()
+    if (page < lines.length - 1) {
+      setPage(page + 1)
+      return
     }
+    const phaseToAdvance = phase === 'serena' || phase === 'exchange' ? phase : null
+    if (!phaseToAdvance || !advance(phaseToAdvance)) return
+    if (phase === 'exchange') onClose()
+  }
+  const exploreExchange = () => {
+    if (!advance('exchange')) return
+    onClose()
+    setScreen('exchange')
   }
 
   return <>
@@ -74,24 +83,43 @@ export default function ChapterTwoVisit({ onClose }: { onClose: () => void }) {
       onClick={event => {
         if (lines && event.target instanceof Element && !event.target.closest('button')) next()
       }}>
-      <header className="rowen-visit-header"><h2 id="chapter-two-title">제2장 · 빛을 잃은 마법석</h2></header>
+      <header className="rowen-visit-header"><h2 id="chapter-two-title">제2장 · 마법석을 보는 눈</h2></header>
       <section className="rowen-visit-stage">
         <button type="button" className="rowen-visit-close" aria-label="닫기" onClick={onClose}>×</button>
-        <span role="img" aria-label={name} className="rowen-visit-portrait">
-          <span className={speaker === 'rowen' ? 'bidder-idle-sprite h-full w-full' : `appraiser-idle-sprite is-${speaker} block h-full w-full`}
-            style={{ backgroundImage: `url("${import.meta.env.BASE_URL}${portrait}")` }} />
+        <span role="img" aria-label={BUYERS.serena.name} className="rowen-visit-portrait">
+          <span className="appraiser-idle-sprite is-serena block h-full w-full"
+            style={{ backgroundImage: `url("${import.meta.env.BASE_URL}${BUYERS.serena.idlePortrait}")` }} />
         </span>
         <img src={`${import.meta.env.BASE_URL}assets/background/event_back.png`} alt="" className="rowen-visit-background" draggable={false} />
-        <strong className="rowen-visit-name">{name}<span className="rowen-visit-occupation"> · {speaker === 'rowen' ? ROWEN.occupation : '감정사'}</span></strong>
+        <strong className="rowen-visit-name">{BUYERS.serena.name}<span className="rowen-visit-occupation"> · 감정사</span></strong>
         <div className="rowen-visit-dialogue">
-          <p>{formatDialogue(line?.text ?? '별과 바람 재료를 하나씩 사용해\n마법석의 빛을 되돌려 주세요.')}</p>
-          {phase === 'repair' && <p className="mt-2 text-sm">별 {inventory.star ?? 0}개 · 바람 {inventory.wind ?? 0}개 보유</p>}
+          {lines ? <TypewriterDialogue key={`${phase}-${page}`} text={dialogue} />
+            : <><DialogueSound text={dialogue} characterIntervalMs={42} />
+              <p>{formatDialogue(dialogue)}</p></>}
+          {phase === 'appraisal' && !appraisalItemId && <p className="mt-2 text-sm">가방에 감정할 마법석이 없어요. 먼저 하나 만들어 주세요.</p>}
           {error && <p role="alert" className="mt-1 text-xs text-[#8b221d]">{error}</p>}
         </div>
-        {phase === 'repair' && <div className="rowen-visit-actions">
-          {!available && <button type="button" onClick={() => { onClose(); setScreen('expedition') }}>재료 찾기</button>}
-          <button type="button" disabled={!available} onClick={() => act('repair')}>마법석 수리하기</button>
-        </div>}
+        {(phase === 'craft' || phase === 'appraisal' || phase === 'exchange' && page === EXCHANGE_LINES.length - 1) &&
+          <div className="rowen-visit-actions">
+            {phase === 'craft' && <>
+              <button type="button" onClick={() => { onClose(); setScreen('craft') }}>마법석 만들기</button>
+              {exchangeUnlocked && <button type="button" onClick={() => { onClose(); setScreen('exchange') }}>교환소에서 재료 찾기</button>}
+              {!exchangeUnlocked && day < 3 && <p className="text-xs">교환소는 3일차부터 이용할 수 있어요.</p>}
+            </>}
+            {phase === 'appraisal' && <button type="button" disabled={!appraisalItemId} onClick={() => {
+              if (!appraisalItemId) return
+              if (alreadyAppraised) {
+                if (advance('appraisal')) onClose()
+              } else {
+                onClose()
+                openTrade('sale', 'main', appraisalItemId)
+              }
+            }}>{alreadyAppraised ? '감정 결과 확인' : '감정 받아보기'}</button>}
+            {phase === 'exchange' && page === EXCHANGE_LINES.length - 1 &&
+              <button type="button" disabled={!exchangeUnlocked} onClick={exploreExchange}>
+                {exchangeUnlocked ? '교환소 둘러보기 · 제2장 마치기' : '교환소는 3일차부터 이용할 수 있어요'}
+              </button>}
+          </div>}
       </section>
     </div>
     {lines && createPortal(<button type="button" id="chapter-two-next" className="rowen-visit-next rowen-visit-next-arrow"

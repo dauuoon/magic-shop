@@ -52,6 +52,14 @@ test('chapter story scene presents its artwork, dialogue and retry error accessi
     assert.match(writtenLetter, /편지의 앞부분은 흐려서 읽을 수 없습니다/)
     assert.match(writtenLetter, /chapter-one-scene-letter-faded/)
     assert.match(writtenLetter, /덕분에 오래 기다리던\n소식을 들을 수 있었답니다\.\n\n정말 고마워요\.\n\n바람의 협곡에서\./)
+    const reply = renderToStaticMarkup(React.createElement(Scene, {
+      frame: { image: 'letter-open.png', alt: '편지', speaker: '로웬', speakerId: 'rowen',
+        dialogue: '누군가에게 고마움을\n전하는 답장인가 봐요.', paperText: '정말 고마워요.' },
+      actionLabel: '다음', onAdvance: () => {}, onClose: () => {},
+    }))
+    assert.match(reply, /chapter-one-scene-letter/)
+    assert.match(reply, /정말 고마워요\./)
+    assert.match(reply, /누군가에게 고마움을\n전하는 답장인가 봐요\./)
     const stamp = renderToStaticMarkup(React.createElement(Scene, {
       frame: { image: 'stamp-bright.png', alt: '빛나는 봉인', speaker: '로웬', dialogue: '봉인이 빛나요.' },
       actionLabel: '다음', onAdvance: () => {}, onClose: () => {},
@@ -62,13 +70,14 @@ test('chapter story scene presents its artwork, dialogue and retry error accessi
       actionLabel: '다음', onAdvance: () => {}, onClose: () => {},
     }))
     assert.match(appraiser, /· 감정사/)
-    const stone = renderToStaticMarkup(React.createElement(Scene, {
-      frame: { image: 'letter-close.png', alt: '편지', speaker: '로웬', dialogue: '별빛을 비춰 볼게요.' },
+    const clue = renderToStaticMarkup(React.createElement(Scene, {
+      frame: { image: 'stamp.png', alt: '봉인', speaker: '✦ 단서 획득 ✦', dialogue: '별과 바람이 들어간 마법석을 로웬에게.', clue: true },
       actionLabel: '다음', onAdvance: () => {}, onClose: () => {},
-      stone: React.createElement('span', null, '제작한 마법석'),
     }))
-    assert.match(stone, /chapter-one-scene-starlight/)
-    assert.match(stone, /제작한 마법석/)
+    assert.match(clue, /chapter-one-scene-caption is-clue/)
+    assert.match(clue, /<u>별과 바람<\/u>/)
+    assert.match(clue, /<u>마법석<\/u>/)
+    assert.match(clue, /<u>로웬<\/u>/)
   } finally { await vite.close() }
 })
 
@@ -83,28 +92,114 @@ test('story scene plays one paper sound for each advance or close action', async
   try {
     const { default: Scene } = await vite.ssrLoadModule('/src/components/ChapterOneScene.tsx')
     let advances = 0
+    let previous = 0
     let closes = 0
     const scene = Scene({
       frame: { image: 'letter-open.png', alt: '편지', speaker: '편지', dialogue: '바람의 협곡에서.' },
-      actionLabel: '다음', onAdvance: () => { advances++ }, onClose: () => { closes++ },
+      actionLabel: '다음', onAdvance: () => { advances++ }, onPrevious: () => { previous++ }, onClose: () => { closes++ },
     })
     const children = React.Children.toArray(scene.props.children)
     const close = children.find(child => child.props['aria-label'] === '이야기 닫기')
     const caption = children.find(child => child.props.className === 'chapter-one-scene-caption')
-    const advance = React.Children.toArray(caption.props.children).find(child => child.type === 'button')
+    const actions = React.Children.toArray(caption.props.children).find(child => child.props.className === 'chapter-one-scene-actions')
+    const buttons = React.Children.toArray(actions.props.children)
+    const advance = buttons.find(child => child.props.children?.props?.children === '다음')
+    const back = buttons.find(child => child.props.children?.props?.children === '이전')
     assert.deepEqual(played, [])
-    for (const button of [advance, close]) {
+    for (const button of [advance, back, close]) {
       assert.equal(button.props['data-suppress-tap-sfx'], 'true')
       button.props.onClick()
     }
     assert.equal(advances, 1)
+    assert.equal(previous, 1)
     assert.equal(closes, 1)
-    assert.equal(played.length, 2)
+    assert.equal(played.length, 3)
     assert.ok(played.every(src => src.endsWith('/assets/sound/paper.mp3')))
   } finally {
     globalThis.Audio = originalAudio
     await vite.close()
   }
+})
+
+test('day two explorations persist missing chapter materials in their actual results', async () => {
+  const saved = new Map()
+  let fail = false
+  globalThis.localStorage = {
+    getItem: key => saved.get(key) ?? null,
+    setItem: (key, value) => { if (fail) throw new Error('Storage unavailable'); saved.set(key, String(value)) },
+    removeItem: key => saved.delete(key),
+  }
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { default: store } = await vite.ssrLoadModule('/src/lib/store.ts')
+    const state = store.getState()
+    store.setState({ tutorialCompleted: true, progressionEnabled: true, inventory: {},
+      chapterOne: { ...state.chapterOne, phase: 'clues' },
+      gameDay: { ...state.gameDay, day: 2, activities: 0, pending: null } })
+    const result = { exp: 0, gold: 0, materials: 0, mana: 0, auctionTickets: 0, itemRewards: [], etcRewards: [] }
+    fail = true
+    assert.deepEqual(store.getState().completeExploration(1, result, false), { ok: false })
+    assert.deepEqual(store.getState().inventory, {})
+    assert.equal(store.getState().gameDay.activities, 0)
+    fail = false
+    const first = store.getState().completeExploration(1, result, false)
+    assert.equal(first.ok, true)
+    assert.deepEqual(first.result.itemRewards.map(item => [item.id, item.count]), [['star', 1]])
+    assert.equal(first.result.materials, 1)
+    const second = store.getState().completeExploration(1, result, false)
+    assert.deepEqual(second.result.itemRewards.map(item => [item.id, item.count]), [['wind', 1]])
+    assert.equal(JSON.parse(saved.get(storageKey)).inventory.wind, 1)
+    const third = store.getState().completeExploration(1, result, false)
+    assert.deepEqual(third.result.itemRewards, [])
+    assert.deepEqual(store.getState().gameDay.pending.result, third.result)
+
+    store.setState({ inventory: { wind: 1 }, gameDay: { ...state.gameDay, day: 2, activities: 2, pending: null } })
+    const missingStar = store.getState().completeExploration(1, result, false)
+    assert.equal(missingStar.result.itemRewards[0].id, 'star')
+    assert.equal(store.getState().gameDay.pending.result.itemRewards[0].id, 'star')
+    store.setState({ inventory: {}, gameDay: { ...state.gameDay, day: 3, activities: 0, pending: null } })
+    assert.deepEqual(store.getState().completeExploration(1, result, false).result.itemRewards, [])
+
+    store.setState({ screen: 'map1', activeHiddenStage: null, inventory: { forest_trace: 5, star: 1 },
+      gameDay: { ...state.gameDay, day: 2, activities: 0, pending: null } })
+    const skipped = store.getState().completeExpeditionSkip(1,
+      { exp: 0, gold: 0, mana: 0, auctionTickets: 0, items: [] }, result)
+    assert.equal(skipped.ok, true)
+    assert.equal(skipped.result.itemRewards[0].id, 'wind')
+    assert.equal(store.getState().inventory.wind, 1)
+  } finally { await vite.close(); delete globalThis.localStorage }
+})
+
+test('expedition map reveals only unlocked regions and remembers story unlocks', async () => {
+  const saved = new Map()
+  globalThis.localStorage = {
+    getItem: key => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, String(value)),
+    removeItem: key => saved.delete(key),
+  }
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { default: store } = await vite.ssrLoadModule('/src/lib/store.ts')
+    const { default: Expedition } = await vite.ssrLoadModule('/src/components/ExpeditionScreen.tsx')
+    const initial = store.getInitialState()
+    const previous = { level: initial.level, chapterOne: initial.chapterOne, seenUnlockedStageCount: initial.seenUnlockedStageCount }
+    try {
+      initial.level = 1
+      initial.seenUnlockedStageCount = 1
+      initial.chapterOne = { ...initial.chapterOne, phase: 'intro' }
+      const locked = renderToStaticMarkup(React.createElement(Expedition))
+      assert.match(locked, /assets\/particle\/map1\.png/)
+      assert.doesNotMatch(locked, /assets\/particle\/map[2345]\.png/)
+      initial.chapterOne = { ...initial.chapterOne, phase: 'complete' }
+      const unlocked = renderToStaticMarkup(React.createElement(Expedition))
+      assert.match(unlocked, /assets\/particle\/map2\.png/)
+      assert.doesNotMatch(unlocked, /assets\/particle\/map[345]\.png/)
+      store.setState({ level: 1, chapterOne: initial.chapterOne, seenUnlockedStageCount: 1 })
+      store.getState().acknowledgeExpeditionMapUnlockNotifications()
+      assert.equal(store.getState().seenUnlockedStageCount, 2)
+      assert.equal(JSON.parse(saved.get('spiria.notification-seen.v1')).seenUnlockedStageCount, 2)
+    } finally { Object.assign(initial, previous) }
+  } finally { await vite.close(); delete globalThis.localStorage }
 })
 
 test('crafting displays the current chapter guidance on the original request parchment', async () => {
@@ -115,6 +210,7 @@ test('crafting displays the current chapter guidance on the original request par
     const { default: Quest } = await vite.ssrLoadModule('/src/components/ChapterOneQuest.tsx')
     const initial = store.getInitialState()
     const previousChapter = initial.chapterOne
+    const previousChapterTwo = initial.chapterTwo
     try {
       for (const [phase, text] of [
         ['clues', '감정 화면에서 오래된 편지를'],
@@ -127,14 +223,23 @@ test('crafting displays the current chapter guidance on the original request par
         assert.ok(html.includes(text))
         assert.match(html, /data-tutorial-target="quest"/)
       }
-      for (const phase of ['notStarted', 'welcome', 'request', 'waiting', 'intro', 'complete']) {
+      for (const phase of ['notStarted', 'welcome', 'request', 'waiting', 'intro']) {
         initial.chapterOne = { ...previousChapter, phase }
         const html = renderToStaticMarkup(React.createElement(Quest))
         assert.match(html, /paper_bg_light_l\.png/)
-        assert.match(html, /의뢰 내용이 없습니다/)
+        assert.match(html, /진행 중인 스토리가 없습니다/)
         assert.doesNotMatch(html, /제1장 · 오래된 편지/)
       }
-    } finally { initial.chapterOne = previousChapter }
+      initial.chapterOne = { ...previousChapter, phase: 'complete' }
+      assert.match(renderToStaticMarkup(React.createElement(Quest)), /의뢰 완료/)
+      initial.chapterTwo = 'repair'
+      const activeChapterTwo = renderToStaticMarkup(React.createElement(Quest))
+      assert.match(activeChapterTwo, /제2장 · 마법석을 보는 눈/)
+      assert.match(activeChapterTwo, /제1장/)
+      assert.match(activeChapterTwo, /제2장 이어하기/)
+      initial.chapterTwo = 'complete'
+      assert.match(renderToStaticMarkup(React.createElement(Quest)), /의뢰 완료/)
+    } finally { initial.chapterOne = previousChapter; initial.chapterTwo = previousChapterTwo }
   } finally { await vite.close(); delete globalThis.localStorage }
 })
 

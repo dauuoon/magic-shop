@@ -16,8 +16,9 @@ export default function ItemCraftResultScreen() {
   const craftedItems = useAppStore((state) => state.craftedItems)
   const chapterOne = useAppStore(state => state.chapterOne)
   const chapterTwo = useAppStore(state => state.chapterTwo)
+  const chapterThree = useAppStore(state => state.chapterThree)
   const progressionEnabled = useAppStore(state => state.progressionEnabled)
-  const saleUnlocked = getStoryUnlocks(chapterOne.phase, chapterTwo, progressionEnabled).sale
+  const saleUnlocked = getStoryUnlocks(chapterOne.phase, chapterTwo, progressionEnabled, useAppStore(s => s.gameDay.day), chapterThree).sale
   const clearCraftResult = useAppStore((state) => state.clearCraftResult)
   const setScreen = useAppStore((state) => state.setScreen)
   const openTrade = useAppStore((state) => state.openTrade)

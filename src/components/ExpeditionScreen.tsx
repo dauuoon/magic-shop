@@ -1,7 +1,7 @@
-import { motion } from 'framer-motion'
+import { motion, useReducedMotion } from 'framer-motion'
 import useAppStore from '../lib/store'
 import { useSceneViewportHeight, useSceneViewportWidth } from '../lib/screenEditor'
-import { DUNGEONS } from '../data/dungeons'
+import { DUNGEONS, isDungeonUnlocked } from '../data/dungeons'
 import SoftGlow from './SoftGlow'
 import ParticlesCanvas from './ParticlesCanvas'
 import TopBar from './TopBar'
@@ -35,6 +35,8 @@ export default function ExpeditionScreen() {
   const setScreen = useAppStore(s => s.setScreen)
   const level = useAppStore(s => s.level)
   const chapterOneComplete = useAppStore(s => s.chapterOne.phase === 'complete')
+  const seenUnlockedStageCount = useAppStore(s => s.seenUnlockedStageCount)
+  const reducedMotion = useReducedMotion()
   const mana = useAppStore(s => s.mana)
   const maxMana = useAppStore(s => s.maxMana)
   const manaUpdatedAt = useAppStore(s => s.manaUpdatedAt)
@@ -47,7 +49,14 @@ export default function ExpeditionScreen() {
   const [entryTarget, setEntryTarget] = useState<EntryTarget | null>(null)
   const entryActionLockRef = useRef(false)
   const a = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`
-  const isUnlocked = (stage: number) => level >= DUNGEONS[stage - 1]?.unlockLv || (stage === 2 && chapterOneComplete)
+  const isUnlocked = (stage: number) => isDungeonUnlocked(stage, level, chapterOneComplete)
+  const [newStages] = useState(() => DUNGEONS.flatMap((_, index) =>
+    index + 1 > seenUnlockedStageCount && isDungeonUnlocked(index + 1, level, chapterOneComplete) ? [index + 1] : []))
+  const reveal = (stage: number) => ({
+    initial: !reducedMotion && newStages.includes(stage) ? { scale: 0.3, opacity: 0 } : false as const,
+    animate: { scale: 1, opacity: 1 },
+    transition: { duration: .65, ease: 'backOut' as const },
+  })
   const hasMana = mana > 0
   const playLockSfx = () => {
     try {
@@ -140,7 +149,7 @@ export default function ExpeditionScreen() {
       {/* map nodes (temporary placement with press effect) */}
       <div className="absolute inset-0 z-[6] pointer-events-auto select-none">
         {/* 1단계: 좌상단 숲 */}
-        <motion.button
+        {isUnlocked(1) && <motion.button
           type="button"
           aria-label="1단계"
           className="absolute left-[10%] top-[26%] w-[48%] max-w-none cursor-pointer"
@@ -150,7 +159,7 @@ export default function ExpeditionScreen() {
             requestEnter(1, 'map1')
           }}
         >
-          <motion.div className="relative w-full h-full" whileTap={{ scale: 1.06 }}>
+          <motion.div className="relative w-full h-full" {...reveal(1)} whileTap={{ scale: 1.06 }}>
             <img
               src={a('assets/particle/map1.png')}
               alt="1단계"
@@ -165,20 +174,20 @@ export default function ExpeditionScreen() {
               style={{ top: '100px', left: 'calc(50% + 35px)' }}
             />
           </motion.div>
-        </motion.button>
+        </motion.button>}
 
         {/* 2단계: 우상단 결정 산맥 */}
-        <motion.button
+        {isUnlocked(2) && <motion.button
           type="button"
           aria-label="2단계"
           className="absolute right-[8%] top-[30%] w-[51%] max-w-none cursor-pointer"
-          style={{ x: isViewportHeight800 ? 26 : 65, y: isViewportHeight800 ? -14 : -30 }}
+          style={{ x: isViewportHeight800 ? 16 : 55, y: isViewportHeight800 ? -14 : -30 }}
           data-suppress-tap-sfx="true"
           onClick={() => {
             requestEnter(2, 'map2')
           }}
         >
-          <motion.div className="relative w-full h-full" whileTap={{ scale: 1.06 }}>
+          <motion.div className="relative w-full h-full" {...reveal(2)} whileTap={{ scale: 1.06 }}>
             <img
               src={a('assets/particle/map2.png')}
               alt="2단계"
@@ -193,10 +202,10 @@ export default function ExpeditionScreen() {
               style={{ top: '75px', left: 'calc(50% + 25px)' }}
             />
           </motion.div>
-        </motion.button>
+        </motion.button>}
 
         {/* 3단계: 우중단 빙설 */}
-        <motion.button
+        {isUnlocked(3) && <motion.button
           type="button"
           aria-label="3단계"
           className="absolute left-[6%] top-[56%] w-[56%] max-w-none cursor-pointer"
@@ -206,7 +215,7 @@ export default function ExpeditionScreen() {
             requestEnter(3, 'map3')
           }}
         >
-          <motion.div className="relative w-full h-full" whileTap={{ scale: 1.06 }}>
+          <motion.div className="relative w-full h-full" {...reveal(3)} whileTap={{ scale: 1.06 }}>
             <img
               src={a('assets/particle/map3.png')}
               alt="3단계"
@@ -221,10 +230,10 @@ export default function ExpeditionScreen() {
               style={{ top: '60px', left: 'calc(50% - 30px)' }}
             />
           </motion.div>
-        </motion.button>
+        </motion.button>}
 
         {/* 4단계: 좌중단 화산 */}
-        <motion.button
+        {isUnlocked(4) && <motion.button
           type="button"
           aria-label="4단계"
           className="absolute right-[6%] top-[55%] w-[56%] max-w-none cursor-pointer"
@@ -234,7 +243,7 @@ export default function ExpeditionScreen() {
             requestEnter(4, 'map4')
           }}
         >
-          <motion.div className="relative w-full h-full" whileTap={{ scale: 1.06 }}>
+          <motion.div className="relative w-full h-full" {...reveal(4)} whileTap={{ scale: 1.06 }}>
             <img
               src={a('assets/particle/map4.png')}
               alt="4단계"
@@ -249,10 +258,10 @@ export default function ExpeditionScreen() {
               style={{ top: '80px', left: 'calc(50% + 35px)' }}
             />
           </motion.div>
-        </motion.button>
+        </motion.button>}
 
         {/* 5단계: 하단 중앙 슬라임 */}
-        <motion.button
+        {isUnlocked(5) && <motion.button
           type="button"
           aria-label="5단계"
           className="absolute left-1/2 -translate-x-1/2 w-[68%] max-w-none cursor-pointer"
@@ -262,7 +271,7 @@ export default function ExpeditionScreen() {
             requestEnter(5, 'map5')
           }}
         >
-          <motion.div className="relative w-full h-full" whileTap={{ scale: 1.06 }}>
+          <motion.div className="relative w-full h-full" {...reveal(5)} whileTap={{ scale: 1.06 }}>
             <img
               src={a('assets/particle/map5.png')}
               alt="5단계"
@@ -277,7 +286,7 @@ export default function ExpeditionScreen() {
               style={{ top: '5px', left: 'calc(50% + 65px)' }}
             />
           </motion.div>
-        </motion.button>
+        </motion.button>}
       </div>
       {/* bottom overlays: mana count and timer */}
       <EnergyOverlays

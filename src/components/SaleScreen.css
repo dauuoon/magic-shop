@@ -158,6 +158,7 @@
   opacity: 0;
   animation: sale-speech-reveal 1ms linear forwards;
 }
+.sale-speech-character.is-keyword { color: #963c46; text-decoration: underline; }
 .sale-speech-preference {
   display: inline-block;
   white-space: nowrap;

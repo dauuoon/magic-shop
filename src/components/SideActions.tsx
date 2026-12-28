@@ -29,7 +29,7 @@ export function SideActionButton({ label, icon, badge, compact, onClick, tutoria
   label: string; icon: string; badge: boolean; compact: boolean; onClick: () => void; tutorialTarget?: string; suppressTapSfx?: boolean; disabled?: boolean
 }) {
   return <motion.button type="button" disabled={disabled} whileTap={disabled ? undefined : { scale: 0.96 }}
-    className={`group flex flex-col items-center gap-0.5 pointer-events-auto select-none${disabled ? ' opacity-40' : ''}`}
+    className="group flex flex-col items-center gap-0.5 pointer-events-auto select-none"
     aria-label={label} data-tutorial-target={tutorialTarget} data-suppress-tap-sfx={suppressTapSfx || undefined} onClick={onClick}>
     <span className={`relative rounded-full bg-transparent flex items-center justify-center ${compact ? 'h-[40px] w-[40px]' : 'h-[44px] w-[44px]'}`}>
       <span aria-hidden className="pointer-events-none absolute -inset-1 rounded-full bg-[radial-gradient(closest-side,rgba(8,10,22,0.95),rgba(8,10,22,0)_70%)] blur-[12px]" />
@@ -37,7 +37,7 @@ export function SideActionButton({ label, icon, badge, compact, onClick, tutoria
         className="absolute top-[4px] right-[3px] w-[15px] h-[15px] rounded-full bg-[#DE4E57] flex items-center justify-center shadow-[0_2px_6px_rgba(0,0,0,0.5)] z-10 transform-gpu will-change-transform origin-top animate-[bell7_7s_ease-in-out_infinite]">
         <span aria-hidden="true" className="text-white text-[9.5px] font-extrabold leading-none">!</span>
       </span>}
-      <img src={`${import.meta.env.BASE_URL}${icon}`} alt="" aria-hidden
+      <img src={`${import.meta.env.BASE_URL}${disabled ? 'assets/particle/lock_icon.png' : icon}`} alt="" aria-hidden
         className={`object-contain drop-shadow-[0_0_14px_rgba(8,10,22,0.6)] ${compact ? 'h-[28.5px] w-[28.5px]' : 'h-[32.5px] w-[32.5px]'}`} draggable={false} />
     </span>
     <span className={`whitespace-nowrap text-[#ac8a7a] font-semibold leading-none drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)] ${compact ? 'text-[12.5px]' : 'text-[13.5px]'}`}>{label}</span>
@@ -52,8 +52,9 @@ export default function SideActions({ children }: { children: ReactNode }) {
   const setScreen = useAppStore(s => s.setScreen)
   const chapterOne = useAppStore(s => s.chapterOne.phase)
   const chapterTwo = useAppStore(s => s.chapterTwo)
+  const chapterThree = useAppStore(s => s.chapterThree)
   const progressionEnabled = useAppStore(s => s.progressionEnabled)
-  const unlocks = getStoryUnlocks(chapterOne, chapterTwo, progressionEnabled)
+  const unlocks = getStoryUnlocks(chapterOne, chapterTwo, progressionEnabled, visitCount, chapterThree)
   const relationships = useAppStore(s => s.appraiserRelationships)
   const inventory = useAppStore(s => s.inventory)
   const craftedItems = useAppStore(s => s.craftedItems)

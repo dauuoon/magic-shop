@@ -364,77 +364,7 @@ test('barter proposals match selected value and exclude offered materials', asyn
   })
 })
 
-test('chapter crafting barter choices validate current payment and persist atomically', async () => {
-  for (const itemId of ['star', 'wind']) {
-    await withStore({ inventory: { soil: 50 } }, async ({ store, vite, fail, reload, saved }) => {
-      const { BARTER_OFFERS, getBarterChoiceProposals, getBarterProposal } = await vite.ssrLoadModule('/src/data/barter.ts')
-      const offer = BARTER_OFFERS[0]
-      const day = store.getState().gameDay.date
-      const example = Array.from({ length: 50 }, (_, index) => {
-        const selection = { soil: index + 1 }
-        const total = selection.soil * 10
-        const random = getBarterProposal(offer, total, selection)
-        const choice = getBarterChoiceProposals(total, selection).find(proposal => proposal.itemId === itemId && proposal.id !== random?.id)
-        return { selection, choice }
-      }).find(entry => entry.choice)
-      assert.ok(example, `expected a non-random ${itemId} choice`)
-      const { selection, choice } = example
-      const chapterOne = { ...store.getState().chapterOne, phase: 'craft' }
-      store.setState({ chapterOne, barter: { day, offer, completed: false, refreshTickets: 0 } })
-      const before = saved.get(key)
-
-      store.setState({ chapterOne: { ...chapterOne, phase: 'delivery' } })
-      assert.equal(store.getState().completeBarter(choice.id, selection, day).reason, 'changed')
-      store.setState({ chapterOne })
-      assert.equal(store.getState().completeBarter(choice.id, selection, '2000-01-01').reason, 'changed')
-      assert.equal(store.getState().completeBarter(choice.id, { soil: 51 }, day).reason, 'invalid')
-      fail(true)
-      assert.equal(store.getState().completeBarter(choice.id, selection, day).reason, 'storage')
-      assert.equal(saved.get(key), before)
-      assert.equal(store.getState().inventory.soil, 50)
-      assert.equal(store.getState().barter.completed, false)
-
-      fail(false)
-      const previousReward = store.getState().inventory[itemId] ?? 0
-      assert.equal(store.getState().completeBarter(choice.id, selection, day).ok, true)
-      assert.equal(store.getState().completeBarter(choice.id, selection, day).reason, 'completed')
-      const restored = (await reload()).store.getState()
-      assert.equal(restored.inventory.soil, 50 - selection.soil)
-      assert.equal(restored.inventory[itemId], previousReward + choice.amount)
-      assert.equal(restored.barter.completed, true)
-    })
-  }
-})
-
-test('chapter material choices guarantee paid star and wind offers when the value is sufficient', async () => {
-  await withStore({}, async ({ vite }) => {
-    const { getBarterChoiceProposals } = await vite.ssrLoadModule('/src/data/barter.ts')
-    assert.deepEqual(getBarterChoiceProposals(100, {}), [])
-    for (const total of [0, -1, NaN, Infinity, 15.5]) {
-      assert.deepEqual(getBarterChoiceProposals(total, { soil: 1 }), [])
-    }
-    assert.deepEqual(getBarterChoiceProposals(50, { soil: 0 }), [])
-    assert.deepEqual(getBarterChoiceProposals(10, { soil: 1 }), [])
-    for (const selection of [{ soil: 5 }, { star: 1, wind: 1 }, { star: 1 }, { wind: 1 }]) {
-      for (let total = 10; total <= 300; total++) {
-        const choices = getBarterChoiceProposals(total, selection)
-        assert.equal(choices.some(choice => choice.itemId === 'star'), total >= 20 && !selection.star)
-        assert.equal(choices.some(choice => choice.itemId === 'wind'), total >= 17 && !selection.wind)
-        for (const choice of choices) {
-          assert.ok(choice.amount > 0)
-          assert.ok(total - choice.value >= 5 && total - choice.value < 5 + (choice.itemId === 'star' ? 15 : 12))
-          assert.equal(selection[choice.itemId], undefined)
-        }
-      }
-    }
-    assert.deepEqual(getBarterChoiceProposals(50, { soil: 5 }).map(choice => [choice.itemId, choice.amount, choice.value]),
-      [['star', 3, 45], ['wind', 3, 36]])
-    assert.deepEqual(getBarterChoiceProposals(30, { soil: 3 }).map(choice => [choice.itemId, choice.amount, choice.value]),
-      [['star', 1, 15], ['wind', 2, 24]])
-  })
-})
-
-test('chapter craft shows material choices without changing the empty or completed scale', async () => {
+test('exchange no longer shows chapter-specific material choices', async () => {
   const barter = {
     day: '2026-01-01',
     offer: { id: 'auction-ticket', kind: 'auctionTicket', amount: 1, requiredValue: 80, weight: 2 },
@@ -446,14 +376,7 @@ test('chapter craft shows material choices without changing the empty or complet
     await withStore({ barter: { ...barter, completed }, chapterOne: { ...chapterOne, phase } }, async ({ vite }) => {
       const { default: Screen } = await vite.ssrLoadModule('/src/components/ExchangeScreen.tsx')
       const html = renderToStaticMarkup(React.createElement(Screen))
-      if (phase === 'craft' && !completed) {
-        assert.match(html, /aria-label="제1장 재료 선택"/)
-        assert.match(html, /aria-pressed="true"[^>]*>기존 제안/)
-        assert.match(html, /disabled="" aria-pressed="false"[^>]*>별 제안 없음/)
-        assert.match(html, /disabled="" aria-pressed="false"[^>]*>바람 제안 없음/)
-      } else {
-        assert.doesNotMatch(html, /aria-label="제1장 재료 선택"/)
-      }
+      assert.doesNotMatch(html, /aria-label="제1장 재료 선택"/)
     })
   }
 })

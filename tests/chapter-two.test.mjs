@@ -3,29 +3,44 @@ import { test } from 'node:test'
 import { createServer } from 'vite'
 
 const storageKey = 'spiria.game-state.v1'
+const markedBoard = (ids, leaderId) => ({
+  version: 3,
+  size: 3,
+  leaderId,
+  mark: { effect: 'glow', position: [0, 0] },
+  placements: [
+    { materialId: leaderId, anchor: [0, 0], turns: 0 },
+    ...ids.filter(id => id !== leaderId).map((materialId, index) => ({ materialId, anchor: [2, index], turns: 0 })),
+  ],
+  effects: [],
+  paths: [],
+})
 
-test('story menus unlock at their respective milestones and legacy saves retain access', async () => {
+test('story menus unlock around chapter milestones and legacy saves retain access', async () => {
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
   try {
-    const { getStoryUnlocks } = await vite.ssrLoadModule('/src/data/chapterTwo.ts')
-    assert.deepEqual(getStoryUnlocks('welcome', 'notStarted', true),
+    const { getStoryUnlocks, parseChapterTwoPhase } = await vite.ssrLoadModule('/src/data/chapterTwo.ts')
+    assert.deepEqual(getStoryUnlocks('welcome', 'notStarted', true, 1),
       { mail: false, sale: false, exchange: false, book: false, auction: false })
-    assert.deepEqual(getStoryUnlocks('waiting', 'notStarted', true),
+    assert.deepEqual(getStoryUnlocks('waiting', 'notStarted', true, 1),
       { mail: true, sale: false, exchange: false, book: false, auction: false })
-    assert.deepEqual(getStoryUnlocks('clues', 'notStarted', true),
+    assert.deepEqual(getStoryUnlocks('clues', 'notStarted', true, 2),
       { mail: true, sale: true, exchange: false, book: false, auction: false })
-    assert.deepEqual(getStoryUnlocks('craft', 'notStarted', true),
-      { mail: true, sale: true, exchange: true, book: false, auction: false })
-    assert.deepEqual(getStoryUnlocks('complete', 'repair', true),
-      { mail: true, sale: true, exchange: true, book: true, auction: false })
-    assert.deepEqual(getStoryUnlocks('complete', 'complete', true),
-      { mail: true, sale: true, exchange: true, book: true, auction: true })
-    assert.deepEqual(getStoryUnlocks('welcome', 'notStarted', false),
+    assert.deepEqual(getStoryUnlocks('craft', 'notStarted', true, 2),
+      { mail: true, sale: true, exchange: false, book: false, auction: false })
+    assert.equal(getStoryUnlocks('complete', 'craft', true, 2).exchange, false)
+    assert.equal(getStoryUnlocks('complete', 'craft', true, 3).exchange, true)
+    assert.equal(getStoryUnlocks('complete', 'appraisal', true, 3).exchange, true)
+    assert.equal(getStoryUnlocks('complete', 'complete', true, 3, 'notStarted').auction, false)
+    assert.equal(getStoryUnlocks('complete', 'complete', true, 3, 'auction').auction, false)
+    assert.equal(getStoryUnlocks('complete', 'complete', true, 3, 'complete').auction, true)
+    assert.equal(parseChapterTwoPhase('repair'), 'exchange')
+    assert.deepEqual(getStoryUnlocks('welcome', 'notStarted', false, 1),
       { mail: true, sale: true, exchange: true, book: true, auction: true })
   } finally { await vite.close() }
 })
 
-test('chapter two persists ordered progress and repairs once without consuming materials on failure', async () => {
+test('chapter two and three persist ordered story progress and recover from storage errors', async () => {
   const saved = new Map()
   let fail = false
   globalThis.localStorage = {
@@ -49,28 +64,48 @@ test('chapter two persists ordered progress and repairs once without consuming m
     assert.deepEqual(store.getState().advanceChapterTwo('notStarted'), { ok: true })
     assert.deepEqual(store.getState().advanceChapterTwo('edwin'), { ok: false, reason: 'invalidPhase' })
     assert.deepEqual(store.getState().advanceChapterTwo('serena'), { ok: true })
-    assert.deepEqual(store.getState().advanceChapterTwo('edwin'), { ok: true })
-    store.setState({ inventory: { star: 2, wind: 0 } })
-    assert.deepEqual(store.getState().advanceChapterTwo('repair'), { ok: false, reason: 'insufficientMaterial' })
-    store.setState({ inventory: { star: 0, wind: 1 } })
-    assert.deepEqual(store.getState().advanceChapterTwo('repair'), { ok: false, reason: 'insufficientMaterial' })
-    assert.equal(store.getState().chapterTwo, 'repair')
-    store.setState({ inventory: { star: 2, wind: 1 } })
+    assert.equal(store.getState().chapterTwo, 'craft')
+    assert.deepEqual(store.getState().advanceChapterTwo('craft'), { ok: false, reason: 'invalidPhase' })
+    const materials = ['soil', 'star', 'wind']
+    store.setState(state => ({ inventory: { ...state.inventory, soil: 1, star: 1, wind: 1 } }))
+    const craftedChapterTwoStone = store.getState().craftItemFromMaterials(
+      materials, [40, 30, 30], 'data:image/png;base64,aGVsbG8=', 'soil', 300,
+      markedBoard(materials, 'soil'), 344,
+    )
+    assert.equal(craftedChapterTwoStone.ok, true)
+    assert.equal(store.getState().chapterTwo, 'appraisal')
+    assert.equal(store.getState().chapterTwoCraftedItemId, craftedChapterTwoStone.itemId)
+    assert.deepEqual(store.getState().advanceChapterTwo('appraisal'), { ok: true })
+    assert.equal(store.getState().chapterTwo, 'exchange')
+    assert.deepEqual(store.getState().advanceChapterTwo('exchange'), { ok: true })
+    assert.deepEqual(store.getState().advanceChapterTwo('exchange'), { ok: false, reason: 'invalidPhase' })
+    store.setState({ chapterTwo: 'complete' })
+    assert.deepEqual(store.getState().advanceChapterThree('notStarted'), { ok: true })
+    assert.deepEqual(store.getState().advanceChapterThree('edwin'), { ok: true })
+    assert.equal(store.getState().chapterThree, 'craft')
+    store.setState(state => ({ inventory: { ...state.inventory, soil: 1, star: 1, wind: 1 } }))
+    const craftedChapterThreeStone = store.getState().craftItemFromMaterials(
+      materials, [40, 30, 30], 'data:image/png;base64,aGVsbG8=', 'soil', 300,
+      markedBoard(materials, 'soil'), 344,
+    )
+    assert.equal(craftedChapterThreeStone.ok, true)
+    assert.equal(store.getState().chapterThree, 'appraisal')
+    assert.equal(store.getState().chapterThreeCraftedItemId, craftedChapterThreeStone.itemId)
+    assert.deepEqual(store.getState().advanceChapterThree('appraisal'), { ok: true })
+    assert.equal(store.getState().chapterThree, 'auction')
     fail = true
-    assert.deepEqual(store.getState().advanceChapterTwo('repair'), { ok: false, reason: 'storage' })
-    assert.deepEqual(store.getState().inventory, { star: 2, wind: 1 })
-    assert.equal(store.getState().chapterTwo, 'repair')
+    assert.deepEqual(store.getState().advanceChapterThree('auction'), { ok: false, reason: 'storage' })
+    assert.equal(store.getState().chapterThree, 'auction')
     fail = false
-    assert.deepEqual(store.getState().advanceChapterTwo('repair'), { ok: true })
-    assert.deepEqual(store.getState().inventory, { star: 1, wind: 0 })
-    assert.deepEqual(store.getState().advanceChapterTwo('repair'), { ok: false, reason: 'invalidPhase' })
+    assert.deepEqual(store.getState().advanceChapterThree('auction'), { ok: true })
     const restored = await loadStore()
     assert.equal(restored.getState().progressionEnabled, true)
-    assert.equal(restored.getState().chapterTwo, 'aftermath')
-    assert.equal(restored.getState().inventory.star, 1)
-    assert.equal(restored.getState().inventory.wind, 0)
-    assert.deepEqual(restored.getState().advanceChapterTwo('aftermath'), { ok: true })
+    assert.equal(restored.getState().chapterTwo, 'complete')
+    assert.equal(restored.getState().chapterTwoCraftedItemId, craftedChapterTwoStone.itemId)
+    assert.equal(restored.getState().chapterThree, 'complete')
+    assert.equal(restored.getState().chapterThreeCraftedItemId, craftedChapterThreeStone.itemId)
     assert.equal(JSON.parse(saved.get(storageKey)).chapterTwo, 'complete')
+    assert.equal(JSON.parse(saved.get(storageKey)).chapterThree, 'complete')
   } finally {
     for (const vite of servers) await vite.close()
     delete globalThis.localStorage

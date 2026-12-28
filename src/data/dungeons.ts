@@ -64,3 +64,8 @@ export const DUNGEONS: DungeonDef[] = [
     rareMaterialChance: 0.12,
   },
 ]
+
+export function isDungeonUnlocked(stage: number, level: number, chapterOneComplete: boolean) {
+  const dungeon = DUNGEONS[stage - 1]
+  return Boolean(dungeon && (level >= dungeon.unlockLv || (stage === 2 && chapterOneComplete)))
+}

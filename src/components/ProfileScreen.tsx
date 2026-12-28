@@ -41,8 +41,9 @@ export default function ProfileScreen() {
   const setScreen = useAppStore(s => s.setScreen)
   const chapterOne = useAppStore(s => s.chapterOne.phase)
   const chapterTwo = useAppStore(s => s.chapterTwo)
+  const chapterThree = useAppStore(s => s.chapterThree)
   const progressionEnabled = useAppStore(s => s.progressionEnabled)
-  const bookUnlocked = getStoryUnlocks(chapterOne, chapterTwo, progressionEnabled).book
+  const bookUnlocked = getStoryUnlocks(chapterOne, chapterTwo, progressionEnabled, useAppStore(s => s.gameDay.day), chapterThree).book
   const level = useAppStore(s => s.level)
   const expInLevel = useAppStore(s => s.expInLevel)
   const inventory = useAppStore(s => s.inventory)

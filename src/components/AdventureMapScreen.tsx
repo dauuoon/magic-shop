@@ -1265,15 +1265,20 @@ export default function AdventureMapScreen({
     plannedResult.auctionTickets = auctionTicketRollRef.current
     const finalResult = isHiddenStage ? plannedResult : buildResultFromPlan(ensureExplorationRewardPlan())
     const previousLevel = useAppStore.getState().level
-    if (!completeExploration(stage, finalResult, isHiddenStage).ok) {
+    const outcome = completeExploration(stage, finalResult, isHiddenStage)
+    if (!outcome.ok) {
       setRewardError('탐험 결과를 저장하지 못했어요. 다시 시도해 주세요.')
       return
+    }
+    const savedResult = outcome.result
+    for (const item of savedResult.itemRewards) {
+      if (item.category === '재료') markExplorationDiscovery(stage, 'material', item.id)
     }
     resultGrantLockRef.current = true
     setRewardError('')
 
     if (isHiddenStage) {
-      const hiddenResult = plannedResult
+      const hiddenResult = savedResult
 
       if (useAppStore.getState().level > previousLevel) {
         setShowLevelUpBadge(true)
@@ -1383,7 +1388,7 @@ export default function AdventureMapScreen({
       })
     }
 
-    const nextResult = buildResultFromPlan(plan)
+    const nextResult = savedResult
     const totalToastCountBeforeResultModal = pendingToastCountBeforeResult + deferredEtcEntries.length
     const toastSequenceMs = totalToastCountBeforeResultModal > 0
       ? (pendingToastCountBeforeResult * (FLOATING_TOAST_LIFETIME_MS + FLOATING_TOAST_GAP_MS))
@@ -1562,7 +1567,11 @@ export default function AdventureMapScreen({
     setSkipError('')
     setShowSkipConfirm(false)
     setUsed(TOTAL_EXPLORES)
-    setResult(buildResultFromPlan(plan))
+    const finalResult = outcome.result ?? buildResultFromPlan(plan)
+    for (const item of finalResult.itemRewards) {
+      if (item.category === '재료') markExplorationDiscovery(stage, 'material', item.id)
+    }
+    setResult(finalResult)
     setShowResult(true)
     if (rewards.auctionTickets > 0) useAppStore.getState().announceTicketReward(rewards.auctionTickets)
   }
@@ -3678,7 +3687,6 @@ function ResultModal({
   onGoExpeditionMap: () => void
 }) {
   const [selectedLootId, setSelectedLootId] = useState<string | null>(null)
-  const chapterCraft = useAppStore(state => state.chapterOne.phase === 'craft')
 
   useEffect(() => {
     playSfx(RESULT_POP_SFX_PATH, 0.9)
@@ -3770,9 +3778,6 @@ function ResultModal({
             </div>
           </div>}
 
-          {chapterCraft && result.itemRewards.some(item => item.id === 'star' && item.count > 0) && <p className="relative z-[1] mt-2 whitespace-pre-line text-[12px] font-semibold text-[#f4d395]">
-            {'별 재료를 찾았어요!\n바람 재료도 모아 편지의 밀랍을 떼어줄 마법석을 만들어 보세요.'}
-          </p>}
           <div className="relative z-[1] mt-3 w-full max-w-[360px] flex items-center justify-center gap-2">
             <button
               type="button"

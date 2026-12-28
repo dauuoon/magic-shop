@@ -13,6 +13,7 @@ import { getOwnedTradeStones } from '../data/trade'
 import { getStoryUnlocks } from '../data/chapterTwo'
 import RowenVisit from './RowenVisit'
 import ChapterTwoVisit from './ChapterTwoVisit'
+import ChapterThreeVisit from './ChapterThreeVisit'
 import AnimatedNumber from './AnimatedNumber'
 import { playCoinSound } from '../lib/coinSound'
 import { playMailboxSound } from '../lib/mailboxSound'
@@ -41,9 +42,10 @@ export default function MainScreen() {
   const rowenGift = useAppStore(s => s.rowen.gift)
   const chapterOne = useAppStore(s => s.chapterOne)
   const chapterTwo = useAppStore(s => s.chapterTwo)
+  const chapterThree = useAppStore(s => s.chapterThree)
   const advanceChapterTwo = useAppStore(s => s.advanceChapterTwo)
+  const advanceChapterThree = useAppStore(s => s.advanceChapterThree)
   const progressionEnabled = useAppStore(s => s.progressionEnabled)
-  const unlocks = getStoryUnlocks(chapterOne.phase, chapterTwo, progressionEnabled)
   const startChapterOne = useAppStore(s => s.startChapterOne)
   const mail = useAppStore(s => s.mail)
   const rowenNoticePending = useAppStore(s => s.rowenNoticePending)
@@ -54,6 +56,7 @@ export default function MainScreen() {
   const ticketRewardPending = useAppStore(s => s.ticketRewardQueue.length > 0)
   const screen = useAppStore(s => s.screen)
   const gameDay = useAppStore(s => s.gameDay)
+  const unlocks = getStoryUnlocks(chapterOne.phase, chapterTwo, progressionEnabled, gameDay.day, chapterThree)
   const gameDayError = useAppStore(s => s.gameDayError)
   const ensureGameDay = useAppStore(s => s.ensureGameDay)
   const restoreDayResult = useAppStore(s => s.restoreDayResult)
@@ -73,6 +76,8 @@ export default function MainScreen() {
   const [chapterOneError, setChapterOneError] = useState('')
   const [chapterTwoOpen, setChapterTwoOpen] = useState(false)
   const [chapterTwoError, setChapterTwoError] = useState('')
+  const [chapterThreeOpen, setChapterThreeOpen] = useState(false)
+  const [chapterThreeError, setChapterThreeError] = useState('')
   const [mailOpen, setMailOpen] = useState(false)
   const [personVisitId, setPersonVisitId] = useState<string | null>(null)
   const mailDay = gameDay.date
@@ -139,16 +144,20 @@ export default function MainScreen() {
   useEffect(() => {
     if (!tutorialCompleted || screen !== 'main' || dayTransition !== null || ticketRewardPending
       || showLevelUpPopup || pendingLevelUp || chapterOne.phase !== 'notStarted') return
-    const result = startChapterOne()
-    if (!result.ok) {
-      console.error('제1장을 시작하지 못했습니다.')
-      setChapterOneError('제1장 진행 상황을 저장하지 못했어요. 다시 시도해 주세요.')
-    } else {
-      setChapterOneError('')
-      setRowenEntry('chapter')
-      setRowenVisitOpen(true)
-    }
-  }, [tutorialCompleted, screen, dayTransition, ticketRewardPending, showLevelUpPopup, pendingLevelUp, chapterOne.phase, startChapterOne])
+    const delay = previousTutorialCompleted.current || reducedMotion ? 2000 : 3000
+    const timer = window.setTimeout(() => {
+      const result = startChapterOne()
+      if (!result.ok) {
+        console.error('제1장을 시작하지 못했습니다.')
+        setChapterOneError('제1장 진행 상황을 저장하지 못했어요. 다시 시도해 주세요.')
+      } else {
+        setChapterOneError('')
+        setRowenEntry('chapter')
+        setRowenVisitOpen(true)
+      }
+    }, delay)
+    return () => window.clearTimeout(timer)
+  }, [tutorialCompleted, screen, dayTransition, ticketRewardPending, showLevelUpPopup, pendingLevelUp, chapterOne.phase, startChapterOne, reducedMotion])
 
   useEffect(() => {
     if (screen !== 'main' || dayTransition !== null || ticketRewardPending || showLevelUpPopup || pendingLevelUp
@@ -280,6 +289,16 @@ export default function MainScreen() {
           setChapterTwoError('')
           setChapterTwoOpen(true)
         }}>{chapterTwo === 'notStarted' ? '제2장 시작하기' : '제2장 이어하기'}</button>}
+      {chapterTwo === 'complete' && chapterThree !== 'complete' && <button type="button"
+        className="absolute left-1/2 top-4 z-20 -translate-x-1/2 rounded-lg border border-[#d6b77a88] bg-[#59382c] px-3 py-2 text-sm font-bold text-[#fff0d6]"
+        onClick={() => {
+         if (chapterThree === 'notStarted') {
+           const result = advanceChapterThree('notStarted')
+           if (!result.ok) { setChapterThreeError('제3장을 시작하지 못했어요. 다시 시도해 주세요.'); return }
+         }
+         setChapterThreeError('')
+         setChapterThreeOpen(true)
+        }}>{chapterThree === 'notStarted' ? '제3장 시작하기' : '제3장 이어하기'}</button>}
 
       <div className="absolute bottom-5 right-7 z-20 flex flex-col items-center gap-2">
         <div className="flex gap-1.5" role="img" aria-label={`오늘 활동 ${gameDay.activities}/3`}>
@@ -546,13 +565,15 @@ export default function MainScreen() {
       </AnimatePresence>
       {chapterOneError && <p role="alert" className="absolute bottom-4 left-4 right-4 z-[95] rounded-lg bg-[#291b25] p-3 text-sm text-[#ffb5a8]">{chapterOneError}</p>}
       {chapterTwoError && <p role="alert" className="absolute bottom-4 left-4 right-4 z-[95] rounded-lg bg-[#291b25] p-3 text-sm text-[#ffb5a8]">{chapterTwoError}</p>}
+      {chapterThreeError && <p role="alert" className="absolute bottom-4 left-4 right-4 z-[95] rounded-lg bg-[#291b25] p-3 text-sm text-[#ffb5a8]">{chapterThreeError}</p>}
       <RowenVisit open={rowenVisitOpen} setOpen={open => open ? setRowenVisitOpen(true) : closeRowenVisit()} entry={rowenEntry} hasArrivedMail={hasArrivedMail} hasUnreadMail={hasUnreadMail}
-        blocked={Boolean(personVisitId) || mailOpen || chapterTwoOpen || chapterOne.phase !== 'complete'}
+        blocked={Boolean(personVisitId) || mailOpen || chapterTwoOpen || chapterThreeOpen || chapterOne.phase !== 'complete'}
         onAutoVisit={() => { playVisitBell(); setRowenEntry('event'); setRowenVisitOpen(true) }}
         onOpenMailbox={() => { playMailboxSound('paper'); closeRowenVisit(); setMailOpen(true) }}
         onReward={(from, source) => animateCoinGain(from, source)} />
       {personVisitId && <PersonGiftVisit id={personVisitId} onClose={() => setPersonVisitId(null)} />}
       {chapterTwoOpen && <ChapterTwoVisit onClose={() => setChapterTwoOpen(false)} />}
+      {chapterThreeOpen && <ChapterThreeVisit onClose={() => setChapterThreeOpen(false)} />}
       {coinGain && !reducedMotion && createPortal(<div aria-hidden="true" className="pointer-events-none fixed inset-0 z-[9999]">
         {Array.from({ length: 7 }, (_, index) => <motion.img key={`${coinGain.id}-${index}`}
           src={a('assets/particle/money.png')} alt="" draggable={false} className="absolute left-0 top-0 h-[22px] w-[22px]"

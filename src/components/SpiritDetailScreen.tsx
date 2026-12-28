@@ -7,6 +7,8 @@ import { DEFAULT_SPIRIT_DETAIL_META, SPIRIT_DETAIL_META } from '../data/spiritDe
 import { SPIRIT_RARITY_TOKENS } from '../data/rarity'
 import { getSpiritSummonHistory } from '../lib/spiritSummonHistory'
 import { formatDialogue } from '../lib/dialogueText'
+import { dialogueKeywords } from './DialogueKeywords'
+import DialogueSound from './DialogueSound'
 import { getPersonPreferences, getRelationshipStage } from '../data/appraiserRelationships'
 import { APPRAISER_CONVERSATION_COST, APPRAISER_CONVERSATION_DAILY_LIMIT, APPRAISER_INTRODUCTIONS } from '../data/appraiserConversations'
 import { BUYERS, getBidder } from '../data/trade'
@@ -149,7 +151,8 @@ export function AppraiserDetailScreen({ buyer }: { buyer: PersonId }) {
           <div className="appraiser-detail-speech">
             <p className="appraiser-detail-speech-line">
               <span className="sr-only" aria-live="polite">{line ?? introduction}</span>
-              <span aria-hidden="true">{line ? typedLine : introduction}</span>
+              <DialogueSound text={line ?? introduction} characterIntervalMs={line ? 42 : undefined} />
+              <span aria-hidden="true">{dialogueKeywords(line ?? introduction, line ? typedLine.length : introduction.length)}</span>
             </p>
             <p className="appraiser-detail-talk-feedback" role="status">
               오늘 대화 ({count}/{APPRAISER_CONVERSATION_DAILY_LIMIT}) · {feedback

@@ -49,6 +49,7 @@
 }
 
 .appraiser-detail-speech-line { font-weight: 700; }
+.appraiser-detail-speech-line u { color: #963c46; }
 .appraiser-detail-talk-feedback { margin: 4px 0 0; color: rgb(81 56 39 / 75%); font-size: 12px; white-space: nowrap; }
 .appraiser-detail-talk-error { margin: 4px 0 0; color: #942d37; font-size: 12px; }
 

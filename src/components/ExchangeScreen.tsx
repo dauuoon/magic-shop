@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import { motion, useReducedMotion } from 'framer-motion'
 import TopBar from './TopBar'
 import { CRAFTING_MATERIALS } from '../data/items'
-import { getBarterChoiceProposals, getBarterItemValue, getBarterProposal, getBarterSelectionValue } from '../data/barter'
+import { getBarterItemValue, getBarterProposal, getBarterSelectionValue } from '../data/barter'
 import { getOwnedTradeStones } from '../data/trade'
 import useAppStore from '../lib/store'
 import { playStoneDropSound } from '../lib/stoneDropSound'
@@ -35,9 +35,7 @@ export default function ExchangeScreen() {
   const auction = useAppStore(s => s.auction)
   const ensure = useAppStore(s => s.ensureBarter)
   const complete = useAppStore(s => s.completeBarter)
-  const chapterPhase = useAppStore(s => s.chapterOne.phase)
   const [selected, setSelected] = useState<Record<string, number>>({})
-  const [choiceId, setChoiceId] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
   const [flight, setFlight] = useState<Flight | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
@@ -55,7 +53,7 @@ export default function ExchangeScreen() {
     return () => window.clearInterval(timer)
   }, [ensure])
 
-  useEffect(() => { setSelected({}); setChoiceId(null) }, [barter?.day])
+  useEffect(() => { setSelected({}) }, [barter?.day])
 
   const materials = CRAFTING_MATERIALS.filter(item => (inventory[item.id] ?? 0) > 0)
   const stones = getOwnedTradeStones(craftedItems, inventory).filter(([id]) =>
@@ -64,10 +62,7 @@ export default function ExchangeScreen() {
   const valueOf = (id: string) => getBarterItemValue(id, craftedItems, appraisals, auction) ?? 0
   const selectedCount = Object.keys(selected).length
   const total = getBarterSelectionValue(selected, inventory, craftedItems, appraisals, auction)
-  useEffect(() => { setChoiceId(null) }, [chapterPhase, total])
-  const choices = chapterPhase === 'craft' && total !== null ? getBarterChoiceProposals(total, selected) : []
-  const randomOffer = barter && total !== null ? getBarterProposal(barter.offer, total, selected) : null
-  const offer = (choiceId ? choices.find(proposal => proposal.id === choiceId) : null) ?? randomOffer
+  const offer = barter && total !== null ? getBarterProposal(barter.offer, total, selected) : null
   const enough = Boolean(offer)
   const offerName = offer?.kind === 'auctionTicket' ? '경매권'
     : offer?.itemId ? `${itemName(offer.itemId)} 묶음` : ''
@@ -89,7 +84,6 @@ export default function ExchangeScreen() {
       return next
     })
     setNotice('')
-    setChoiceId(null)
     setMovement(count => count + 1)
   }
 
@@ -129,7 +123,6 @@ export default function ExchangeScreen() {
     if (result.ok) {
       playExchangeSound('percent')
       setSelected({})
-      setChoiceId(null)
       setNotice('')
     } else {
       setNotice(result.reason === 'storage' ? '저장하지 못했어요. 물건은 차감되지 않았어요.'
@@ -138,7 +131,6 @@ export default function ExchangeScreen() {
   }
   const resetSelection = () => {
     setSelected({})
-    setChoiceId(null)
     setNotice('')
     setFlight(null)
     setDrag(null)
@@ -190,22 +182,6 @@ export default function ExchangeScreen() {
         </section>
         <div className="exchange-value"><span>올린 가치 / 제안 가치</span><strong>{total ?? 0} / {offer?.value ?? '—'}</strong></div>
         <div className="exchange-offer"><span>교환 제안</span><strong>{barter.completed ? '오늘의 교환 완료' : offer ? `${offerName} ${offer.amount}${offer.kind === 'material' ? '개' : '장'}` : selectedCount ? '맞는 제안 없음' : '가방에서 교환할 물건을 올려 주세요'}</strong></div>
-        {chapterPhase === 'craft' && !barter.completed && <section aria-label="제1장 재료 선택" className="mt-2 rounded-lg border border-[#bd986555] p-2 text-xs">
-          <p className="mb-2 text-[#c7b397]">제1장 재료 선택 · 올린 물건의 가치에 맞는 제안만 선택할 수 있어요.</p>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" aria-pressed={!choiceId || !choices.some(proposal => proposal.id === choiceId)}
-              className="rounded border border-[#b68b5a77] px-2 py-1 aria-pressed:bg-[#9b7240]"
-              onClick={() => { setChoiceId(null); setNotice('') }}>기존 제안</button>
-            {(['star', 'wind'] as const).map(id => {
-              const proposal = choices.find(entry => entry.itemId === id)
-              return <button key={id} type="button" disabled={!proposal} aria-pressed={Boolean(proposal && choiceId === proposal.id)}
-                className="rounded border border-[#b68b5a77] px-2 py-1 aria-pressed:bg-[#9b7240] disabled:opacity-40"
-                onClick={() => { if (proposal) { setChoiceId(proposal.id); setNotice('') } }}>
-                {itemName(id)} {proposal ? `${proposal.amount}개 · 가치 ${proposal.value}` : '제안 없음'}
-              </button>
-            })}
-          </div>
-        </section>}
         {(selectedCount > 0 || barter.completed) && <div className="exchange-selected" aria-label="저울에 올린 물건">
           {selectedCount === 0 ? <p>오늘의 교환을 마쳤어요.</p>
             : Object.entries(selected).map(([id, count]) => <div key={id}><span>{itemName(id)} <small>가치 {valueOf(id)}</small></span><button type="button" onClick={() => change(id, -1)} aria-label={`${itemName(id)} 빼기`}>−</button><b>{count}</b><button type="button" data-suppress-tap-sfx="true" onClick={() => change(id, 1)} disabled={count >= (inventory[id] ?? 0)} aria-label={`${itemName(id)} 더하기`}>+</button></div>)}

@@ -293,7 +293,16 @@ body:has(.rowen-visit-overlay) .dev-remote-panel {
   border-radius: .3em;
   background: #2a1b27d9;
 }
-.rowen-chapter-flower img { transform: translateY(4px); }
+.rowen-chapter-flower-request { margin-top: 7px; }
+.rowen-visit-dialogue u { color: #963c46; }
+.rowen-chapter-flower {
+  width: fit-content;
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 8px;
+  color: #fff8f1;
+}
+.rowen-chapter-flower-label { transform: translateY(-1px); }
 
 .rowen-visit-actions {
   position: absolute;

@@ -25,6 +25,7 @@ import AppraiserAffinityHearts from './AppraiserAffinityHearts'
 import PreferenceDiscoveryToast from './PreferenceDiscoveryToast'
 import type { PreferenceNotice } from './PreferenceDiscoveryToast'
 import ChapterOneScene from './ChapterOneScene'
+import DialogueSound from './DialogueSound'
 import type { ChapterOneSceneFrame } from './ChapterOneScene'
 import './AppraiserIdleSprite.css'
 import './SaleScreen.css'
@@ -38,16 +39,16 @@ const expressionNames: Record<Expression, string> = {
 type ChapterAppraiser = 'serena' | 'edwin'
 const CHAPTER_CLUE_LINES: Record<ChapterAppraiser, string[]> = {
   serena: [
-    '이 밀랍 봉인… 오래된 것 같은데도\n손상된 곳이 없네요.',
-    '억지로 열려고 하면\n안에 든 내용까지 손상이 될 수 있겠어요.',
-    '잠깐만요!\n밀랍 봉인의 문양이 반응하는 것 같아요.',
+    '이 밀랍의 문양...오래된 것 같은데도\n손상된 곳이 없네요.',
+    '밀랍이 그냥 떼어질 것 같지는 않네요.',
+    '잠깐만요!\n밀랍 봉인의 문양이\n마법석에 반응하는 것 같아요!',
     '마법석이라면,\n밀랍 봉인을 깔끔하게 떼어내는 데\n도움이 될지도 몰라요.',
     '편지의 밀랍 봉인은\n마법석에 반응하는 듯하다.',
   ],
   edwin: [
     '흥미롭군요.\n처음에는 단순한 문양인줄 알았는데...',
-    '하지만 중앙에 별 모양과\n그 아래 위에는 바람 모양이 보이네요?',
-    '혹시 별과 바람이 들어간 마법석이라면?\n마법석이 완성되면 로웬에게 전해 주세요.\n편지와 함께 확인해볼 수 있을 겁니다.',
+    '문양을 자세히 보니,\n별과 바람의 모양 같은데요?',
+    '별과 바람이 들어간 마법석을 제작하여\n로웬에게 전해 주세요.',
     '밀랍 봉인의 문양에는\n별과 바람 모양이 그려져 있다.',
   ],
 }
@@ -74,11 +75,12 @@ function resultReaction(record: Extract<StoneAppraisal, { status: 'completed' }>
 
 export function AppraiserSpeech({ speech }: { speech: string }) {
   let offset = 0
-  return <>{formatDialogue(speech).split(/(광채 각인|육각형? 틀)/g).map((text, part) => {
+  return <>{formatDialogue(speech).split(/(광채 각인|육각형? 틀|별과 바람|마법석|로웬|별(?!빛)|바람(?!의 협곡))/g).map((text, part) => {
     const start = offset
+    const keyword = /^(별과 바람|마법석|로웬|별|바람)$/.test(text)
     const characters = Array.from(text, (character, index) => character === '\n'
       ? <br key={index} />
-      : <span key={index} className="sale-speech-character" style={{ animationDelay: `${(start + index) * 28}ms` }}>{character}</span>)
+      : <span key={index} className={`sale-speech-character${keyword ? ' is-keyword' : ''}`} style={{ animationDelay: `${(start + index) * 28}ms` }}>{character}</span>)
     offset += Array.from(text).length
     const isFrame = text === '육각 틀' || text === '육각형 틀'
     if (!isFrame && text !== '광채 각인') return <span key={part}>{characters}</span>
@@ -128,6 +130,7 @@ export default function SaleScreen() {
   const letterRef = useRef<HTMLDivElement>(null)
   const letterDrag = useRef<{ pointerId: number; x: number; y: number; lensX: number; lensY: number; moved: boolean } | null>(null)
   const suppressLetterClick = useRef(false)
+  const announcedClues = useRef(new Set<ChapterAppraiser>())
   const visited = useRef(false)
   const stones = useMemo(() => getOwnedTradeStones(craftedItems, inventory), [craftedItems, inventory])
   const chapterLetterAvailable = chapterOne.phase === 'clues'
@@ -153,6 +156,7 @@ export default function SaleScreen() {
     setDirection(step)
     setSwitchError('')
     if (chapterOne.phase === 'clues' && selectedChapterLetter) {
+      setLetterZoomOpen(false)
       const hasAsked = next === 'serena' ? chapterOne.serenaClue : chapterOne.edwinClue
       setReaction({ expression: hasAsked ? 'interest' : 'focus',
         speech: hasAsked ? CHAPTER_CLUE_RECAP[next] : '편지의 밀랍 봉인과 표식을 살펴볼게요.',
@@ -206,6 +210,13 @@ export default function SaleScreen() {
       setReaction({ expression: 'interest', speech: '편지의 밀랍 봉인과 표식을 살펴볼게요.', tone: 'neutral' })
     }
   }, [selectedChapterLetter])
+  useEffect(() => {
+    if (!chapterScene || chapterScene.page !== CHAPTER_CLUE_LINES[chapterScene.buyer].length - 1
+      || announcedClues.current.has(chapterScene.buyer)) return
+    announcedClues.current.add(chapterScene.buyer)
+    const sound = new Audio(asset('assets/sound/find.mp3'))
+    void sound.play().catch((error: unknown) => console.warn('단서 획득 효과음을 재생하지 못했습니다.', error))
+  }, [chapterScene])
   const askAboutChapterLetter = () => {
     if (!selectedChapterLetter || !chapterLetterAvailable) return
     if (displayBuyer !== 'serena' && displayBuyer !== 'edwin') return
@@ -247,13 +258,15 @@ export default function SaleScreen() {
         : { expression: 'interest', speech: CHAPTER_CLUE_RECAP[buyer], tone: 'positive' })
     }
     setChapterScene(null)
+    setLetterZoomOpen(false)
     if (result.phase === 'craft') setScreen('craft')
   }
   const chapterFrame: ChapterOneSceneFrame | null = chapterScene ? {
       image: chapterScene.buyer === 'serena' && chapterScene.page === 2 ? 'stamp-bright.png' : 'stamp.png',
       alt: '별과 바람이 새겨진 밀랍 봉인',
-      speaker: chapterScene.page === CHAPTER_CLUE_LINES[chapterScene.buyer].length - 1 ? '✦ 단서 획득' : BUYERS[chapterScene.buyer].name,
+      speaker: chapterScene.page === CHAPTER_CLUE_LINES[chapterScene.buyer].length - 1 ? '✦ 단서 획득 ✦' : BUYERS[chapterScene.buyer].name,
       speakerId: chapterScene.page === CHAPTER_CLUE_LINES[chapterScene.buyer].length - 1 ? undefined : chapterScene.buyer,
+      clue: chapterScene.page === CHAPTER_CLUE_LINES[chapterScene.buyer].length - 1,
       dialogue: CHAPTER_CLUE_LINES[chapterScene.buyer][chapterScene.page],
     } : null
   const finishExpiredAppraisals = () => {
@@ -307,6 +320,7 @@ export default function SaleScreen() {
             <AppraiserAffinityHearts affinity={relationships[displayBuyer].affinity} className="mb-1" />
             <span className="sale-speech-accessible">{formatDialogue(reaction.speech)}</span>
             <span key={reaction.speech} aria-hidden="true">
+              <DialogueSound text={formatDialogue(reaction.speech)} characterIntervalMs={28} enabled={ready && !chapterScene} />
               <AppraiserSpeech speech={reaction.speech} />
             </span>
           </div>
@@ -374,7 +388,8 @@ export default function SaleScreen() {
           : (selectedId === reservedId && reservedId || stones.length > 0) ? <div className="sale-counter-empty">
             <span>{selectedId === reservedId && reservedId ? '경매가 진행 중인 마법석이에요.' : '✦ 마법석을 올려주세요 ✦'}</span>
           </div> : null}
-        {selectedChapterLetter && chapterLetterAvailable && <button type="button" className="sale-letter-ask"
+        {selectedChapterLetter && chapterLetterAvailable && letterZoomOpen
+          && letterLens.x >= 0 && letterLens.x <= 1 && letterLens.y >= 0 && letterLens.y <= 1 && <button type="button" className="sale-letter-ask"
           disabled={(displayBuyer === 'serena' && chapterOne.serenaClue) || (displayBuyer === 'edwin' && (chapterOne.edwinClue || !chapterOne.serenaClue))}
           onClick={askAboutChapterLetter}>
           {displayBuyer === 'edwin' && !chapterOne.serenaClue ? '세레나의 단서를 먼저 확인해 주세요'
@@ -406,7 +421,9 @@ export default function SaleScreen() {
       actionLabel={chapterScene.page === CHAPTER_CLUE_LINES[chapterScene.buyer].length - 1
         ? (chapterScene.buyer === 'serena' ? chapterOne.edwinClue : chapterOne.serenaClue) ? '공방으로 돌아가기' : '확인'
         : '다음'}
-      onAdvance={advanceChapterClue} onClose={() => { setChapterScene(null); setChapterError('') }} error={chapterError} />}
+      onAdvance={advanceChapterClue}
+      onPrevious={chapterScene.page > 0 ? () => setChapterScene({ ...chapterScene, page: chapterScene.page - 1 }) : undefined}
+      onClose={() => { setChapterScene(null); setChapterError('') }} error={chapterError} />}
   </div>
 }
 
@@ -421,19 +438,23 @@ function AppraiseStone({ id, item, ready, onReaction, onDiscover }: {
   const startAppraisal = useAppStore(state => state.startStoneAppraisal)
   const startClock = useAppStore(state => state.startStoneAppraisalClock)
   const completeAppraisal = useAppStore(state => state.completeStoneAppraisal)
+  const advanceChapterTwo = useAppStore(state => state.advanceChapterTwo)
   const setScreen = useAppStore(state => state.setScreen)
   const pending = useAppStore(state => state.gameDay.pending)
   const returnFromTrade = useAppStore(state => state.returnFromTrade)
   const chapterOne = useAppStore(state => state.chapterOne.phase)
   const chapterTwo = useAppStore(state => state.chapterTwo)
+  const chapterTwoCraftedItemId = useAppStore(state => state.chapterTwoCraftedItemId)
+  const chapterThree = useAppStore(state => state.chapterThree)
+  const chapterThreeCraftedItemId = useAppStore(state => state.chapterThreeCraftedItemId)
   const progressionEnabled = useAppStore(state => state.progressionEnabled)
-  const auctionUnlocked = getStoryUnlocks(chapterOne, chapterTwo, progressionEnabled).auction
+  const auctionUnlocked = getStoryUnlocks(chapterOne, chapterTwo, progressionEnabled, useAppStore(s => s.gameDay.day), chapterThree).auction
   const confirmDayResult = useAppStore(state => state.confirmDayResult)
   const [now, setNow] = useState(Date.now)
   const [revealed, setRevealed] = useState(record?.status === 'completed')
   const [highlightedFeature, setHighlightedFeature] = useState<BuyerFeature | null>(null)
   const [error, setError] = useState('')
-  const [retry, setRetry] = useState<'clock' | 'timeout' | AppraisalChoice | null>(null)
+  const [retry, setRetry] = useState<'clock' | 'timeout' | 'chapterTwo' | 'chapterThree' | AppraisalChoice | null>(null)
   const [lens, setLens] = useState({ x: 1.05, y: .8 })
   const [visibleFeature, setVisibleFeature] = useState<Exclude<BuyerFeature, 'material' | 'powder'> | null>(null)
   const [visiblePowder, setVisiblePowder] = useState(false)
@@ -454,6 +475,24 @@ function AppraiseStone({ id, item, ready, onReaction, onDiscover }: {
   useEffect(() => {
     if (!record || record.status === 'pending') onReaction({ expression: 'focus', speech: getAppraiserClue(buyer, relationship, item), tone: 'neutral' })
   }, [buyer, onReaction, record?.status, relationship, item])
+
+  useEffect(() => {
+    if (chapterTwo !== 'appraisal' || id !== chapterTwoCraftedItemId || record?.status !== 'completed') return
+    const result = advanceChapterTwo('appraisal')
+    if (!result.ok) {
+      setError('감정은 완료했지만 제2장 진행을 저장하지 못했어요. 다시 시도해 주세요.')
+      setRetry('chapterTwo')
+    }
+  }, [advanceChapterTwo, chapterTwo, chapterTwoCraftedItemId, id, record?.status])
+  const advanceChapterThree = useAppStore(state => state.advanceChapterThree)
+  useEffect(() => {
+    if (chapterThree !== 'appraisal' || id !== chapterThreeCraftedItemId || record?.status !== 'completed') return
+    const result = advanceChapterThree('appraisal')
+    if (!result.ok) {
+      setError('감정은 완료했지만 제3장 진행을 저장하지 못했어요. 다시 시도해 주세요.')
+      setRetry('chapterThree')
+    }
+  }, [advanceChapterThree, chapterThree, chapterThreeCraftedItemId, id, record?.status])
 
   const finish = (feature: AppraisalChoice | null) => {
     if (chosen.current) return
@@ -632,6 +671,16 @@ function AppraiseStone({ id, item, ready, onReaction, onDiscover }: {
       {error && <p className="sale-error" role="alert">{error}</p>}
       {retry && <div className="sale-actions"><button type="button" onClick={() => {
         if (retry === 'clock') beginClock()
+        else if (retry === 'chapterTwo') {
+          const result = advanceChapterTwo('appraisal')
+          if (result.ok) { setError(''); setRetry(null) }
+          else setError('제2장 진행을 저장하지 못했어요. 다시 시도해 주세요.')
+        }
+        else if (retry === 'chapterThree') {
+          const result = advanceChapterThree('appraisal')
+          if (result.ok) { setError(''); setRetry(null) }
+          else setError('제3장 진행을 저장하지 못했어요. 다시 시도해 주세요.')
+        }
         else finish(retry === 'timeout' ? null : retry)
       }}>저장 다시 시도</button></div>}
     </div>
