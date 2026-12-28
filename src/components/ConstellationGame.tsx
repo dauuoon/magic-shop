@@ -72,7 +72,7 @@ export default function ConstellationGame({ board, onComplete, onDone, error, le
     className="absolute inset-0 z-[40] flex items-center justify-center bg-black/75 px-4 backdrop-blur-sm">
     <div className="relative flex aspect-[3/4] w-full max-w-[360px] flex-col justify-center px-7 py-8 text-center">
       <img src={`${import.meta.env.BASE_URL}assets/background/back_link.png`} alt="" aria-hidden="true" draggable={false}
-        className="pointer-events-none absolute inset-0 h-full w-full"
+        className="pointer-events-none absolute inset-0 h-full w-full scale-[1.08]"
         onError={() => console.error('재료 잇기 배경을 불러오지 못했습니다.')} />
       <div className="relative">
       <h2 id="constellation-title" className="text-lg font-bold text-[#f4dfb4]">재료 잇기</h2>

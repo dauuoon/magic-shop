@@ -8,6 +8,7 @@ const PHASES: readonly ChapterTwoPhase[] = ['notStarted', 'serena', 'craft', 'ap
 export function parseChapterTwoPhase(value: unknown): ChapterTwoPhase {
   if (value === undefined) return 'notStarted'
   if (typeof value === 'string' && PHASES.includes(value as ChapterTwoPhase)) return value as ChapterTwoPhase
+  if (value === 'exchangeIntro') return 'serena'
   if (value === 'edwin') return 'craft'
   if (value === 'repair') return 'exchange'
   if (value === 'aftermath') return 'complete'
@@ -26,7 +27,7 @@ export function getStoryUnlocks(
   return {
     mail: !['notStarted', 'welcome', 'request'].includes(chapterOne),
     sale: ['clues', 'craft', 'delivery', 'complete'].includes(chapterOne),
-    exchange: day >= 3 && chapterOne === 'complete' && ['craft', 'appraisal', 'exchange', 'complete'].includes(chapterTwo),
+    exchange: day >= 3 && chapterOne === 'complete' && ['exchange', 'complete'].includes(chapterTwo),
     book: chapterTwo === 'complete' || chapterThree !== 'notStarted',
     auction: chapterThree === 'complete',
   }

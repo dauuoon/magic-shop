@@ -32,6 +32,8 @@ export default function ExchangeScreen() {
   const inventory = useAppStore(s => s.inventory)
   const craftedItems = useAppStore(s => s.craftedItems)
   const appraisals = useAppStore(s => s.stoneAppraisals)
+  const chapterTwo = useAppStore(s => s.chapterTwo)
+  const chapterTwoCraftedItemId = useAppStore(s => s.chapterTwoCraftedItemId)
   const auction = useAppStore(s => s.auction)
   const ensure = useAppStore(s => s.ensureBarter)
   const complete = useAppStore(s => s.completeBarter)
@@ -43,6 +45,9 @@ export default function ExchangeScreen() {
   const plateRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<Drag | null>(null)
   const reducedMotion = useReducedMotion()
+  const chapterTwoStoneAvailable = Boolean(chapterTwo === 'exchange' && chapterTwoCraftedItemId
+    && (inventory[chapterTwoCraftedItemId] ?? 0) > 0
+    && appraisals[chapterTwoCraftedItemId]?.status === 'completed')
 
   useEffect(() => {
     const update = () => {
@@ -54,6 +59,11 @@ export default function ExchangeScreen() {
   }, [ensure])
 
   useEffect(() => { setSelected({}) }, [barter?.day])
+  useEffect(() => {
+    if (!chapterTwoStoneAvailable || !chapterTwoCraftedItemId || barter?.completed) return
+    setSelected(current => current[chapterTwoCraftedItemId]
+      ? current : { ...current, [chapterTwoCraftedItemId]: 1 })
+  }, [barter?.completed, barter?.day, chapterTwoCraftedItemId, chapterTwoStoneAvailable])
 
   const materials = CRAFTING_MATERIALS.filter(item => (inventory[item.id] ?? 0) > 0)
   const stones = getOwnedTradeStones(craftedItems, inventory).filter(([id]) =>

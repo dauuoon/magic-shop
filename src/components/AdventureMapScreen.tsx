@@ -8,7 +8,7 @@ import { REGIONS } from '../data/regions'
 import ParticlesCanvas from './ParticlesCanvas'
 import SoftGlow from './SoftGlow'
 import { ITEMS, MATERIAL_ITEM_IDS, TRACE_ITEM_BY_STAGE } from '../data/items'
-import { EXPEDITION_REWARD_DRAFT, getExplorationGold, pickExplorationSpiritGames, rollExplorationAuctionTickets, rollExplorationTraceCount } from '../data/drops'
+import { EXPEDITION_REWARD_DRAFT, getExplorationGold, getExplorationStepGold, pickExplorationSpiritGames, rollExplorationAuctionTickets, rollExplorationTraceCount } from '../data/drops'
 import { HIDDEN_STAGE_BALANCE } from '../data/hiddenStage'
 import { EXPEDITION_SKIP_TRACE_COST } from '../data/progression'
 import { getRarityByItemId, RESULT_RARITY_UI, SPIRIT_RARITY_TOKENS } from '../data/rarity'
@@ -1028,7 +1028,7 @@ export default function AdventureMapScreen({
     return {
       result: plannedResult,
       expByStep: distributeAmountBySteps(plannedResult.exp, TOTAL_EXPLORES),
-      goldByStep: distributeAmountBySteps(plannedResult.gold, TOTAL_EXPLORES),
+      goldByStep: Array.from({ length: TOTAL_EXPLORES }, () => getExplorationStepGold(false)),
       manaByStep: distributeAmountBySteps(plannedResult.mana, TOTAL_EXPLORES),
       items: plannedResult.itemRewards.map((reward) => ({
         ...reward,
@@ -1139,7 +1139,7 @@ export default function AdventureMapScreen({
     }
   }
 
-  const applyExploreStepRewards = useCallback((stepIndex: number, options?: { skipAll?: boolean; skipMaterials?: boolean }) => {
+  const applyExploreStepRewards = useCallback((stepIndex: number, options?: { skipAll?: boolean; skipMaterials?: boolean; bonusGold?: boolean }) => {
     if (isHiddenStage) return
 
     const safeStepIndex = Math.max(0, Math.min(TOTAL_EXPLORES - 1, stepIndex))
@@ -1160,6 +1160,7 @@ export default function AdventureMapScreen({
       return
     }
 
+    if (options?.bonusGold) plan.goldByStep[safeStepIndex] = getExplorationStepGold(true)
     const expGain = plan.expByStep[safeStepIndex] ?? 0
     const goldGain = plan.goldByStep[safeStepIndex] ?? 0
     const manaGain = plan.manaByStep[safeStepIndex] ?? 0
@@ -1170,7 +1171,6 @@ export default function AdventureMapScreen({
       const levelUpInfo = gainExp(expGain)
       if (levelUpInfo) {
         setShowLevelUpBadge(true)
-        window.setTimeout(() => setShowLevelUpBadge(false), 900)
       }
       toastEntries.push({
         text: `경험치 +${expGain}`,
@@ -1282,7 +1282,6 @@ export default function AdventureMapScreen({
 
       if (useAppStore.getState().level > previousLevel) {
         setShowLevelUpBadge(true)
-        window.setTimeout(() => setShowLevelUpBadge(false), 900)
       }
 
       for (const reward of hiddenResult.itemRewards) {
@@ -1347,7 +1346,7 @@ export default function AdventureMapScreen({
       resultTimerRef.current = window.setTimeout(() => {
         setResult(hiddenResult)
         setShowResult(true)
-        if (hiddenResult.auctionTickets > 0) useAppStore.getState().announceTicketReward(hiddenResult.auctionTickets)
+        if (hiddenResult.auctionTickets > 0) useAppStore.getState().announceTicketReward(hiddenResult.auctionTickets, '랜덤 보상 획득')
         explorationRewardPlanRef.current = null
         resultTimerRef.current = null
       }, revealDelayMs)
@@ -1401,7 +1400,7 @@ export default function AdventureMapScreen({
     resultTimerRef.current = window.setTimeout(() => {
       setResult(nextResult)
       setShowResult(true)
-      if (nextResult.auctionTickets > 0) useAppStore.getState().announceTicketReward(nextResult.auctionTickets)
+      if (nextResult.auctionTickets > 0) useAppStore.getState().announceTicketReward(nextResult.auctionTickets, '랜덤 보상 획득')
       explorationRewardPlanRef.current = null
       resultTimerRef.current = null
     }, revealDelayMs)
@@ -1431,7 +1430,7 @@ export default function AdventureMapScreen({
     if (current.kind === 'spirit') {
       if (action === 'help') {
         if (pendingSpiritStep !== null) {
-          applyExploreStepRewards(pendingSpiritStep, { skipMaterials: options?.skipMaterials })
+          applyExploreStepRewards(pendingSpiritStep, { skipMaterials: options?.skipMaterials, bonusGold: true })
           pendingSpiritRewardStepRef.current = null
         }
         if (!options?.skipSpiritDiscovery) markExplorationDiscovery(stage, 'spirit')
@@ -1453,7 +1452,7 @@ export default function AdventureMapScreen({
       if (nextCount >= current.targetClicks) {
         const pendingRegionalStep = pendingRegionalRewardStepRef.current
         if (pendingRegionalStep !== null) {
-          applyExploreStepRewards(pendingRegionalStep)
+          applyExploreStepRewards(pendingRegionalStep, { bonusGold: true })
           pendingRegionalRewardStepRef.current = null
         }
         markExplorationDiscovery(stage, 'regional')
@@ -1468,7 +1467,7 @@ export default function AdventureMapScreen({
       if (nextCount >= current.targetClicks) {
         const pendingTreasureStep = pendingTreasureRewardStepRef.current
         if (pendingTreasureStep !== null) {
-          applyExploreStepRewards(pendingTreasureStep)
+          applyExploreStepRewards(pendingTreasureStep, { bonusGold: true })
           pendingTreasureRewardStepRef.current = null
         }
         markExplorationDiscovery(stage, 'treasure')
@@ -1533,7 +1532,7 @@ export default function AdventureMapScreen({
     if (skipLockRef.current || resultGrantLockRef.current || used !== 0 || isHiddenStage) return
     skipLockRef.current = true
     const plan = ensureExplorationRewardPlan()
-    const rewards = plan.result
+    const rewards = { ...plan.result, gold: plan.goldByStep.reduce((sum, amount) => sum + amount, 0) }
     auctionTicketRollRef.current ??= rollExplorationAuctionTickets()
     rewards.auctionTickets = auctionTicketRollRef.current
     const previousLevel = useAppStore.getState().level
@@ -1573,7 +1572,7 @@ export default function AdventureMapScreen({
     }
     setResult(finalResult)
     setShowResult(true)
-    if (rewards.auctionTickets > 0) useAppStore.getState().announceTicketReward(rewards.auctionTickets)
+    if (rewards.auctionTickets > 0) useAppStore.getState().announceTicketReward(rewards.auctionTickets, '랜덤 보상 획득')
   }
 
   useEffect(() => {
@@ -2335,7 +2334,7 @@ export default function AdventureMapScreen({
                         playSfx(MERCHANT_EXCHANGE_SFX_PATH, 0.9)
                         const swapResult = applyMerchantMaterialSwap(merchantOffer)
                         if (!swapResult) return
-                        applyExploreStepRewards(merchantOffer.stepIndex)
+                        applyExploreStepRewards(merchantOffer.stepIndex, { bonusGold: true })
                         markExplorationDiscovery(stage, 'merchant')
                         showFloatingRewardToasts([
                           {
@@ -2632,7 +2631,7 @@ export default function AdventureMapScreen({
             setUsed(TOTAL_EXPLORES)
             setResult(completed)
             setShowResult(true)
-            if (completed.auctionTickets > 0) useAppStore.getState().announceTicketReward(completed.auctionTickets)
+            if (completed.auctionTickets > 0) useAppStore.getState().announceTicketReward(completed.auctionTickets, '랜덤 보상 획득')
             return true
           }} />
       )}
@@ -2650,6 +2649,7 @@ export default function AdventureMapScreen({
                 return
               }
               setShowResult(false)
+              setShowLevelUpBadge(false)
               return
             }
             if (constellationRun?.result && !clearConstellation(constellationRun.id).ok) {
@@ -2657,6 +2657,7 @@ export default function AdventureMapScreen({
               return
             }
             setShowResult(false)
+            setShowLevelUpBadge(false)
             setScreen('main')
           }}
           onGoExpeditionMap={() => {
@@ -2665,6 +2666,7 @@ export default function AdventureMapScreen({
               return
             }
             setShowResult(false)
+            setShowLevelUpBadge(false)
             setScreen('expedition')
           }}
         />
@@ -2898,7 +2900,7 @@ function SpiritMiniGameModal({
         {(isTimingStyleMiniGame || showMatchingResultBox) && (
           <div className="relative z-[90] text-center min-h-[42px]">
             <div
-              className={`relative z-[80] top-[125px] mx-auto rounded-xl px-2.5 py-2 shadow-[0_10px_24px_rgba(0,0,0,0.28)] backdrop-blur-md ${spec.mode === 'timing' && status !== 'playing' ? 'w-[310px] max-w-[310px]' : ''}`}
+              className={`relative z-[80] top-[125px] mx-auto rounded-xl px-2.5 py-2 shadow-[0_10px_24px_rgba(0,0,0,0.28)] backdrop-blur-md ${isTimingStyleMiniGame && status !== 'playing' ? 'w-[310px] max-w-full' : ''}`}
               style={(isTimingStyleMiniGame || showMatchingResultBox) && status !== 'playing'
                 ? status === 'cleared'
                   ? { backgroundColor: 'rgba(56,92,170,0.72)' }

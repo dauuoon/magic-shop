@@ -45,13 +45,13 @@ test('chapter story scene presents its artwork, dialogue and retry error accessi
     assert.doesNotMatch(letter, /chapter-one-scene-occupation/)
     assert.doesNotMatch(letter, /is-glowing/)
     const writtenLetter = renderToStaticMarkup(React.createElement(Scene, {
-      frame: { image: 'letter-open.png', alt: '펼쳐진 편지', speaker: '편지', dialogue: '덕분에 오래 기다리던\n소식을 들을 수 있었답니다.\n\n정말 고마워요.\n\n바람의 협곡에서.', letterOnPaper: true },
+      frame: { image: 'letter-open.png', alt: '펼쳐진 편지', speaker: '편지', dialogue: '덕분에 오래 기다리던\n소식을 들을 수 있었답니다.\n\n정말 고마워요.\n\n\n-바람의 협곡에서-', letterOnPaper: true },
       actionLabel: '다음', onAdvance: () => {}, onClose: () => {},
     }))
     assert.match(writtenLetter, /chapter-one-scene-art has-letter/)
     assert.match(writtenLetter, /편지의 앞부분은 흐려서 읽을 수 없습니다/)
     assert.match(writtenLetter, /chapter-one-scene-letter-faded/)
-    assert.match(writtenLetter, /덕분에 오래 기다리던\n소식을 들을 수 있었답니다\.\n\n정말 고마워요\.\n\n바람의 협곡에서\./)
+    assert.match(writtenLetter, /덕분에 오래 기다리던\n소식을 들을 수 있었답니다\.\n\n정말 고마워요\.\n\n\n-바람의 협곡에서-/)
     const reply = renderToStaticMarkup(React.createElement(Scene, {
       frame: { image: 'letter-open.png', alt: '편지', speaker: '로웬', speakerId: 'rowen',
         dialogue: '누군가에게 고마움을\n전하는 답장인가 봐요.', paperText: '정말 고마워요.' },
@@ -228,15 +228,15 @@ test('crafting displays the current chapter guidance on the original request par
         const html = renderToStaticMarkup(React.createElement(Quest))
         assert.match(html, /paper_bg_light_l\.png/)
         assert.match(html, /진행 중인 스토리가 없습니다/)
-        assert.doesNotMatch(html, /제1장 · 오래된 편지/)
+        assert.doesNotMatch(html, /제 1장 · 오래된 편지/)
       }
       initial.chapterOne = { ...previousChapter, phase: 'complete' }
       assert.match(renderToStaticMarkup(React.createElement(Quest)), /의뢰 완료/)
       initial.chapterTwo = 'repair'
       const activeChapterTwo = renderToStaticMarkup(React.createElement(Quest))
-      assert.match(activeChapterTwo, /제2장 · 마법석을 보는 눈/)
-      assert.match(activeChapterTwo, /제1장/)
-      assert.match(activeChapterTwo, /제2장 이어하기/)
+      assert.match(activeChapterTwo, /제 2장 · 마법석을 보는 눈/)
+      assert.match(activeChapterTwo, /제 1장/)
+      assert.match(activeChapterTwo, /제 2장 이어하기/)
       initial.chapterTwo = 'complete'
       assert.match(renderToStaticMarkup(React.createElement(Quest)), /의뢰 완료/)
     } finally { initial.chapterOne = previousChapter; initial.chapterTwo = previousChapterTwo }
@@ -264,7 +264,7 @@ test('chapter one persists from Rowen letter through appraiser clues, star-led c
   try {
     const store = await loadStore()
     assert.ok(Object.values(store.getState().inventory).every(count => count === 0))
-    assert.deepEqual(store.getState().completeTutorial(), { ok: true, reward: 100 })
+    assert.deepEqual(store.getState().completeTutorial(), { ok: true, reward: 50 })
     assert.equal(store.getState().inventory.flower, 1)
     assert.equal(store.getState().startChapterOne().ok, true)
     assert.equal(store.getState().chapterOne.phase, 'welcome')

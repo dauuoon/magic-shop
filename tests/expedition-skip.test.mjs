@@ -130,6 +130,14 @@ test('exploration gold is halved with fractional coins rounded down', async () =
   })
 })
 
+test('ordinary exploration steps award one gold and successful steps award two', async () => {
+  await withStore(async ({ vite }) => {
+    const { getExplorationStepGold } = await vite.ssrLoadModule('/src/data/drops.ts')
+    assert.equal(getExplorationStepGold(false), 1)
+    assert.equal(getExplorationStepGold(true), 2)
+  })
+})
+
 test('exploration material progress counts each distinct regional drop once', async () => {
   await withStore(async ({ store, vite }) => {
     const { REGIONS } = await vite.ssrLoadModule('/src/data/regions.ts')

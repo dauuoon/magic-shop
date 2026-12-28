@@ -42,6 +42,10 @@ export function getExplorationGold(amount: number): number {
   return Math.floor(amount / 2)
 }
 
+export function getExplorationStepGold(successful: boolean): number {
+  return successful ? 2 : 1
+}
+
 export function pickExplorationSpiritGames(gameKeys: readonly string[], count: number, random = Math.random): string[] {
   const choices = gameKeys.filter(key => key !== 'matching' || random() < EXPEDITION_REWARD_DRAFT.matchingGameAvailability)
   for (let i = choices.length - 1; i > 0; i -= 1) {

@@ -41,7 +41,7 @@ const CHAPTER_CLUE_LINES: Record<ChapterAppraiser, string[]> = {
   serena: [
     '이 밀랍의 문양...오래된 것 같은데도\n손상된 곳이 없네요.',
     '밀랍이 그냥 떼어질 것 같지는 않네요.',
-    '잠깐만요!\n밀랍 봉인의 문양이\n마법석에 반응하는 것 같아요!',
+    '잠깐만요! 밀랍 봉인의 문양이\n마법석에 반응하는 것 같아요!',
     '마법석이라면,\n밀랍 봉인을 깔끔하게 떼어내는 데\n도움이 될지도 몰라요.',
     '편지의 밀랍 봉인은\n마법석에 반응하는 듯하다.',
   ],
@@ -101,6 +101,8 @@ export default function SaleScreen() {
   const auction = useAppStore(state => state.auction)
   const buyerId = useAppStore(state => state.buyerId)
   const chapterOne = useAppStore(state => state.chapterOne)
+  const chapterTwo = useAppStore(state => state.chapterTwo)
+  const chapterTwoCraftedItemId = useAppStore(state => state.chapterTwoCraftedItemId)
   const selectAppraiser = useAppStore(state => state.selectAppraiser)
   const askChapterOneAppraiser = useAppStore(state => state.askChapterOneAppraiser)
   const relationships = useAppStore(state => state.appraiserRelationships)
@@ -136,7 +138,9 @@ export default function SaleScreen() {
   const chapterLetterAvailable = chapterOne.phase === 'clues'
   const reservedId = auction.active?.status === 'pending' ? auction.active.itemId : undefined
   const selected = stones.find(([id]) => id === selectedId && id !== reservedId)
-  const displayBuyer = selected ? appraisals[selected[0]]?.buyerId ?? buyerId : buyerId
+  const chapterTwoSerenaOnly = chapterTwo === 'appraisal'
+    || (chapterTwo === 'complete' && chapterTwoCraftedItemId !== null && selectedId === chapterTwoCraftedItemId)
+  const displayBuyer = chapterTwoSerenaOnly ? 'serena' : selected ? appraisals[selected[0]]?.buyerId ?? buyerId : buyerId
   const switchLocked = pendingAppraisal || Boolean(selected && appraisals[selected[0]]?.status === 'pending')
   const slideVariants = {
     enter: (step: number) => ({ x: reducedMotion ? '0%' : `${step * 100}%`, opacity: reducedMotion ? 1 : .7 }),
@@ -144,6 +148,7 @@ export default function SaleScreen() {
     exit: (step: number) => ({ x: reducedMotion ? '0%' : `${step * -100}%`, opacity: reducedMotion ? 1 : .7 }),
   }
   const switchBuyer = (step: number) => {
+    if (chapterTwoSerenaOnly) return
     const index = APPRAISER_IDS.indexOf(displayBuyer)
     const next = APPRAISER_IDS[(index + step + APPRAISER_IDS.length) % APPRAISER_IDS.length]
     const result = selectAppraiser(next)
@@ -186,13 +191,13 @@ export default function SaleScreen() {
   useEffect(() => {
     if (visited.current) return
     visited.current = true
-    const firstBuyer = chapterOne.phase === 'clues' && !pendingAppraisal && !selected
+    const firstBuyer = chapterTwoSerenaOnly ? 'serena' : chapterOne.phase === 'clues' && !pendingAppraisal && !selected
       ? !chapterOne.serenaClue ? 'serena' : !chapterOne.edwinClue ? 'edwin' : buyerId
       : buyerId
     const result = buyerPersisted && firstBuyer === buyerId ? { ok: true } : selectAppraiser(firstBuyer)
     if (result.ok) setReady(true)
     else setMarketError('감정사 방문을 저장하지 못했어요. 다시 방문해 주세요.')
-  }, [buyerPersisted, buyerId, chapterOne, pendingAppraisal, selected, selectAppraiser])
+  }, [buyerPersisted, buyerId, chapterOne, chapterTwoSerenaOnly, pendingAppraisal, selected, selectAppraiser])
   useEffect(() => {
     if (chapterOne.phase !== 'clues') {
       setSelectedChapterLetter(false)
@@ -298,7 +303,7 @@ export default function SaleScreen() {
     <main className="sale-layout">
       <section className="sale-meeting" aria-label="감정사">
         <div className="sale-appraiser-carousel">
-          <button type="button" className="sale-appraiser-arrow" aria-label="이전 감정사" data-suppress-tap-sfx="true" disabled={switchLocked} onClick={() => switchBuyer(-1)}>‹</button>
+          {!chapterTwoSerenaOnly && <button type="button" className="sale-appraiser-arrow" aria-label="이전 감정사" data-suppress-tap-sfx="true" disabled={switchLocked} onClick={() => switchBuyer(-1)}>‹</button>}
           <div className="sale-appraiser-viewport">
             <AnimatePresence initial={false} custom={direction}>
               <motion.div key={displayBuyer} className="sale-appraiser-slide" custom={direction} variants={slideVariants}
@@ -311,7 +316,7 @@ export default function SaleScreen() {
               </motion.div>
             </AnimatePresence>
           </div>
-          <button type="button" className="sale-appraiser-arrow" aria-label="다음 감정사" data-suppress-tap-sfx="true" disabled={switchLocked} onClick={() => switchBuyer(1)}>›</button>
+          {!chapterTwoSerenaOnly && <button type="button" className="sale-appraiser-arrow" aria-label="다음 감정사" data-suppress-tap-sfx="true" disabled={switchLocked} onClick={() => switchBuyer(1)}>›</button>}
         </div>
         <div className={`sale-speech is-${reaction.tone}`} role="status">
           <svg className="sale-speech-tail" viewBox="0 0 24 12" aria-hidden="true"><path d="M1 11 L12 1 L23 11" /></svg>
@@ -480,7 +485,7 @@ function AppraiseStone({ id, item, ready, onReaction, onDiscover }: {
     if (chapterTwo !== 'appraisal' || id !== chapterTwoCraftedItemId || record?.status !== 'completed') return
     const result = advanceChapterTwo('appraisal')
     if (!result.ok) {
-      setError('감정은 완료했지만 제2장 진행을 저장하지 못했어요. 다시 시도해 주세요.')
+      setError('감정은 완료했지만 제 2장 진행을 저장하지 못했어요. 다시 시도해 주세요.')
       setRetry('chapterTwo')
     }
   }, [advanceChapterTwo, chapterTwo, chapterTwoCraftedItemId, id, record?.status])
@@ -489,7 +494,7 @@ function AppraiseStone({ id, item, ready, onReaction, onDiscover }: {
     if (chapterThree !== 'appraisal' || id !== chapterThreeCraftedItemId || record?.status !== 'completed') return
     const result = advanceChapterThree('appraisal')
     if (!result.ok) {
-      setError('감정은 완료했지만 제3장 진행을 저장하지 못했어요. 다시 시도해 주세요.')
+      setError('감정은 완료했지만 제 3장 진행을 저장하지 못했어요. 다시 시도해 주세요.')
       setRetry('chapterThree')
     }
   }, [advanceChapterThree, chapterThree, chapterThreeCraftedItemId, id, record?.status])
@@ -674,12 +679,12 @@ function AppraiseStone({ id, item, ready, onReaction, onDiscover }: {
         else if (retry === 'chapterTwo') {
           const result = advanceChapterTwo('appraisal')
           if (result.ok) { setError(''); setRetry(null) }
-          else setError('제2장 진행을 저장하지 못했어요. 다시 시도해 주세요.')
+          else setError('제 2장 진행을 저장하지 못했어요. 다시 시도해 주세요.')
         }
         else if (retry === 'chapterThree') {
           const result = advanceChapterThree('appraisal')
           if (result.ok) { setError(''); setRetry(null) }
-          else setError('제3장 진행을 저장하지 못했어요. 다시 시도해 주세요.')
+          else setError('제 3장 진행을 저장하지 못했어요. 다시 시도해 주세요.')
         }
         else finish(retry === 'timeout' ? null : retry)
       }}>저장 다시 시도</button></div>}

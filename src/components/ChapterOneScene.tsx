@@ -42,7 +42,7 @@ export default function ChapterOneScene({ frame, actionLabel, onAdvance, onPrevi
     aria-label={actionLabel === '>' ? '다음 대사' : undefined}
     onClick={() => { playMailboxSound('paper'); onAdvance() }}><span>{actionLabel}</span></button>
 
-  const scene = <div className="chapter-one-scene" role="dialog" aria-modal="true" aria-label="제1장 이야기"
+  const scene = <div className="chapter-one-scene" role="dialog" aria-modal="true" aria-label="제 1장 이야기"
     aria-owns={actionLabel === '>' ? 'chapter-one-scene-next' : undefined}
     onPointerDown={event => event.stopPropagation()}
     onPointerUp={event => event.stopPropagation()}
@@ -61,6 +61,7 @@ export default function ChapterOneScene({ frame, actionLabel, onAdvance, onPrevi
     </div>
     <div className={`chapter-one-scene-art${glowing ? ' is-glowing' : ''}${paperText ? ' has-letter' : ''}`} key={frame.image}>
       <img src={`${import.meta.env.BASE_URL}${image}`} alt={frame.alt} draggable={false}
+        style={frame.image === 'map2.png' ? { transform: 'translate(-5px, 5px)' } : undefined}
         onError={() => console.error('제1장 이미지를 불러오지 못했습니다.', frame.image)} />
       {paperText && <div className="chapter-one-scene-letter" aria-live="polite">
         <span className="sr-only">편지의 앞부분은 흐려서 읽을 수 없습니다.</span>

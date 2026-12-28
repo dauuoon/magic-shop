@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import useAppStore from '../lib/store'
 import { BUYERS, getOwnedTradeStones } from '../data/trade'
-import { formatDialogue } from '../lib/dialogueText'
-import DialogueSound from './DialogueSound'
 import TypewriterDialogue from './TypewriterDialogue'
 import './AppraiserIdleSprite.css'
 import './RowenVisit.css'
 
 const EDWIN_LINES = [
+  '안녕하세요, 에드윈입니다. 세레나에게 이야기를 들었어요.',
+  '감정과 교환을 무사히 마치셨군요. 이제 경매에 대해 알려드릴게요.',
   '마법석의 가치를 알아보는 눈은 갖추셨군요. 이제 한 단계 더 나아가 볼까요?',
   '경매장에서는 감정이 끝난 마법석을 출품해 다른 수집가들의 입찰을 받을 수 있습니다.',
   '직접 만든 마법석을 감정한 뒤, 경매장에 출품해 보세요.',
@@ -74,7 +74,7 @@ export default function ChapterThreeVisit({ onClose }: { onClose: () => void }) 
       onClick={event => {
         if (phase === 'edwin' && event.target instanceof Element && !event.target.closest('button')) next()
       }}>
-      <header className="rowen-visit-header"><h2 id="chapter-three-title">제3장 · 경매장의 문</h2></header>
+      <header className="rowen-visit-header"><h2 id="chapter-three-title">제 3장 · 경매장의 문</h2></header>
       <section className="rowen-visit-stage">
         <button type="button" className="rowen-visit-close" aria-label="닫기" onClick={onClose}>×</button>
         <span role="img" aria-label={BUYERS.edwin.name} className="rowen-visit-portrait">
@@ -84,8 +84,7 @@ export default function ChapterThreeVisit({ onClose }: { onClose: () => void }) 
         <img src={`${import.meta.env.BASE_URL}assets/background/event_back.png`} alt="" className="rowen-visit-background" draggable={false} />
         <strong className="rowen-visit-name">{BUYERS.edwin.name}<span className="rowen-visit-occupation"> · 감정사</span></strong>
         <div className="rowen-visit-dialogue">
-          {phase === 'edwin' ? <TypewriterDialogue key={`edwin-${page}`} text={dialogue} />
-            : <><DialogueSound text={dialogue} characterIntervalMs={42} /><p>{formatDialogue(dialogue)}</p></>}
+          <TypewriterDialogue key={`${phase}-${page}`} text={dialogue} />
           {error && <p role="alert" className="mt-1 text-xs text-[#8b221d]">{error}</p>}
         </div>
         {(phase === 'craft' || phase === 'appraisal' || phase === 'auction') && <div className="rowen-visit-actions">
@@ -99,7 +98,7 @@ export default function ChapterThreeVisit({ onClose }: { onClose: () => void }) 
             onClose()
             openTrade('sale', 'main', tradeItemId)
           }}>감정 받아보기</button>}
-          {phase === 'auction' && <button type="button" onClick={enterAuction}>경매장으로 · 제3장 마치기</button>}
+          {phase === 'auction' && <button type="button" onClick={enterAuction}>경매장으로 · 제 3장 마치기</button>}
         </div>}
       </section>
     </div>

@@ -21,6 +21,8 @@ import { getStoryUnlocks, parseChapterTwoPhase } from '../data/chapterTwo'
 import type { ChapterTwoPhase } from '../data/chapterTwo'
 import { parseChapterThreePhase } from '../data/chapterThree'
 import type { ChapterThreePhase } from '../data/chapterThree'
+import { parseChapterFourPhase } from '../data/chapterFour'
+import type { ChapterFourPhase } from '../data/chapterFour'
 import { SPIRITS } from '../data/spirits'
 import { clearSpiritSummonHistory } from './spiritSummonHistory'
 import { PROFILE_NICKNAME_STORAGE_KEY } from './profile'
@@ -159,6 +161,7 @@ type PersistedGameState = {
   chapterTwoCraftedItemId?: string | null
   chapterThree?: ChapterThreePhase
   chapterThreeCraftedItemId?: string | null
+  chapterFour?: ChapterFourPhase
   progressionEnabled?: boolean
   mail?: Mailbox
   seenAuctionItemIds?: string[]
@@ -320,9 +323,11 @@ type AppState = {
   chapterTwoCraftedItemId: string | null
   chapterThree: ChapterThreePhase
   chapterThreeCraftedItemId: string | null
+  chapterFour: ChapterFourPhase
   progressionEnabled: boolean
   advanceChapterTwo: (phase: ChapterTwoPhase) => { ok: true } | { ok: false; reason: 'invalidPhase' | 'insufficientMaterial' | 'storage' }
   advanceChapterThree: (phase: ChapterThreePhase) => { ok: true } | { ok: false; reason: 'invalidPhase' | 'storage' }
+  advanceChapterFour: (phase: ChapterFourPhase) => { ok: true } | { ok: false; reason: 'invalidPhase' | 'storage' }
   startChapterOne: () => { ok: true } | { ok: false; reason: 'storage' }
   beginChapterOneRequest: () => { ok: true } | { ok: false; reason: 'invalidPhase' | 'storage' }
   completeChapterOneIntroRequest: () => { ok: true } | { ok: false; reason: 'invalidPhase' | 'insufficientMaterial' | 'storage' }
@@ -682,6 +687,7 @@ const loadGameState = (): PersistedGameState | null => {
       chapterThree: parseChapterThreePhase(parsed.chapterThree),
       chapterThreeCraftedItemId: typeof parsed.chapterThreeCraftedItemId === 'string' && craftedItems[parsed.chapterThreeCraftedItemId]
         ? parsed.chapterThreeCraftedItemId : null,
+      chapterFour: parseChapterFourPhase(parsed.chapterFour),
       progressionEnabled: parsed.progressionEnabled === true,
       mail: parseMailbox(parsed.mail),
       seenAuctionItemIds: Array.isArray(parsed.seenAuctionItemIds)
@@ -752,7 +758,7 @@ const saveTradeState = (state: AppState, auction: AuctionState, coins = state.co
     seenAuctionItemIds: state.seenAuctionItemIds,
     gameDay: state.gameDay, rowen: state.rowen, chapterOne: state.chapterOne, chapterTwo: state.chapterTwo,
     chapterTwoCraftedItemId: state.chapterTwoCraftedItemId, chapterThree: state.chapterThree,
-    chapterThreeCraftedItemId: state.chapterThreeCraftedItemId,
+    chapterThreeCraftedItemId: state.chapterThreeCraftedItemId, chapterFour: state.chapterFour,
     progressionEnabled: state.progressionEnabled, mail: state.mail, rowenVisitDay: state.rowenVisitDay,
     rowenNoticePending: state.rowenNoticePending,
     constellationRun: state.constellationRun, constellationDiscoveries: state.constellationDiscoveries,
@@ -791,6 +797,7 @@ const createFreshGameState = (): PersistedGameState => ({
   chapterTwoCraftedItemId: null,
   chapterThree: 'notStarted',
   chapterThreeCraftedItemId: null,
+  chapterFour: 'notStarted',
   progressionEnabled: true,
   mail: { letters: [] },
   craftDraft: null,
@@ -1220,7 +1227,7 @@ function advanceDay(state: AppState) {
   const gift = rollPersonGift(gameDay.date, state.level, state.appraiserRelationships)
   const mail = gift ? { ...state.mail, gifts: [...(state.mail.gifts ?? []), gift] } : state.mail
   const dayNews = [{ label: '날씨', value: gameDay.weather === 'clear' ? '맑음' : gameDay.weather === 'rain' ? '비' : '눈&바람' }]
-  if (state.chapterOne.phase === 'waiting' && chapterOne.phase === 'intro') dayNews.push({ label: '제1장', value: '오래된 편지 확인 가능' })
+  if (state.chapterOne.phase === 'waiting' && chapterOne.phase === 'intro') dayNews.push({ label: '제 1장', value: '오래된 편지 확인 가능' })
   if (!state.rowen.request && rowen.request) dayNews.push({ label: '로웬', value: '새 부탁 도착' })
   if (!state.rowen.gift && rowen.gift) dayNews.push({ label: '로웬', value: '선물 도착' })
   if (state.mail.letters.some(letter => !letter.read && letter.arrivalDay === gameDay.date)) dayNews.push({ label: '우편', value: '새 답장 도착' })
@@ -1498,14 +1505,16 @@ const useAppStore = create<AppState>((set, get) => ({
   chapterTwoCraftedItemId: persistedGameState?.chapterTwoCraftedItemId ?? null,
   chapterThree: persistedGameState?.chapterThree ?? 'notStarted',
   chapterThreeCraftedItemId: persistedGameState?.chapterThreeCraftedItemId ?? null,
+  chapterFour: persistedGameState?.chapterFour ?? 'notStarted',
   progressionEnabled: initialProgressionEnabled,
   advanceChapterTwo: (phase) => {
     const state = get()
-    if (state.chapterOne.phase !== 'complete' || state.chapterTwo !== phase || phase === 'complete' || phase === 'craft') {
+    if (state.chapterOne.phase !== 'complete' || state.chapterTwo !== phase
+      || phase === 'complete' || phase === 'craft' || phase === 'exchange') {
       return { ok: false, reason: 'invalidPhase' }
     }
-    const next: Record<'notStarted' | 'serena' | 'appraisal' | 'exchange', ChapterTwoPhase> = {
-      notStarted: 'serena', serena: 'craft', appraisal: 'exchange', exchange: 'complete',
+    const next: Record<'notStarted' | 'serena' | 'appraisal', ChapterTwoPhase> = {
+      notStarted: 'serena', serena: 'craft', appraisal: 'exchange',
     }
     const chapterTwo = next[phase]
     try {
@@ -1533,6 +1542,24 @@ const useAppStore = create<AppState>((set, get) => ({
       return { ok: false, reason: 'storage' }
     }
     set({ chapterThree })
+    return { ok: true }
+  },
+  advanceChapterFour: (phase) => {
+    const state = get()
+    if (state.chapterThree !== 'complete' || state.chapterFour !== phase || phase === 'complete') {
+      return { ok: false, reason: 'invalidPhase' }
+    }
+    const next: Record<'notStarted' | 'mira' | 'codex', ChapterFourPhase> = {
+      notStarted: 'mira', mira: 'codex', codex: 'complete',
+    }
+    const chapterFour = next[phase]
+    try {
+      saveTradeState({ ...state, chapterFour }, state.auction)
+    } catch (error) {
+      console.error('제4장 진행 상황을 저장하지 못했습니다.', error)
+      return { ok: false, reason: 'storage' }
+    }
+    set({ chapterFour })
     return { ok: true }
   },
   mail: persistedGameState?.mail ?? { letters: [] },
@@ -2286,15 +2313,19 @@ const useAppStore = create<AppState>((set, get) => ({
       if (!Number.isSafeInteger(inventory[proposal.itemId])) return { ok: false, reason: 'invalid' }
     }
     const completedBarter: BarterState = { ...current, completed: true }
+    const storyStoneId = state.chapterTwoCraftedItemId
+    const chapterTwo = state.chapterTwo === 'exchange' && storyStoneId
+      && selection[storyStoneId] > 0 && state.stoneAppraisals[storyStoneId]?.status === 'completed'
+      ? 'complete' : state.chapterTwo
     if (!Number.isSafeInteger(auction.tickets)) return { ok: false, reason: 'invalid' }
     const dayUpdate = completeActivity({ ...state, barter: completedBarter }, null)
     if (!dayUpdate) return { ok: false, reason: 'changed' }
     const barter = 'barter' in dayUpdate ? dayUpdate.barter : completedBarter
-    try { saveTradeState({ ...state, ...dayUpdate, barter }, auction, state.coins, inventory) } catch (error) {
+    try { saveTradeState({ ...state, ...dayUpdate, barter, chapterTwo }, auction, state.coins, inventory) } catch (error) {
       console.error('물물교환을 저장하지 못했습니다.', error)
       return { ok: false, reason: 'storage' }
     }
-    set({ ...dayUpdate, inventory, auction, barter,
+    set({ ...dayUpdate, inventory, auction, barter, chapterTwo,
       ticketRewardQueue: proposal.kind === 'auctionTicket'
         ? [...state.ticketRewardQueue, ticketReward(proposal.amount)] : state.ticketRewardQueue })
     return { ok: true }
@@ -2556,6 +2587,7 @@ const useAppStore = create<AppState>((set, get) => ({
       chapterTwoCraftedItemId: null,
       chapterThree: 'notStarted',
       chapterThreeCraftedItemId: null,
+      chapterFour: 'notStarted',
       progressionEnabled: true,
       mail: { letters: [] },
       selectedRowen: false,

@@ -27,6 +27,7 @@ export default function ItemCraftResultScreen() {
   const [dayError, setDayError] = useState('')
   const [isRevealed, setIsRevealed] = useState(false)
   const item = [...ITEMS, ...Object.values(craftedItems)].find((entry) => entry.id === craftResult?.craftedItemId)
+  const isChapterOneDeliveryResult = Boolean(item && chapterOne.phase === 'delivery' && chapterOne.craftedItemId === item.id)
   const hasPour = Boolean(item && isCraftedItem(item) && item.liquidSnapshot)
   const materialNames = craftResult?.materialIds
     .map((id) => CRAFTING_MATERIALS.find((material) => material.id === id)?.name)
@@ -63,7 +64,7 @@ export default function ItemCraftResultScreen() {
     }
   }, [])
 
-  const navigate = (screen: 'craft' | 'sale') => {
+  const navigate = (screen: 'craft' | 'sale' | 'main') => {
     if (!isRevealed) return
     if (pending?.kind === 'craft') {
       if (!confirmDayResult().ok) {
@@ -150,9 +151,6 @@ export default function ItemCraftResultScreen() {
             )}
             <p className="mt-2 text-[12px] text-white/55">{materialNames?.join(' · ')}</p>
             {isCraftedItem(item) && item.runeBoard && <p className="mt-2 text-[13px] text-[#f4d395]">세공 효과 · {formatRuneEffects(item.runeBoard)}</p>}
-            {chapterOne.phase === 'delivery' && chapterOne.craftedItemId === item.id && <p className="mt-3 text-[13px] font-semibold text-[#f4d395]">
-              별과 바람을 담은 마법석을 만들었어요.<br />로웬에게 전해 편지의 밀랍 봉인을 살펴보세요.
-            </p>}
           </>
         ) : (
           <>
@@ -166,19 +164,19 @@ export default function ItemCraftResultScreen() {
             className="h-[54px] rounded-xl border border-[#e4cda1]/45 bg-[rgba(132,99,56,0.78)] text-[15px] font-bold text-[#fff1d2]">▶ 다음 날</button> : <>
           <button
             type="button"
-            disabled={!saleUnlocked}
-            onClick={() => navigate('sale')}
+            disabled={!isChapterOneDeliveryResult && !saleUnlocked}
+            onClick={() => navigate(isChapterOneDeliveryResult ? 'main' : 'sale')}
             className="h-[54px] rounded-xl border border-[#e4cda1]/45 bg-[rgba(132,99,56,0.78)] text-[15px] font-bold text-[#fff1d2] shadow-[0_8px_24px_rgba(0,0,0,0.28)] disabled:opacity-40"
           >
-            감정하러가기
+            {isChapterOneDeliveryResult ? '로웬에게 가기' : '감정하러가기'}
           </button>
-          <button
+          {!isChapterOneDeliveryResult && <button
             type="button"
             onClick={() => navigate('craft')}
             className="h-[50px] rounded-xl border border-white/20 bg-[rgba(10,12,30,0.65)] text-[14px] font-semibold text-white/85"
           >
             공방으로가기
-          </button>
+          </button>}
           </>}
           {dayError && <p role="alert" className="text-red-200">{dayError}</p>}
         </div>}

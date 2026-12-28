@@ -29,8 +29,10 @@ test('story menus unlock around chapter milestones and legacy saves retain acces
     assert.deepEqual(getStoryUnlocks('craft', 'notStarted', true, 2),
       { mail: true, sale: true, exchange: false, book: false, auction: false })
     assert.equal(getStoryUnlocks('complete', 'craft', true, 2).exchange, false)
-    assert.equal(getStoryUnlocks('complete', 'craft', true, 3).exchange, true)
-    assert.equal(getStoryUnlocks('complete', 'appraisal', true, 3).exchange, true)
+    assert.equal(getStoryUnlocks('complete', 'craft', true, 3).exchange, false)
+    assert.equal(parseChapterTwoPhase('exchangeIntro'), 'serena')
+    assert.equal(getStoryUnlocks('complete', 'appraisal', true, 3).exchange, false)
+    assert.equal(getStoryUnlocks('complete', 'exchange', true, 3).exchange, true)
     assert.equal(getStoryUnlocks('complete', 'complete', true, 3, 'notStarted').auction, false)
     assert.equal(getStoryUnlocks('complete', 'complete', true, 3, 'auction').auction, false)
     assert.equal(getStoryUnlocks('complete', 'complete', true, 3, 'complete').auction, true)
@@ -77,9 +79,34 @@ test('chapter two and three persist ordered story progress and recover from stor
     assert.equal(store.getState().chapterTwoCraftedItemId, craftedChapterTwoStone.itemId)
     assert.deepEqual(store.getState().advanceChapterTwo('appraisal'), { ok: true })
     assert.equal(store.getState().chapterTwo, 'exchange')
-    assert.deepEqual(store.getState().advanceChapterTwo('exchange'), { ok: true })
+    assert.deepEqual(store.getState().advanceChapterTwo('exchange'), { ok: false, reason: 'invalidPhase' })
+    const { BARTER_OFFERS, getBarterProposal } = await servers.at(-1).ssrLoadModule('/src/data/barter.ts')
+    const storyStoneId = craftedChapterTwoStone.itemId
+    const selection = { [storyStoneId]: 1 }
+    const offer = BARTER_OFFERS[0]
+    const proposal = getBarterProposal(offer, 80, selection)
+    assert.ok(proposal)
+    store.setState(state => ({
+      stoneAppraisals: {
+        ...state.stoneAppraisals,
+        [storyStoneId]: { status: 'completed', buyerId: 'serena', basePrice: 80, finalPrice: 80,
+          bonusFeature: null, bonusAmount: 0, outcome: 'different' },
+      },
+      barter: { day: state.gameDay.date, offer, completed: false, refreshTickets: 0 },
+    }))
+    const stateBeforeFailedSave = saved.get(storageKey)
+    fail = true
+    assert.deepEqual(store.getState().completeBarter(proposal.id, selection, store.getState().gameDay.date),
+      { ok: false, reason: 'storage' })
+    assert.equal(saved.get(storageKey), stateBeforeFailedSave)
+    assert.equal(store.getState().chapterTwo, 'exchange')
+    assert.equal(store.getState().inventory[storyStoneId], 1)
+    fail = false
+    assert.deepEqual(store.getState().completeBarter(proposal.id, selection, store.getState().gameDay.date), { ok: true })
+    assert.equal(store.getState().chapterTwo, 'complete')
     assert.deepEqual(store.getState().advanceChapterTwo('exchange'), { ok: false, reason: 'invalidPhase' })
     store.setState({ chapterTwo: 'complete' })
+    assert.deepEqual(store.getState().advanceChapterFour('notStarted'), { ok: false, reason: 'invalidPhase' })
     assert.deepEqual(store.getState().advanceChapterThree('notStarted'), { ok: true })
     assert.deepEqual(store.getState().advanceChapterThree('edwin'), { ok: true })
     assert.equal(store.getState().chapterThree, 'craft')
@@ -98,16 +125,68 @@ test('chapter two and three persist ordered story progress and recover from stor
     assert.equal(store.getState().chapterThree, 'auction')
     fail = false
     assert.deepEqual(store.getState().advanceChapterThree('auction'), { ok: true })
+    fail = true
+    assert.deepEqual(store.getState().advanceChapterFour('notStarted'), { ok: false, reason: 'storage' })
+    assert.equal(store.getState().chapterFour, 'notStarted')
+    fail = false
+    assert.deepEqual(store.getState().advanceChapterFour('notStarted'), { ok: true })
+    assert.equal(store.getState().chapterFour, 'mira')
+    assert.deepEqual(store.getState().advanceChapterFour('mira'), { ok: true })
+    assert.equal(store.getState().chapterFour, 'codex')
+    assert.deepEqual(store.getState().advanceChapterFour('codex'), { ok: true })
+    assert.equal(store.getState().chapterFour, 'complete')
     const restored = await loadStore()
     assert.equal(restored.getState().progressionEnabled, true)
     assert.equal(restored.getState().chapterTwo, 'complete')
     assert.equal(restored.getState().chapterTwoCraftedItemId, craftedChapterTwoStone.itemId)
     assert.equal(restored.getState().chapterThree, 'complete')
     assert.equal(restored.getState().chapterThreeCraftedItemId, craftedChapterThreeStone.itemId)
+    assert.equal(restored.getState().chapterFour, 'complete')
     assert.equal(JSON.parse(saved.get(storageKey)).chapterTwo, 'complete')
     assert.equal(JSON.parse(saved.get(storageKey)).chapterThree, 'complete')
+    assert.equal(JSON.parse(saved.get(storageKey)).chapterFour, 'complete')
   } finally {
     for (const vite of servers) await vite.close()
+    delete globalThis.localStorage
+  }
+})
+
+test('Chapter Two remains in the exchange phase when the appraised story stone is not traded', async () => {
+  const saved = new Map()
+  globalThis.localStorage = {
+    getItem: key => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, String(value)),
+    removeItem: key => saved.delete(key),
+  }
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { default: store } = await vite.ssrLoadModule('/src/lib/store.ts')
+    const { BARTER_OFFERS, getBarterProposal } = await vite.ssrLoadModule('/src/data/barter.ts')
+    const storyStoneId = 'chapter-two-story-stone'
+    const offer = BARTER_OFFERS[0]
+    const selection = { soil: 8 }
+    const proposal = getBarterProposal(offer, 80, selection)
+    assert.ok(proposal)
+    const item = {
+      id: storyStoneId, name: '스토리 마법석', category: '기타',
+      craftedMaterialIds: ['soil', 'star', 'wind'], modifierMaterialId: 'soil',
+      liquidSnapshot: 'data:image/png;base64,aGVsbG8=',
+    }
+    store.setState(state => ({
+      chapterTwo: 'exchange',
+      chapterTwoCraftedItemId: storyStoneId,
+      inventory: { soil: 8, [storyStoneId]: 1 },
+      craftedItems: { [storyStoneId]: item },
+      stoneAppraisals: {
+        [storyStoneId]: { status: 'completed', buyerId: 'serena', basePrice: 80, finalPrice: 80,
+          bonusFeature: null, bonusAmount: 0, outcome: 'different' },
+      },
+      barter: { day: state.gameDay.date, offer, completed: false, refreshTickets: 0 },
+    }))
+    assert.equal(store.getState().completeBarter(proposal.id, selection, store.getState().gameDay.date).ok, true)
+    assert.equal(store.getState().chapterTwo, 'exchange')
+  } finally {
+    await vite.close()
     delete globalThis.localStorage
   }
 })

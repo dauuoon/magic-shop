@@ -14,6 +14,7 @@ import { getStoryUnlocks } from '../data/chapterTwo'
 import RowenVisit from './RowenVisit'
 import ChapterTwoVisit from './ChapterTwoVisit'
 import ChapterThreeVisit from './ChapterThreeVisit'
+import ChapterFourVisit from './ChapterFourVisit'
 import AnimatedNumber from './AnimatedNumber'
 import { playCoinSound } from '../lib/coinSound'
 import { playMailboxSound } from '../lib/mailboxSound'
@@ -43,8 +44,10 @@ export default function MainScreen() {
   const chapterOne = useAppStore(s => s.chapterOne)
   const chapterTwo = useAppStore(s => s.chapterTwo)
   const chapterThree = useAppStore(s => s.chapterThree)
+  const chapterFour = useAppStore(s => s.chapterFour)
   const advanceChapterTwo = useAppStore(s => s.advanceChapterTwo)
   const advanceChapterThree = useAppStore(s => s.advanceChapterThree)
+  const advanceChapterFour = useAppStore(s => s.advanceChapterFour)
   const progressionEnabled = useAppStore(s => s.progressionEnabled)
   const startChapterOne = useAppStore(s => s.startChapterOne)
   const mail = useAppStore(s => s.mail)
@@ -78,6 +81,8 @@ export default function MainScreen() {
   const [chapterTwoError, setChapterTwoError] = useState('')
   const [chapterThreeOpen, setChapterThreeOpen] = useState(false)
   const [chapterThreeError, setChapterThreeError] = useState('')
+  const [chapterFourOpen, setChapterFourOpen] = useState(false)
+  const [chapterFourError, setChapterFourError] = useState('')
   const [mailOpen, setMailOpen] = useState(false)
   const [personVisitId, setPersonVisitId] = useState<string | null>(null)
   const mailDay = gameDay.date
@@ -88,7 +93,9 @@ export default function MainScreen() {
   const previousCoins = useRef(coins)
   const previousTutorialCompleted = useRef(tutorialCompleted)
   const lastChapterVisit = useRef<string | null>(null)
-  const chapterTwoStartAttempted = useRef(false)
+  const chapterTwoVisitAttempted = useRef(false)
+  const chapterThreeVisitAttempted = useRef(false)
+  const chapterFourVisitAttempted = useRef(false)
   const reducedMotion = useReducedMotion()
   const [customPageId, setCustomPageId] = useState<string | null>(null)
   const [pressedLayerId, setPressedLayerId] = useState<string | null>(null)
@@ -144,12 +151,12 @@ export default function MainScreen() {
   useEffect(() => {
     if (!tutorialCompleted || screen !== 'main' || dayTransition !== null || ticketRewardPending
       || showLevelUpPopup || pendingLevelUp || chapterOne.phase !== 'notStarted') return
-    const delay = previousTutorialCompleted.current || reducedMotion ? 2000 : 3000
+    const delay = previousTutorialCompleted.current || reducedMotion ? 1000 : 2000
     const timer = window.setTimeout(() => {
       const result = startChapterOne()
       if (!result.ok) {
         console.error('제1장을 시작하지 못했습니다.')
-        setChapterOneError('제1장 진행 상황을 저장하지 못했어요. 다시 시도해 주세요.')
+        setChapterOneError('제 1장 진행 상황을 저장하지 못했어요. 다시 시도해 주세요.')
       } else {
         setChapterOneError('')
         setRowenEntry('chapter')
@@ -179,19 +186,78 @@ export default function MainScreen() {
   }, [chapterOne.phase, rowenVisitOpen, rowenEntry, currentCustomPage])
 
   useEffect(() => {
-    if (chapterOne.phase !== 'complete') {
-      chapterTwoStartAttempted.current = false
+    if (screen !== 'main') {
+      chapterTwoVisitAttempted.current = false
       return
     }
-    if (chapterTwo !== 'notStarted' || chapterTwoStartAttempted.current || screen !== 'main' || rowenVisitOpen
-      || rowenNoticePending || mailOpen || personVisitId || currentCustomPage || dayTransition !== null
-      || ticketRewardPending || showLevelUpPopup || pendingLevelUp || !tutorialCompleted) return
-    chapterTwoStartAttempted.current = true
-    const result = advanceChapterTwo('notStarted')
-    if (result.ok) { setChapterTwoError(''); setChapterTwoOpen(true) }
-    else setChapterTwoError('제2장을 시작하지 못했어요. 다시 시도해 주세요.')
+    if (chapterOne.phase !== 'complete' || chapterTwo === 'complete' || chapterTwoVisitAttempted.current
+      || rowenVisitOpen || rowenNoticePending || mailOpen || personVisitId || pendingPersonVisit || currentCustomPage
+      || chapterThreeOpen || chapterFourOpen || dayTransition !== null || ticketRewardPending
+      || showLevelUpPopup || pendingLevelUp || !tutorialCompleted) return
+    chapterTwoVisitAttempted.current = true
+    if (chapterTwo === 'notStarted') {
+      const result = advanceChapterTwo('notStarted')
+      if (!result.ok) {
+        chapterTwoVisitAttempted.current = false
+        setChapterTwoError('제 2장을 시작하지 못했어요. 다시 시도해 주세요.')
+        return
+      }
+    }
+    setChapterTwoError('')
+    setChapterTwoOpen(true)
   }, [chapterOne.phase, chapterTwo, screen, rowenVisitOpen, rowenNoticePending, mailOpen, personVisitId,
-    currentCustomPage, dayTransition, ticketRewardPending, showLevelUpPopup, pendingLevelUp, tutorialCompleted, advanceChapterTwo])
+    pendingPersonVisit, currentCustomPage, chapterThreeOpen, chapterFourOpen, dayTransition, ticketRewardPending, showLevelUpPopup,
+    pendingLevelUp, tutorialCompleted, advanceChapterTwo])
+
+  useEffect(() => {
+    if (screen !== 'main') {
+      chapterThreeVisitAttempted.current = false
+      return
+    }
+    if (chapterTwo !== 'complete' || chapterThree === 'complete' || chapterThreeVisitAttempted.current
+      || rowenVisitOpen || rowenNoticePending || mailOpen || personVisitId || pendingPersonVisit
+      || currentCustomPage || chapterTwoOpen || chapterFourOpen || dayTransition !== null
+      || ticketRewardPending || showLevelUpPopup || pendingLevelUp || !tutorialCompleted) return
+    chapterThreeVisitAttempted.current = true
+    if (chapterThree === 'notStarted') {
+      const result = advanceChapterThree('notStarted')
+      if (!result.ok) {
+        chapterThreeVisitAttempted.current = false
+        setChapterThreeError('제 3장을 시작하지 못했어요. 다시 시도해 주세요.')
+        return
+      }
+    }
+    setChapterThreeError('')
+    setChapterThreeOpen(true)
+    playVisitBell()
+  }, [screen, chapterTwo, chapterThree, rowenVisitOpen, rowenNoticePending, mailOpen, personVisitId,
+    pendingPersonVisit, currentCustomPage, chapterTwoOpen, chapterFourOpen, dayTransition, ticketRewardPending,
+    showLevelUpPopup, pendingLevelUp, tutorialCompleted, advanceChapterThree])
+
+  useEffect(() => {
+    if (screen !== 'main') {
+      chapterFourVisitAttempted.current = false
+      return
+    }
+    if (chapterThree !== 'complete' || chapterFour === 'complete' || chapterFourVisitAttempted.current
+      || rowenVisitOpen || rowenNoticePending || mailOpen || personVisitId || pendingPersonVisit
+      || currentCustomPage || chapterTwoOpen || chapterThreeOpen || dayTransition !== null
+      || ticketRewardPending || showLevelUpPopup || pendingLevelUp || !tutorialCompleted) return
+    chapterFourVisitAttempted.current = true
+    if (chapterFour === 'notStarted') {
+      const result = advanceChapterFour('notStarted')
+      if (!result.ok) {
+        chapterFourVisitAttempted.current = false
+        setChapterFourError('제 4장을 시작하지 못했어요. 다시 시도해 주세요.')
+        return
+      }
+    }
+    setChapterFourError('')
+    setChapterFourOpen(true)
+    playVisitBell()
+  }, [screen, chapterThree, chapterFour, rowenVisitOpen, rowenNoticePending, mailOpen, personVisitId,
+    pendingPersonVisit, currentCustomPage, chapterTwoOpen, chapterThreeOpen, dayTransition, ticketRewardPending,
+    showLevelUpPopup, pendingLevelUp, tutorialCompleted, advanceChapterFour])
 
   useEffect(() => {
     const onDoc = (e: MouseEvent) => {
@@ -223,14 +289,16 @@ export default function MainScreen() {
   }, [tutorialCompleted, coins, animateCoinGain])
 
   useEffect(() => {
-    if (!pendingPersonVisit || personVisitId || rowenNoticePending || rowenVisitOpen || chapterTwoOpen || mailOpen || currentCustomPage
+    if (!pendingPersonVisit || personVisitId || rowenNoticePending || rowenVisitOpen || chapterTwoOpen
+      || chapterThreeOpen || chapterFourOpen || mailOpen || currentCustomPage
       || !tutorialCompleted || screen !== 'main' || showLevelUpPopup || pendingLevelUp || dayTransition !== null || ticketRewardPending) return
     const timer = window.setTimeout(() => {
       setPersonVisitId(pendingPersonVisit.id)
       playVisitBell()
     }, 350)
     return () => window.clearTimeout(timer)
-  }, [pendingPersonVisit, personVisitId, rowenNoticePending, rowenVisitOpen, chapterTwoOpen, mailOpen, currentCustomPage,
+  }, [pendingPersonVisit, personVisitId, rowenNoticePending, rowenVisitOpen, chapterTwoOpen, chapterThreeOpen,
+    chapterFourOpen, mailOpen, currentCustomPage,
     tutorialCompleted, screen, showLevelUpPopup, pendingLevelUp, dayTransition, ticketRewardPending])
 
   if (currentCustomPage) {
@@ -279,27 +347,6 @@ export default function MainScreen() {
           <SideActionButton label="경매" icon="assets/particle/auction_icon.png" badge={hasUnseenAuctionStone} compact={isCompactViewport} disabled={!unlocks.auction} onClick={() => openTrade('auction', 'main')} />
         </SideActionPanel>
       </SideActions>
-      {chapterOne.phase === 'complete' && chapterTwo !== 'complete' && <button type="button"
-        className="absolute left-1/2 top-4 z-20 -translate-x-1/2 rounded-lg border border-[#d6b77a88] bg-[#59382c] px-3 py-2 text-sm font-bold text-[#fff0d6]"
-        onClick={() => {
-          if (chapterTwo === 'notStarted') {
-            const result = advanceChapterTwo('notStarted')
-            if (!result.ok) { setChapterTwoError('제2장을 시작하지 못했어요. 다시 시도해 주세요.'); return }
-          }
-          setChapterTwoError('')
-          setChapterTwoOpen(true)
-        }}>{chapterTwo === 'notStarted' ? '제2장 시작하기' : '제2장 이어하기'}</button>}
-      {chapterTwo === 'complete' && chapterThree !== 'complete' && <button type="button"
-        className="absolute left-1/2 top-4 z-20 -translate-x-1/2 rounded-lg border border-[#d6b77a88] bg-[#59382c] px-3 py-2 text-sm font-bold text-[#fff0d6]"
-        onClick={() => {
-         if (chapterThree === 'notStarted') {
-           const result = advanceChapterThree('notStarted')
-           if (!result.ok) { setChapterThreeError('제3장을 시작하지 못했어요. 다시 시도해 주세요.'); return }
-         }
-         setChapterThreeError('')
-         setChapterThreeOpen(true)
-        }}>{chapterThree === 'notStarted' ? '제3장 시작하기' : '제3장 이어하기'}</button>}
-
       <div className="absolute bottom-5 right-7 z-20 flex flex-col items-center gap-2">
         <div className="flex gap-1.5" role="img" aria-label={`오늘 활동 ${gameDay.activities}/3`}>
           {[0, 1, 2].map(index => <span key={index} className={`h-2.5 w-2.5 rounded-full border border-[#a5a2a3] ${index < gameDay.activities ? 'bg-[#e2c39a]' : 'bg-transparent'}`} />)}
@@ -430,7 +477,7 @@ export default function MainScreen() {
       {/* main interactive buildings (1차 배치) */}
       <div className="absolute inset-0 z-[6] pointer-events-auto select-none">
         {/* 공방 (좌측) */}
-        {getMainLayer('exchange') && <motion.button
+        {unlocks.exchange && getMainLayer('exchange') && <motion.button
           type="button"
           disabled={!unlocks.exchange}
           aria-label="공방"
@@ -493,6 +540,7 @@ export default function MainScreen() {
               src={resolveSceneAsset(getLayerImage(getMainLayer('expedition')!, pressedLayerId === 'expedition' ? 'pressed' : 'default'))}
               alt="던전"
               className="block h-full w-full object-contain"
+              style={{ transform: 'translateY(-10px) scale(1.08)' }}
               draggable={false}
             />}
 
@@ -534,6 +582,7 @@ export default function MainScreen() {
                 src={resolveSceneAsset(getLayerImage(getMainLayer('craft')!, pressedLayerId === 'craft' ? 'pressed' : 'default'))}
                 alt="솥"
                 className="block h-full w-full object-contain"
+                style={{ transform: 'translateY(-10px) scale(1.08)' }}
                 draggable={false}
               />}
 
@@ -566,14 +615,16 @@ export default function MainScreen() {
       {chapterOneError && <p role="alert" className="absolute bottom-4 left-4 right-4 z-[95] rounded-lg bg-[#291b25] p-3 text-sm text-[#ffb5a8]">{chapterOneError}</p>}
       {chapterTwoError && <p role="alert" className="absolute bottom-4 left-4 right-4 z-[95] rounded-lg bg-[#291b25] p-3 text-sm text-[#ffb5a8]">{chapterTwoError}</p>}
       {chapterThreeError && <p role="alert" className="absolute bottom-4 left-4 right-4 z-[95] rounded-lg bg-[#291b25] p-3 text-sm text-[#ffb5a8]">{chapterThreeError}</p>}
+      {chapterFourError && <p role="alert" className="absolute bottom-4 left-4 right-4 z-[95] rounded-lg bg-[#291b25] p-3 text-sm text-[#ffb5a8]">{chapterFourError}</p>}
       <RowenVisit open={rowenVisitOpen} setOpen={open => open ? setRowenVisitOpen(true) : closeRowenVisit()} entry={rowenEntry} hasArrivedMail={hasArrivedMail} hasUnreadMail={hasUnreadMail}
-        blocked={Boolean(personVisitId) || mailOpen || chapterTwoOpen || chapterThreeOpen || chapterOne.phase !== 'complete'}
+        blocked={Boolean(personVisitId) || mailOpen || chapterTwoOpen || chapterThreeOpen || chapterFourOpen || chapterOne.phase !== 'complete'}
         onAutoVisit={() => { playVisitBell(); setRowenEntry('event'); setRowenVisitOpen(true) }}
         onOpenMailbox={() => { playMailboxSound('paper'); closeRowenVisit(); setMailOpen(true) }}
         onReward={(from, source) => animateCoinGain(from, source)} />
       {personVisitId && <PersonGiftVisit id={personVisitId} onClose={() => setPersonVisitId(null)} />}
       {chapterTwoOpen && <ChapterTwoVisit onClose={() => setChapterTwoOpen(false)} />}
       {chapterThreeOpen && <ChapterThreeVisit onClose={() => setChapterThreeOpen(false)} />}
+      {chapterFourOpen && <ChapterFourVisit onClose={() => setChapterFourOpen(false)} />}
       {coinGain && !reducedMotion && createPortal(<div aria-hidden="true" className="pointer-events-none fixed inset-0 z-[9999]">
         {Array.from({ length: 7 }, (_, index) => <motion.img key={`${coinGain.id}-${index}`}
           src={a('assets/particle/money.png')} alt="" draggable={false} className="absolute left-0 top-0 h-[22px] w-[22px]"

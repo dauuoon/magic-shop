@@ -341,7 +341,7 @@ function MapEntryModal({
   return (
     <div className="absolute inset-0 z-[40] bg-black/65 backdrop-blur-[2px] flex items-center justify-center px-5">
       <div role="dialog" aria-modal="true" aria-labelledby="map-entry-title"
-        className="w-full max-w-[340px] max-h-[90%] overflow-y-auto rounded-2xl bg-[rgba(14,12,18,0.96)] px-5 py-6 text-center shadow-[0_18px_45px_rgba(0,0,0,0.55)]">
+        className="w-full max-w-[340px] max-h-[90%] overflow-y-auto rounded-2xl border border-white/20 bg-[rgba(14,12,18,0.96)] px-5 py-6 text-center shadow-[0_18px_45px_rgba(0,0,0,0.55)]">
         <div className="flex flex-col items-center justify-center">
           <div id="map-entry-title" className="text-white text-[21px] font-medium leading-tight">정말 입장하시겠습니까?</div>
               <p className="mt-1 text-white/75 text-[14px] leading-relaxed">
@@ -351,17 +351,17 @@ function MapEntryModal({
                 <img src={a('assets/particle/gem.png')} alt="마나" className="w-4 h-4 translate-y-[2px]" draggable={false} />
                 <span>-{manaCost}개</span>
               </div>
-              <button type="button" disabled={skipCount < 1} onClick={() => {
+              {skipCount > 0 && <button type="button" onClick={() => {
                 playTapSfx()
                 onConfirmSkip()
               }} data-suppress-tap-sfx="true"
-                className="mb-3 flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[#d6b77a]/50 bg-[rgba(67,48,65,0.78)] px-3 text-[13px] font-bold text-[#efdcaf] disabled:opacity-45">
+                className="mb-3 flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[#d6b77a]/50 bg-[rgba(67,48,65,0.78)] px-3 text-[13px] font-bold text-[#efdcaf]">
                 <span>탐험 스킵</span>
                 <img src={a(trace?.icon ?? `assets/item/it/it_${traceItemId}.png`)} alt={trace?.name ?? '지역 흔적'}
                   className="h-6 w-6 object-contain" draggable={false} />
                 <span>-{EXPEDITION_SKIP_TRACE_COST}</span>
                 <span className="text-white/70">({skipCount}회)</span>
-              </button>
+              </button>}
 
           <div className="mt-1 flex w-full items-center justify-center gap-3">
                 <button
