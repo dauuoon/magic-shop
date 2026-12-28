@@ -1,9 +1,9 @@
 import type { ChapterOnePhase } from './chapterOne'
 import type { ChapterThreePhase } from './chapterThree'
 
-export type ChapterTwoPhase = 'notStarted' | 'serena' | 'craft' | 'appraisal' | 'exchange' | 'complete'
+export type ChapterTwoPhase = 'notStarted' | 'serena' | 'craft' | 'appraisal' | 'exchangeBriefing' | 'exchange' | 'complete'
 
-const PHASES: readonly ChapterTwoPhase[] = ['notStarted', 'serena', 'craft', 'appraisal', 'exchange', 'complete']
+const PHASES: readonly ChapterTwoPhase[] = ['notStarted', 'serena', 'craft', 'appraisal', 'exchangeBriefing', 'exchange', 'complete']
 
 export function parseChapterTwoPhase(value: unknown): ChapterTwoPhase {
   if (value === undefined) return 'notStarted'
@@ -20,14 +20,14 @@ export function getStoryUnlocks(
   chapterOne: ChapterOnePhase,
   chapterTwo: ChapterTwoPhase,
   progressionEnabled: boolean,
-  day: number,
+  _day: number,
   chapterThree: ChapterThreePhase = 'notStarted',
 ) {
   if (!progressionEnabled) return { mail: true, sale: true, exchange: true, book: true, auction: true }
   return {
     mail: !['notStarted', 'welcome', 'request'].includes(chapterOne),
     sale: ['clues', 'craft', 'delivery', 'complete'].includes(chapterOne),
-    exchange: day >= 3 && chapterOne === 'complete' && ['exchange', 'complete'].includes(chapterTwo),
+    exchange: chapterOne === 'complete' && ['exchange', 'complete'].includes(chapterTwo),
     book: chapterTwo === 'complete' || chapterThree !== 'notStarted',
     auction: chapterThree === 'complete',
   }

@@ -1,6 +1,6 @@
 import { Fragment } from 'react'
 
-const KEYWORDS = /((?:별과 바람)|마법석|로웬|별(?!빛)|바람(?!의 협곡))/g
+const KEYWORDS = /((?:별과 바람)|마법석|로웬|교환소|별(?!빛)|바람(?!의 협곡))/g
 
 export function dialogueKeywords(text: string, visibleCount = text.length) {
   let offset = 0

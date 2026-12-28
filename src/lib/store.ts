@@ -1513,8 +1513,8 @@ const useAppStore = create<AppState>((set, get) => ({
       || phase === 'complete' || phase === 'craft' || phase === 'exchange') {
       return { ok: false, reason: 'invalidPhase' }
     }
-    const next: Record<'notStarted' | 'serena' | 'appraisal', ChapterTwoPhase> = {
-      notStarted: 'serena', serena: 'craft', appraisal: 'exchange',
+    const next: Record<'notStarted' | 'serena' | 'appraisal' | 'exchangeBriefing', ChapterTwoPhase> = {
+      notStarted: 'serena', serena: 'craft', appraisal: 'exchangeBriefing', exchangeBriefing: 'exchange',
     }
     const chapterTwo = next[phase]
     try {

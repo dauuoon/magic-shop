@@ -59,12 +59,6 @@ export default function ExchangeScreen() {
   }, [ensure])
 
   useEffect(() => { setSelected({}) }, [barter?.day])
-  useEffect(() => {
-    if (!chapterTwoStoneAvailable || !chapterTwoCraftedItemId || barter?.completed) return
-    setSelected(current => current[chapterTwoCraftedItemId]
-      ? current : { ...current, [chapterTwoCraftedItemId]: 1 })
-  }, [barter?.completed, barter?.day, chapterTwoCraftedItemId, chapterTwoStoneAvailable])
-
   const materials = CRAFTING_MATERIALS.filter(item => (inventory[item.id] ?? 0) > 0)
   const stones = getOwnedTradeStones(craftedItems, inventory).filter(([id]) =>
     getBarterItemValue(id, craftedItems, appraisals, auction) !== null)
@@ -74,6 +68,9 @@ export default function ExchangeScreen() {
   const total = getBarterSelectionValue(selected, inventory, craftedItems, appraisals, auction)
   const offer = barter && total !== null ? getBarterProposal(barter.offer, total, selected) : null
   const enough = Boolean(offer)
+  const storyStoneRequired = Boolean(chapterTwoStoneAvailable && chapterTwoCraftedItemId)
+  const storyStoneSelected = Boolean(storyStoneRequired && chapterTwoCraftedItemId && selected[chapterTwoCraftedItemId])
+  const canComplete = enough && (!storyStoneRequired || storyStoneSelected)
   const offerName = offer?.kind === 'auctionTicket' ? '경매권'
     : offer?.itemId ? `${itemName(offer.itemId)} 묶음` : ''
 
@@ -156,6 +153,11 @@ export default function ExchangeScreen() {
         <div><strong>오늘의 물물 교환</strong></div>
       </header>
       {barter && <>
+        {storyStoneRequired && !barter.completed && <p className="exchange-story-hint" role="status">
+          {!storyStoneSelected ? '먼저 세레나가 감정한 제2장 마법석을 탭해 주세요.'
+            : enough ? '좋아요! 이제 교환하기를 탭하세요.'
+              : '제2장 마법석을 올렸어요. 제안이 생기도록 필요한 물건을 더 올려 주세요.'}
+        </p>}
         <section className="exchange-scale" aria-label="물물교환 저울">
           <div className="exchange-scale-light" />
           <svg className="exchange-scale-post" viewBox="55 28 500 545" preserveAspectRatio="none" aria-hidden="true">
@@ -196,8 +198,9 @@ export default function ExchangeScreen() {
           {selectedCount === 0 ? <p>오늘의 교환을 마쳤어요.</p>
             : Object.entries(selected).map(([id, count]) => <div key={id}><span>{itemName(id)} <small>가치 {valueOf(id)}</small></span><button type="button" onClick={() => change(id, -1)} aria-label={`${itemName(id)} 빼기`}>−</button><b>{count}</b><button type="button" data-suppress-tap-sfx="true" onClick={() => change(id, 1)} disabled={count >= (inventory[id] ?? 0)} aria-label={`${itemName(id)} 더하기`}>+</button></div>)}
         </div>}
-        <button className="exchange-confirm" type="button" data-suppress-tap-sfx="true" onClick={onComplete} disabled={!enough || barter.completed}>
-          {barter.completed ? '교환 완료' : enough ? '교환하기' : '제안 대기 중'}
+        <button className={`exchange-confirm${storyStoneRequired && storyStoneSelected && enough && !barter.completed ? ' is-chapter-two-target' : ''}`}
+          type="button" data-suppress-tap-sfx="true" onClick={onComplete} disabled={!canComplete || barter.completed}>
+          {barter.completed ? '교환 완료' : storyStoneRequired && !storyStoneSelected ? '제2장 마법석을 올려 주세요' : enough ? '교환하기' : '제안 대기 중'}
         </button>
         {!barter.completed && offer && total !== null && <p className="exchange-warning">교환하면 가치 {total - offer.value}만큼 손해예요.</p>}
         {!barter.completed && selectedCount > 0 && !offer && <p className="exchange-warning">맞는 제안이 없어요. 물건을 더 올리거나 바꿔 주세요.</p>}
@@ -214,6 +217,7 @@ export default function ExchangeScreen() {
         </div>
         <div className="exchange-bag-grid">
           {[...materials.map(item => item.id), ...stones.map(([id]) => id)].map(id => <button key={id} type="button"
+            className={storyStoneRequired && id === chapterTwoCraftedItemId && !storyStoneSelected ? 'is-chapter-two-target' : undefined}
             disabled={barter?.completed || (selected[id] ?? 0) >= (inventory[id] ?? 0)} data-suppress-tap-sfx="true"
             aria-label={`${itemName(id)} 올리기, 가치 ${valueOf(id)}, 보유 ${inventory[id]}개`}
             onPointerDown={event => startDrag(event, id)} onPointerMove={moveDrag} onPointerUp={endDrag}

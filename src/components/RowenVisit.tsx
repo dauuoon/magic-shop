@@ -290,7 +290,7 @@ export default function RowenVisit({ open, setOpen, entry, hasArrivedMail, hasUn
   const materialName = materialRequest ? CRAFTING_MATERIALS.find(item => item.id === materialRequest.materialId)?.name ?? materialRequest.materialId : ''
   const materialCount = materialRequest ? inventory[materialRequest.materialId] ?? 0 : 0
   const variant = request ? Math.max(0, (rowen.visits[request.regionId] ?? 1) - 1) % STONE_DIALOGUES.length : 0
-  const highlight = materialRequest ? `‘${materialName} ${materialRequest.amount}개’` : ''
+  const highlight = materialRequest ? `${materialName} ${materialRequest.amount}개` : ''
   const dialogue = materialRequest
     ? [MATERIAL_DIALOGUES[variant][0], MATERIAL_DIALOGUES[variant][1], `${highlight}${MATERIAL_DIALOGUES[variant][2]}`]
     : STONE_DIALOGUES[variant]
@@ -558,7 +558,7 @@ export default function RowenVisit({ open, setOpen, entry, hasArrivedMail, hasUn
               {error && <p role="alert" className="mt-1 text-xs text-[#8b221d]">{error}</p>}
             </div>
               : <RowenDialogueLine key={dialoguePage} text={dialogue[dialoguePage]} onComplete={finishDialogue} soundEnabled={open && !chapterScene}
-                highlightedPrefix={dialoguePage === 2 ? (materialRequest ? highlight : dialogue[2].slice(0, dialogue[2].indexOf('’') + 1)) : ''} />}
+                highlightedPrefix={dialoguePage === 2 ? (materialRequest ? highlight : dialogue[2].replace(/[“”‘’"]/g, '')) : ''} />}
           {error && view === 'chapter' && <p role="alert" className="mt-1 text-xs text-[#8b221d]">{error}</p>}
         </div>
         <div className="rowen-visit-actions">

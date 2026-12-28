@@ -424,7 +424,7 @@ export default function AuctionScreen() {
         : speechSpeaker ? (item && isBidderId(speechSpeaker.id)
             ? getAuctionBidderSpeech(item, speechSpeaker.id, bids.filter(bid => bid.participantId === speechSpeaker.id).length - 1)
             : speechSpeaker.line ?? '이 마법석을 눈여겨보고 있어요.')
-            : '마음에 드는 마법석을 골라 경매를 시작해 주세요.'
+            : '경매장에서 마법석을 골라 경매를 시작해 주세요.'
   const latestBids = participants.flatMap(participant => {
     const bid = [...bids].reverse().find(entry => entry.participantId === participant.id)
     if (bid) return [{ participant, bid }]

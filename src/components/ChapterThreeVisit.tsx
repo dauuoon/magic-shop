@@ -9,9 +9,8 @@ import './RowenVisit.css'
 const EDWIN_LINES = [
   '안녕하세요, 에드윈입니다. 세레나에게 이야기를 들었어요.',
   '감정과 교환을 무사히 마치셨군요. 이제 경매에 대해 알려드릴게요.',
-  '마법석의 가치를 알아보는 눈은 갖추셨군요. 이제 한 단계 더 나아가 볼까요?',
-  '경매장에서는 감정이 끝난 마법석을 출품해 다른 수집가들의 입찰을 받을 수 있습니다.',
-  '직접 만든 마법석을 감정한 뒤, 경매장에 출품해 보세요.',
+  '경매장에서는 감정이 끝난\n마법석을 출품해 다른 수집가들의\n입찰을 받을 수 있습니다.',
+  '직접 만든 마법석을 감정한 뒤,\n경매장에 출품해 보세요.',
 ]
 
 export default function ChapterThreeVisit({ onClose }: { onClose: () => void }) {
@@ -35,10 +34,10 @@ export default function ChapterThreeVisit({ onClose }: { onClose: () => void }) 
   const dialogue = phase === 'edwin'
     ? EDWIN_LINES[Math.min(page, EDWIN_LINES.length - 1)]
     : phase === 'craft'
-      ? '공방에서 새로운 마법석을 만들어 보세요. 완성한 마법석은 감정대에서 감정할 수 있어요.'
+      ? '우선 새로운 마법석을 만들어 보세요.\n완성한 마법석은 감정을 마쳐야\n경매를 진행할 수 있습니다.'
       : phase === 'appraisal'
-        ? '만든 마법석을 감정해 가치를 확인하세요. 감정이 끝나면 경매장에 출품할 수 있어요.'
-        : '이제 직접 만든 마법석을 경매장에 출품해 다른 수집가들의 입찰을 받아 보세요.'
+        ? '직접 만든 마법석을 감정한 뒤,\n경매장에 출품해 보세요.'
+        : '이제 직접 만든 마법석을\n경매장에 출품해 입찰을 받아 보세요.'
   const storyItemId = chapterThreeCraftedItemId
   const ownedStones = getOwnedTradeStones(craftedItems, inventory)
   const tradeItemId = storyItemId && inventory[storyItemId] ? storyItemId
@@ -54,11 +53,29 @@ export default function ChapterThreeVisit({ onClose }: { onClose: () => void }) 
     return true
   }
   const next = () => {
-    if (phase !== 'edwin') return
-    if (page < EDWIN_LINES.length - 1) { setPage(page + 1); return }
-    advancePhase('edwin')
-  }
-  const enterAuction = () => {
+    if (phase === 'edwin') {
+      if (page < EDWIN_LINES.length - 1) { setPage(page + 1); return }
+      advancePhase('edwin')
+      return
+    }
+    if (phase === 'craft') {
+      onClose()
+      setScreen('craft')
+      return
+    }
+    if (phase === 'appraisal') {
+      if (!tradeItemId) {
+        setError('가방에 감정할 마법석이 없어요. 먼저 하나 만들어 주세요.')
+        return
+      }
+      if (isAppraised) {
+        advancePhase('appraisal')
+        return
+      }
+      onClose()
+      openTrade('sale', 'main', tradeItemId)
+      return
+    }
     if (!tradeItemId || !isAppraised) {
       setError('경매에 출품할 감정 완료 마법석이 없어요.')
       return
@@ -70,7 +87,7 @@ export default function ChapterThreeVisit({ onClose }: { onClose: () => void }) 
 
   return <>
     <div className="rowen-visit-overlay" role="dialog" aria-modal="true" aria-labelledby="chapter-three-title"
-      aria-owns={phase === 'edwin' ? 'chapter-three-next' : undefined}
+      aria-owns="chapter-three-next"
       onClick={event => {
         if (phase === 'edwin' && event.target instanceof Element && !event.target.closest('button')) next()
       }}>
@@ -87,22 +104,11 @@ export default function ChapterThreeVisit({ onClose }: { onClose: () => void }) 
           <TypewriterDialogue key={`${phase}-${page}`} text={dialogue} />
           {error && <p role="alert" className="mt-1 text-xs text-[#8b221d]">{error}</p>}
         </div>
-        {(phase === 'craft' || phase === 'appraisal' || phase === 'auction') && <div className="rowen-visit-actions">
-          {phase === 'craft' && <button type="button" onClick={() => { onClose(); setScreen('craft') }}>마법석 만들기</button>}
-          {phase === 'appraisal' && <button type="button" disabled={!tradeItemId} onClick={() => {
-            if (!tradeItemId) { setError('가방에 감정할 마법석이 없어요. 먼저 하나 만들어 주세요.'); return }
-            if (isAppraised) {
-              advancePhase('appraisal')
-              return
-            }
-            onClose()
-            openTrade('sale', 'main', tradeItemId)
-          }}>감정 받아보기</button>}
-          {phase === 'auction' && <button type="button" onClick={enterAuction}>경매장으로 · 제 3장 마치기</button>}
-        </div>}
       </section>
     </div>
-    {phase === 'edwin' && createPortal(<button type="button" id="chapter-three-next" className="rowen-visit-next rowen-visit-next-arrow"
-      aria-label="다음 대사" onClick={event => { event.stopPropagation(); next() }}><span aria-hidden="true">&gt;</span></button>, document.body)}
+    {createPortal(<button type="button" id="chapter-three-next" className="rowen-visit-next rowen-visit-next-arrow"
+      aria-label={phase === 'craft' ? '제작 페이지로 이동' : phase === 'appraisal' ? '감정 페이지로 이동'
+        : phase === 'auction' ? '경매 페이지로 이동' : '다음 대사'}
+      onClick={event => { event.stopPropagation(); next() }}><span aria-hidden="true">&gt;</span></button>, document.body)}
   </>
 }

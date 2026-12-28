@@ -20,6 +20,7 @@ test('story menus unlock around chapter milestones and legacy saves retain acces
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
   try {
     const { getStoryUnlocks, parseChapterTwoPhase } = await vite.ssrLoadModule('/src/data/chapterTwo.ts')
+    const { formatDialogue } = await vite.ssrLoadModule('/src/lib/dialogueText.ts')
     assert.deepEqual(getStoryUnlocks('welcome', 'notStarted', true, 1),
       { mail: false, sale: false, exchange: false, book: false, auction: false })
     assert.deepEqual(getStoryUnlocks('waiting', 'notStarted', true, 1),
@@ -32,11 +33,14 @@ test('story menus unlock around chapter milestones and legacy saves retain acces
     assert.equal(getStoryUnlocks('complete', 'craft', true, 3).exchange, false)
     assert.equal(parseChapterTwoPhase('exchangeIntro'), 'serena')
     assert.equal(getStoryUnlocks('complete', 'appraisal', true, 3).exchange, false)
-    assert.equal(getStoryUnlocks('complete', 'exchange', true, 3).exchange, true)
+    assert.equal(getStoryUnlocks('complete', 'exchangeBriefing', true, 3).exchange, false)
+    assert.equal(getStoryUnlocks('complete', 'exchange', true, 2).exchange, true)
     assert.equal(getStoryUnlocks('complete', 'complete', true, 3, 'notStarted').auction, false)
     assert.equal(getStoryUnlocks('complete', 'complete', true, 3, 'auction').auction, false)
     assert.equal(getStoryUnlocks('complete', 'complete', true, 3, 'complete').auction, true)
     assert.equal(parseChapterTwoPhase('repair'), 'exchange')
+    assert.equal(parseChapterTwoPhase('exchangeBriefing'), 'exchangeBriefing')
+    assert.equal(formatDialogue('“감정이 끝났어요.”\n‘교환소’를 열어 볼까요?'), '감정이 끝났어요.\n교환소를 열어 볼까요?')
     assert.deepEqual(getStoryUnlocks('welcome', 'notStarted', false, 1),
       { mail: true, sale: true, exchange: true, book: true, auction: true })
   } finally { await vite.close() }
@@ -78,6 +82,8 @@ test('chapter two and three persist ordered story progress and recover from stor
     assert.equal(store.getState().chapterTwo, 'appraisal')
     assert.equal(store.getState().chapterTwoCraftedItemId, craftedChapterTwoStone.itemId)
     assert.deepEqual(store.getState().advanceChapterTwo('appraisal'), { ok: true })
+    assert.equal(store.getState().chapterTwo, 'exchangeBriefing')
+    assert.deepEqual(store.getState().advanceChapterTwo('exchangeBriefing'), { ok: true })
     assert.equal(store.getState().chapterTwo, 'exchange')
     assert.deepEqual(store.getState().advanceChapterTwo('exchange'), { ok: false, reason: 'invalidPhase' })
     const { BARTER_OFFERS, getBarterProposal } = await servers.at(-1).ssrLoadModule('/src/data/barter.ts')

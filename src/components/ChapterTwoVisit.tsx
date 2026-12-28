@@ -17,8 +17,8 @@ const SERENA_LINES = [
 ]
 
 const EXCHANGE_LINES = [
-  '재료나 감정이 끝난 마법석을\n저울에 올리면 가치에 따라 교환이 가능하답니다.',
-  '다음날에 교환소는 열리니,\n교환을 잘 해보시길 행운을 빌게요!',
+  '[교환소]\n재료나 감정이 끝난 마법석을 저울에 올리면\n가치에 따라 교환이 가능하답니다.',
+  '이제 교환소가 열리니, 교환을 잘 해보시길...!\n행운을 빌게요!',
 ]
 
 export default function ChapterTwoVisit({ onClose }: { onClose: () => void }) {
@@ -28,6 +28,7 @@ export default function ChapterTwoVisit({ onClose }: { onClose: () => void }) {
   const appraisals = useAppStore(state => state.stoneAppraisals)
   const chapterStoneId = useAppStore(state => state.chapterTwoCraftedItemId)
   const openTrade = useAppStore(state => state.openTrade)
+  const setScreen = useAppStore(state => state.setScreen)
   const [page, setPage] = useState(0)
   const [error, setError] = useState('')
 
@@ -35,12 +36,12 @@ export default function ChapterTwoVisit({ onClose }: { onClose: () => void }) {
   if (phase === 'notStarted' || phase === 'complete') return null
 
   const lines = phase === 'serena' ? SERENA_LINES
-    : phase === 'exchange' ? EXCHANGE_LINES : null
-  const hasNextArrow = Boolean(lines) || phase === 'craft'
+    : phase === 'exchangeBriefing' ? EXCHANGE_LINES : null
+  const hasNextArrow = Boolean(lines) || phase === 'craft' || phase === 'appraisal'
   const dialogue = phase === 'craft'
     ? '재료 세 가지를 골라 마법석을 만들어 보세요.'
     : phase === 'appraisal'
-      ? '만든 마법석을 감정대에 올리고 돋보기를 눌러 감정을 시작하세요. 시간이 끝나도 기본 가격으로 감정이 완료돼요.'
+      ? '제작한 마법석을 감정대에 올리고\n돋보기를 눌러 감정을 시작하세요.\n감정 시간이 끝나면 기본 가격으로 감정이 완료 돼요.'
       : lines?.[Math.min(page, lines.length - 1)] ?? ''
   const ownedStones = getOwnedTradeStones(craftedItems, inventory)
   const appraisalItemId = chapterStoneId && inventory[chapterStoneId]
@@ -61,11 +62,35 @@ export default function ChapterTwoVisit({ onClose }: { onClose: () => void }) {
       setPage(page + 1)
       return
     }
-    if (phase === 'craft' || phase === 'exchange') {
+    if (phase === 'craft') {
       onClose()
+      setScreen('craft')
+      return
+    }
+    if (phase === 'appraisal') {
+      if (!appraisalItemId) {
+        setError('가방에 감정할 마법석이 없어요. 먼저 하나 만들어 주세요.')
+        return
+      }
+      if (alreadyAppraised) {
+        if (advance('appraisal')) return
+      } else {
+        onClose()
+        openTrade('sale', 'main', appraisalItemId)
+      }
       return
     }
     if (phase === 'serena') advance(phase)
+    if (phase === 'exchangeBriefing') {
+      const result = useAppStore.getState().advanceChapterTwo('exchangeBriefing')
+      if (!result.ok) {
+        setError('이야기 진행을 저장하지 못했어요. 다시 시도해 주세요.')
+        return
+      }
+      setError('')
+      onClose()
+      setScreen('exchange')
+    }
   }
 
   return <>
@@ -90,21 +115,11 @@ export default function ChapterTwoVisit({ onClose }: { onClose: () => void }) {
           {phase === 'appraisal' && !appraisalItemId && <p className="mt-2 text-sm">가방에 감정할 마법석이 없어요. 먼저 하나 만들어 주세요.</p>}
           {error && <p role="alert" className="mt-1 text-xs text-[#8b221d]">{error}</p>}
         </div>
-        {phase === 'appraisal' &&
-          <div className="rowen-visit-actions">
-            <button type="button" disabled={!appraisalItemId} onClick={() => {
-              if (!appraisalItemId) return
-              if (alreadyAppraised) {
-                if (advance('appraisal')) onClose()
-              } else {
-                onClose()
-                openTrade('sale', 'main', appraisalItemId)
-              }
-            }}>{alreadyAppraised ? '감정 결과 확인' : '감정 받아보기'}</button>
-          </div>}
       </section>
     </div>
     {hasNextArrow && createPortal(<button type="button" id="chapter-two-next" className="rowen-visit-next rowen-visit-next-arrow"
-      aria-label="다음 대사" onClick={event => { event.stopPropagation(); next() }}><span aria-hidden="true">&gt;</span></button>, document.body)}
+      aria-label={phase === 'craft' ? '제작 페이지로 이동' : phase === 'appraisal' ? '감정 페이지로 이동'
+        : phase === 'exchangeBriefing' ? '교환소로 이동' : '다음 대사'}
+      onClick={event => { event.stopPropagation(); next() }}><span aria-hidden="true">&gt;</span></button>, document.body)}
   </>
 }

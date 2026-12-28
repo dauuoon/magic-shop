@@ -69,9 +69,9 @@ export function getBidder(id: BidderId) {
 export type AuctionBid = { participantId: string; amount: number }
 export type AuctionResult = { winnerId: string | null; price: number }
 export const AUCTION_FINAL_CALL_CHOICES = [
-  { id: 'reassure', text: '마지막으로 한 번 더 불러 주세요.' },
-  { id: 'value', text: '이 마법석의 가치를 알아봐 주세요.' },
-  { id: 'regret', text: '놓치면 아쉬울 거예요. 한 번 더 생각해 주세요.' },
+  { id: 'reassure', text: '한 번 더 불러 주세요.' },
+  { id: 'value', text: '가치를 알아봐 주세요.' },
+  { id: 'regret', text: '놓치면 아쉬울 거예요.' },
 ] as const
 export type AuctionFinalCallChoiceId = typeof AUCTION_FINAL_CALL_CHOICES[number]['id']
 export type AuctionExtraBidOutcome = 'greatSuccess' | 'slightSuccess' | 'failure' | 'accepted' | 'none' | null

@@ -190,8 +190,8 @@ export default function MainScreen() {
       chapterTwoVisitAttempted.current = false
       return
     }
-    if (chapterOne.phase !== 'complete' || chapterTwo === 'complete' || chapterTwoVisitAttempted.current
-      || rowenVisitOpen || rowenNoticePending || mailOpen || personVisitId || pendingPersonVisit || currentCustomPage
+    if (chapterOne.phase !== 'complete' || chapterTwo === 'complete' || chapterTwo === 'exchange' || chapterTwoVisitAttempted.current
+      || rowenVisitOpen || mailOpen || personVisitId || currentCustomPage
       || chapterThreeOpen || chapterFourOpen || dayTransition !== null || ticketRewardPending
       || showLevelUpPopup || pendingLevelUp || !tutorialCompleted) return
     chapterTwoVisitAttempted.current = true
@@ -205,8 +205,8 @@ export default function MainScreen() {
     }
     setChapterTwoError('')
     setChapterTwoOpen(true)
-  }, [chapterOne.phase, chapterTwo, screen, rowenVisitOpen, rowenNoticePending, mailOpen, personVisitId,
-    pendingPersonVisit, currentCustomPage, chapterThreeOpen, chapterFourOpen, dayTransition, ticketRewardPending, showLevelUpPopup,
+  }, [chapterOne.phase, chapterTwo, screen, rowenVisitOpen, mailOpen, personVisitId,
+    currentCustomPage, chapterThreeOpen, chapterFourOpen, dayTransition, ticketRewardPending, showLevelUpPopup,
     pendingLevelUp, tutorialCompleted, advanceChapterTwo])
 
   useEffect(() => {
@@ -291,6 +291,7 @@ export default function MainScreen() {
   useEffect(() => {
     if (!pendingPersonVisit || personVisitId || rowenNoticePending || rowenVisitOpen || chapterTwoOpen
       || chapterThreeOpen || chapterFourOpen || mailOpen || currentCustomPage
+      || (chapterOne.phase === 'complete' && chapterTwo !== 'complete')
       || !tutorialCompleted || screen !== 'main' || showLevelUpPopup || pendingLevelUp || dayTransition !== null || ticketRewardPending) return
     const timer = window.setTimeout(() => {
       setPersonVisitId(pendingPersonVisit.id)
@@ -299,7 +300,7 @@ export default function MainScreen() {
     return () => window.clearTimeout(timer)
   }, [pendingPersonVisit, personVisitId, rowenNoticePending, rowenVisitOpen, chapterTwoOpen, chapterThreeOpen,
     chapterFourOpen, mailOpen, currentCustomPage,
-    tutorialCompleted, screen, showLevelUpPopup, pendingLevelUp, dayTransition, ticketRewardPending])
+    chapterOne.phase, chapterTwo, tutorialCompleted, screen, showLevelUpPopup, pendingLevelUp, dayTransition, ticketRewardPending])
 
   if (currentCustomPage) {
     return <RuntimeScenePage page={currentCustomPage} project={sceneProject} onNavigate={id => setCustomPageId(id === 'main' ? null : id)} onReturn={() => setCustomPageId(mainPage ? null : '__game_main__')} />
@@ -617,7 +618,8 @@ export default function MainScreen() {
       {chapterThreeError && <p role="alert" className="absolute bottom-4 left-4 right-4 z-[95] rounded-lg bg-[#291b25] p-3 text-sm text-[#ffb5a8]">{chapterThreeError}</p>}
       {chapterFourError && <p role="alert" className="absolute bottom-4 left-4 right-4 z-[95] rounded-lg bg-[#291b25] p-3 text-sm text-[#ffb5a8]">{chapterFourError}</p>}
       <RowenVisit open={rowenVisitOpen} setOpen={open => open ? setRowenVisitOpen(true) : closeRowenVisit()} entry={rowenEntry} hasArrivedMail={hasArrivedMail} hasUnreadMail={hasUnreadMail}
-        blocked={Boolean(personVisitId) || mailOpen || chapterTwoOpen || chapterThreeOpen || chapterFourOpen || chapterOne.phase !== 'complete'}
+        blocked={Boolean(personVisitId) || mailOpen || chapterTwoOpen || chapterThreeOpen || chapterFourOpen
+          || chapterOne.phase !== 'complete' || chapterTwo !== 'complete'}
         onAutoVisit={() => { playVisitBell(); setRowenEntry('event'); setRowenVisitOpen(true) }}
         onOpenMailbox={() => { playMailboxSound('paper'); closeRowenVisit(); setMailOpen(true) }}
         onReward={(from, source) => animateCoinGain(from, source)} />

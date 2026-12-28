@@ -31,15 +31,16 @@ export default function ChapterFourVisit({ onClose }: { onClose: () => void }) {
     ? MIRA_LINES[Math.min(page, MIRA_LINES.length - 1)]
     : '인물 도감에서 입찰자 탭을 열고, 각 인물의 하트와 발견한 취향을 살펴보세요.'
   const next = () => {
-    if (page < MIRA_LINES.length - 1) {
+    if (phase === 'mira' && page < MIRA_LINES.length - 1) {
       setPage(page + 1)
       return
     }
-    const result = advance('mira')
-    if (!result.ok) setError('제 4장 진행을 저장하지 못했어요. 다시 시도해 주세요.')
-    else setError('')
-  }
-  const openCodex = () => {
+    if (phase === 'mira') {
+      const result = advance('mira')
+      if (!result.ok) setError('제 4장 진행을 저장하지 못했어요. 다시 시도해 주세요.')
+      else setError('')
+      return
+    }
     const result = advance('codex')
     if (!result.ok) {
       setError('제 4장 완료 상태를 저장하지 못했어요. 다시 시도해 주세요.')
@@ -52,7 +53,7 @@ export default function ChapterFourVisit({ onClose }: { onClose: () => void }) {
 
   return <>
     <div className="rowen-visit-overlay" role="dialog" aria-modal="true" aria-labelledby="chapter-four-title"
-      aria-owns={phase === 'mira' ? 'chapter-four-next' : undefined}
+      aria-owns="chapter-four-next"
       onClick={event => {
         if (phase === 'mira' && event.target instanceof Element && !event.target.closest('button')) next()
       }}>
@@ -69,12 +70,10 @@ export default function ChapterFourVisit({ onClose }: { onClose: () => void }) {
             : <><DialogueSound text={dialogue} characterIntervalMs={42} /><p>{formatDialogue(dialogue)}</p></>}
           {error && <p role="alert" className="mt-1 text-xs text-[#8b221d]">{error}</p>}
         </div>
-        {phase === 'codex' && <div className="rowen-visit-actions">
-          <button type="button" onClick={openCodex}>인물 도감 열기 · 튜토리얼 완료</button>
-        </div>}
       </section>
     </div>
-    {phase === 'mira' && createPortal(<button type="button" id="chapter-four-next" className="rowen-visit-next rowen-visit-next-arrow"
-      aria-label="다음 대사" onClick={event => { event.stopPropagation(); next() }}><span aria-hidden="true">&gt;</span></button>, document.body)}
+    {createPortal(<button type="button" id="chapter-four-next" className="rowen-visit-next rowen-visit-next-arrow"
+      aria-label={phase === 'codex' ? '인물 도감 열기' : '다음 대사'}
+      onClick={event => { event.stopPropagation(); next() }}><span aria-hidden="true">&gt;</span></button>, document.body)}
   </>
 }
