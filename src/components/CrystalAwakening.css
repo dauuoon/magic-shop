@@ -1,0 +1,218 @@
+.crystal-awakening {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 48%, #30223d, #110d1b 65%, #0c0912);
+  color: #f7e6d5;
+  text-align: center;
+}
+
+.crystal-awakening-content {
+  position: relative;
+  width: 100%;
+  padding: 20px;
+}
+
+.crystal-awakening-rim {
+  position: absolute;
+  inset: -5px;
+  border: 16px solid transparent;
+  border-radius: 22px;
+  background: conic-gradient(from 25deg, #ff95cc, #ffdca7, #a5f8ee, #aab9ff, #f8a7ff, #ff95cc) border-box;
+  -webkit-mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  filter: blur(7px);
+  pointer-events: none;
+  animation: awakening-rim var(--awakening-duration) ease-in both;
+}
+
+.crystal-awakening h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.crystal-awakening p {
+  min-height: 22px;
+  margin: 9px 0 0;
+  color: #ddc9df;
+  font-size: 13px;
+}
+
+.crystal-awakening-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(80vw, 300px);
+  height: min(80vw, 300px);
+  margin: 14px auto 22px;
+}
+
+.crystal-awakening-seal {
+  position: relative;
+  width: 138px;
+  height: 154px;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+  background: transparent;
+  filter: drop-shadow(0 10px 24px #0009);
+}
+
+.crystal-awakening-core {
+  position: absolute;
+  inset: 0;
+  clip-path: polygon(50% 0, 83% 18%, 100% 48%, 77% 85%, 50% 100%, 20% 84%, 0 48%, 16% 18%);
+  background:
+    linear-gradient(142deg, transparent 43%, #ffffff4d 44%, transparent 46%),
+    linear-gradient(30deg, transparent 47%, #ffffff38 48%, transparent 50%),
+    radial-gradient(ellipse at 35% 22%, #f8f6ff, #8b849a 23%, #40394c 58%, #1b1725 85%);
+}
+
+.crystal-awakening-core::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: white;
+  opacity: 0;
+}
+
+.crystal-awakening.is-shaking .crystal-awakening-seal {
+  cursor: default;
+  animation: awakening-turn var(--awakening-duration) ease-in both;
+}
+
+.crystal-awakening.is-shaking .crystal-awakening-core::after {
+  animation: awakening-charge var(--awakening-duration) ease-in both;
+}
+
+.crystal-awakening-energy {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  animation: awakening-energy-turn var(--awakening-duration) ease-in both;
+}
+
+.crystal-awakening-energy i {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 2px;
+  height: 28px;
+  border-radius: 50%;
+  background: linear-gradient(to bottom, transparent, #fff);
+  box-shadow: 0 0 8px #e6deff;
+  rotate: var(--energy-angle);
+  animation: awakening-energy-in calc(var(--awakening-duration) - var(--energy-delay)) ease-in both;
+  animation-delay: var(--energy-delay);
+}
+
+.crystal-awakening-stone {
+  width: min(62vw, 230px);
+  height: min(62vw, 230px);
+}
+
+.crystal-awakening.is-burst .crystal-awakening-stone {
+  animation: awakening-appear 400ms ease-out both;
+}
+
+.crystal-awakening-burst {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.crystal-awakening-flash {
+  position: absolute;
+  inset: -25%;
+  background: radial-gradient(circle, #fff 0%, var(--awakening-color) 18%, transparent 58%);
+  animation: awakening-flash 650ms ease-out both;
+}
+
+.crystal-awakening-burst i {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 85px;
+  transform-origin: 50% 0;
+  background: linear-gradient(to bottom, white, var(--awakening-color), transparent);
+  border-radius: 50%;
+  animation: awakening-ray 650ms ease-out both;
+  rotate: var(--ray-angle);
+}
+
+.crystal-awakening-action, .crystal-awakening-skip {
+  min-width: 180px;
+  min-height: 48px;
+  padding: 10px 24px;
+  border: 1px solid #e5c9b2aa;
+  border-radius: 12px;
+  background: #654778;
+  color: #fff3e7;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.crystal-awakening-skip {
+  background: #241a30;
+  color: #dccdde;
+  font-size: 13px;
+}
+
+@keyframes awakening-rim {
+  0% { opacity: 0; }
+  35% { opacity: .3; }
+  75% { opacity: .7; }
+  100% { opacity: 1; }
+}
+
+@keyframes awakening-turn {
+  0% { transform: perspective(600px) rotateY(0deg) rotateZ(0deg) scale(1); filter: drop-shadow(0 10px 24px #0009); }
+  55% { transform: perspective(600px) rotateY(220deg) rotateZ(5deg) scale(1.05); filter: drop-shadow(0 0 16px #f7edff99); }
+  100% { transform: perspective(600px) rotateY(1080deg) rotateZ(-8deg) scale(1.18); filter: drop-shadow(0 0 36px #fff); }
+}
+
+@keyframes awakening-charge {
+  0%, 30% { opacity: 0; }
+  75% { opacity: .5; }
+  100% { opacity: 1; }
+}
+
+@keyframes awakening-energy-turn {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(220deg); }
+}
+
+@keyframes awakening-energy-in {
+  0% { opacity: 0; transform: translateY(calc(-1 * var(--energy-distance))) scaleY(.5); }
+  20% { opacity: .65; }
+  75% { opacity: .9; }
+  100% { opacity: 0; transform: translateY(-30px) scaleY(1.4); }
+}
+
+@keyframes awakening-appear {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes awakening-flash {
+  0% { opacity: 1; }
+  20% { opacity: .95; }
+  100% { opacity: 0; }
+}
+
+@keyframes awakening-ray {
+  0% { opacity: 0; transform: translateY(12px) scaleY(.1); }
+  25% { opacity: .9; }
+  100% { opacity: 0; transform: translateY(105px) scaleY(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .crystal-awakening * { animation: none !important; }
+}

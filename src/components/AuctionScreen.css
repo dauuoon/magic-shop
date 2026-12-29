@@ -48,7 +48,7 @@
 .auction-bubble u { color: #963c46; }
 .auction-bubble.has-speaker::before { content: ""; position: absolute; left: var(--speaker-x, 50%); top: -5px; width: 9px; height: 9px; background: #f6e2b5; border-left: 1px solid #e6ce95; border-top: 1px solid #e6ce95; transform: translateX(-50%) rotate(45deg); }
 .auction-lot, .auction-stone-target { position: absolute; top: 58%; left: 50%; transform: translate(-50%, -50%); width: min(30%, 132px); aspect-ratio: 1; }
-.auction-lot { filter: drop-shadow(0 8px 8px #24112d); }
+.auction-lot { width: min(33%, 145px); filter: drop-shadow(0 8px 8px #24112d); }
 .auction-lot.is-delivering { z-index: 30; }
 .auction-lot-content { position: relative; width: 100%; height: 100%; }
 .auction-lot-content > .trade-price-tag { top: 17%; left: 90%; }

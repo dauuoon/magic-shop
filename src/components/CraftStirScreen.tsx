@@ -17,6 +17,7 @@ import TopBar from './TopBar'
 import CraftActionButton from './CraftActionButton'
 import OrnamentPositionPicker from './OrnamentPositionPicker'
 import StonePowderPainter from './StonePowderPainter'
+import CrystalAwakening from './CrystalAwakening'
 import type { OrnamentPosition } from '../data/stoneOrnaments'
 import type { GlowPaint } from '../data/glowPowder'
 import './CraftStirScreen.css'
@@ -28,6 +29,8 @@ type Props = {
   frame: StoneFrame
   crystalSeed?: number
   runeBoard?: RuneBoard
+  initialCrystalReveal?: { liquidSnapshot: string; mixTenths: number }
+  onCrystalReveal: (snapshot: { liquidSnapshot: string; mixTenths: number }) => { ok: boolean; reason?: 'storage' | 'invalidSelection' }
   initialGlowPaint?: GlowPaint | null
   onGlowPaintChange?: (paint: GlowPaint | null) => boolean
   onBack: () => void
@@ -61,8 +64,9 @@ const vibrate = (duration: number) => {
   }
 }
 
-export default function CraftStirScreen({ materialIds, ratios, targetTenths, frame, crystalSeed, runeBoard, initialGlowPaint = null, onGlowPaintChange, onBack, onFinish }: Props) {
+export default function CraftStirScreen({ materialIds, ratios, targetTenths, frame, crystalSeed, runeBoard, initialCrystalReveal, onCrystalReveal, initialGlowPaint = null, onGlowPaintChange, onBack, onFinish }: Props) {
   const [glowPaint, setGlowPaint] = useState<GlowPaint | null>(initialGlowPaint)
+  const backgroundRef = useRef<HTMLDivElement>(null)
   const legacyPowderCapacity = useRef(initialGlowPaint?.points.length ?? 0)
   const [isPainting, setIsPainting] = useState(false)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -97,6 +101,9 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
   const [isStirring, setIsStirring] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [framePreview, setFramePreview] = useState<{ liquidSnapshot: string; mixTenths: number } | null>(null)
+  const [revealSnapshot, setRevealSnapshot] = useState(initialCrystalReveal ?? null)
+  const [alreadyRevealed, setAlreadyRevealed] = useState(false)
+  const overlayOpen = Boolean(revealSnapshot || framePreview)
   const [frameStep, setFrameStep] = useState<'powder' | 'ornament'>('powder')
   const [ornamentPosition, setOrnamentPosition] = useState<OrnamentPosition>()
   const [isOrnamentDragging, setIsOrnamentDragging] = useState(false)
@@ -114,6 +121,11 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
   levelRef.current = level
 
   useEffect(() => {
+    if (backgroundRef.current) backgroundRef.current.inert = overlayOpen
+  }, [overlayOpen])
+
+  useEffect(() => {
+    if (overlayOpen) return
     const audio = new Audio(`${import.meta.env.BASE_URL}assets/sound/bubbling.mp3`)
     audio.loop = true
     audio.volume = 0.32
@@ -136,7 +148,7 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
       audio.pause()
       audio.src = ''
     }
-  }, [])
+  }, [overlayOpen])
 
   useEffect(() => {
     const audio = new Audio(`${import.meta.env.BASE_URL}assets/sound/stirring.mp3`)
@@ -687,12 +699,34 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
       return
     }
     const snapshot = { liquidSnapshot, mixTenths: getMixTenths(currentMix) }
-    if (!hasPowder && !runeBoard?.ornament) {
-      finishCraft(snapshot)
+    const saved = onCrystalReveal(snapshot)
+    if (!saved.ok) {
+      setNotice(saved.reason === 'storage'
+        ? '마법석의 제작 상태를 저장하지 못했습니다. 저장 공간을 확인한 뒤 다시 시도해 주세요.'
+        : '마법석의 제작 정보를 확인하지 못했습니다. 세공판을 확인한 뒤 다시 시도해 주세요.')
       return
     }
-    setFramePreview(snapshot)
+    stopSound()
+    setAlreadyRevealed(false)
+    setRevealSnapshot(snapshot)
+  }
+
+  const continueAfterReveal = () => {
+    if (!revealSnapshot) return
+    if (!hasPowder && !runeBoard?.ornament) {
+      finishCraft(revealSnapshot)
+      return
+    }
+    setFramePreview(revealSnapshot)
+    setRevealSnapshot(null)
+    setAlreadyRevealed(true)
     setFrameStep(hasPowder ? 'powder' : 'ornament')
+  }
+
+  const closeFrame = () => {
+    if (!framePreview) return
+    setRevealSnapshot(framePreview)
+    setFramePreview(null)
   }
 
   const confirmFrame = () => {
@@ -706,6 +740,7 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
 
   return (
     <div className="craft-stir-screen absolute inset-0 overflow-hidden bg-[#211d2b]">
+      <div ref={backgroundRef} aria-hidden={overlayOpen || undefined}>
       <img src={a('assets/background/make2_back.png')} alt="" aria-hidden className="pointer-events-none absolute inset-0 h-full w-full object-cover" draggable={false} />
       <TopBar title="솥 젓기" hideResources onBack={() => { stopSound(); onBack() }} />
 
@@ -760,14 +795,22 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
       <div className="absolute inset-x-0 bottom-[34px] flex flex-col items-center">
         <CraftActionButton onClick={handleFinish} disabled={!canFinish || isStirring}>결정 만들기</CraftActionButton>
       </div>
+      </div>
+
+      {revealSnapshot && crystalSeed !== undefined && (
+        <CrystalAwakening materialIds={materialIds} ratios={ratios}
+          modifierMaterialId={runeBoard?.leaderId ?? materialIds[0]} liquidSnapshot={revealSnapshot.liquidSnapshot}
+          crystalSeed={crystalSeed} frame={frame} initiallyRevealed={alreadyRevealed}
+          hasCustomization={hasPowder || Boolean(runeBoard?.ornament)} onContinue={continueAfterReveal} />
+      )}
 
       {framePreview && (
         <div className="frame-picker-overlay" role="dialog" aria-modal="true" aria-labelledby="craft-frame-title"
-          onKeyDown={(event) => { if (event.key === 'Escape') setFramePreview(null) }}>
+          onKeyDown={(event) => { if (event.key === 'Escape') closeFrame() }}>
           <div className="frame-picker-panel">
             <div className="frame-picker-content">
               <h2 id="craft-frame-title" className="frame-picker-title">{frameStep === 'ornament' ? '빛 효과 위치 선택' : '가루 바르기'}</h2>
-              <button type="button" className="frame-picker-close" aria-label="꾸미기 닫기" onClick={() => setFramePreview(null)}>×</button>
+              <button type="button" className="frame-picker-close" aria-label="꾸미기 닫기" onClick={closeFrame}>×</button>
               {frameStep === 'ornament' && runeBoard?.ornament ? <OrnamentPositionPicker materialIds={materialIds}
                 modifierMaterialId={runeBoard.leaderId ?? materialIds[0]} craftRatios={ratios} liquidSnapshot={framePreview.liquidSnapshot}
                 runeBoard={runeBoard} glowType={glowPaint?.type} glowPoints={glowPaint?.points} frame={frame} crystalSeed={crystalSeed} position={ornamentPosition} onChange={setOrnamentPosition}

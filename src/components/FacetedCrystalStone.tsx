@@ -69,6 +69,7 @@ export default function FacetedCrystalStone({ seed, materialIds, modifierMateria
   const bands = `${id}-facet-bands`
   const softRefraction = `${id}-facet-soft-refraction`
   const softShadow = `${id}-facet-soft-shadow`
+  const glassLight = `${id}-facet-glass-light`
   const interiorShadow = Boolean(ranked) && noise(seed, 250) > .5
   const shadowStart = interiorShadow ? between(outline[darkFace], center, .25) : outline[darkFace]
   const shadowEnd = center
@@ -89,6 +90,9 @@ export default function FacetedCrystalStone({ seed, materialIds, modifierMateria
   const stripeStart = between(inner[brightFace], center, .3)
   const stripeEnd = between(inner[(brightFace + 1) % 8], center, .35)
   const shadowPath = ribbon(darkFace, 200, interiorShadow ? .25 : 0)
+  const backCenter = between(center, outline[(darkFace + 3) % 8], .18)
+  const backInner = outline.map((point, index) => between(point, backCenter, .48 + noise(seed, 800 + index) * .08))
+  const glassCenter = between(between(outline[brightFace], outline[(brightFace + 1) % 8], .45), center, .38)
 
   return <svg viewBox="0 0 100 100" aria-hidden="true" data-color-mode={multiColor ? 'multi' : 'single'} className={`crystal-stone crystal-faceted${animated ? ' is-animated' : ''}${animated && rock ? ' is-rocking' : ''}`}>
     <defs>
@@ -98,6 +102,11 @@ export default function FacetedCrystalStone({ seed, materialIds, modifierMateria
         <stop offset="48%" stopColor="#ffffff" stopOpacity=".7" />
         <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
       </linearGradient>
+      <radialGradient id={glassLight} gradientUnits="userSpaceOnUse" cx={glassCenter[0]} cy={glassCenter[1]} r="28">
+        <stop offset="0%" stopColor="#ffffff" stopOpacity=".78" />
+        <stop offset="35%" stopColor="#f8ffff" stopOpacity=".46" />
+        <stop offset="100%" stopColor="#f4fbff" stopOpacity="0" />
+      </radialGradient>
       {multiColor && <linearGradient id={bands} gradientUnits="userSpaceOnUse" x1="20" y1="15" x2="80" y2="85">
         {ranked ? <>
           <stop offset="0%" stopColor={mix(colors[1][1], '#000000', .25)} />
@@ -177,12 +186,23 @@ export default function FacetedCrystalStone({ seed, materialIds, modifierMateria
           <ellipse cx="63" cy="57" rx="34" ry="33" fill={`url(#${cloud(1)})`} opacity=".6" />
         </g>
       </>}
+      <g className="faceted-back-faces">
+        {outline.map((point, face) => {
+          const next = (face + 1) % 8
+          return <polygon key={face} points={points([point, outline[next], backInner[next], backInner[face]])}
+            fill={face % 3 === 0 ? '#ffffff' : colors[(face + 1) % 3][0]}
+            fillOpacity={face % 3 === 0 ? '.11' : '.07'} />
+        })}
+        {backInner.filter((_, face) => face % 2 === 0).map((point, index) => <polygon key={index}
+          points={points([point, backInner[index * 2 + 1], backCenter])}
+          fill={index % 2 ? colors[1][1] : '#ffffff'} fillOpacity={index % 2 ? '.1' : '.12'} />)}
+      </g>
       <polygon points={points(inner)} fill={ranked ? mainColor : colors[1][0]} fillOpacity=".12" />
       {outline.map((point, face) => {
         const next = (face + 1) % 8
         return <g key={face}>
           <polygon points={points([point, outline[next], inner[next], inner[face]])} fill={`url(#${facetId(face, false)})`}
-            fillOpacity={ranked ? '.18' : face === brightFace || face === (brightFace + 1) % 8 ? '.5' : '.28'} />
+            fillOpacity={ranked ? '.14' : face === brightFace || face === (brightFace + 1) % 8 ? '.42' : '.23'} />
           {face % 2 === 0 && <polygon points={points([inner[face], inner[next], inner[(face + 2) % 8], center])}
             fill={`url(#${facetId(face, true)})`} fillOpacity=".1" />}
         </g>
@@ -208,6 +228,12 @@ export default function FacetedCrystalStone({ seed, materialIds, modifierMateria
       </g>
       {liquidSnapshot && <image href={liquidSnapshot} width="100" height="100" preserveAspectRatio="none" opacity=".08"
         onError={() => console.error('결정의 재료 색결 이미지를 불러오지 못했습니다.')} />}
+      <polygon className="faceted-glass-light" points={points([
+        between(outline[brightFace], outline[(brightFace + 1) % 8], .08),
+        between(outline[brightFace], outline[(brightFace + 1) % 8], .88),
+        between(inner[(brightFace + 1) % 8], center, .45),
+        between(inner[brightFace], center, .48),
+      ])} fill={`url(#${glassLight})`} />
       <path d={`M${stripeStart.join(' ')} L${inner[brightFace].join(' ')} L${inner[(brightFace + 1) % 8].join(' ')} L${stripeEnd.join(' ')} Z`}
         fill={`url(#${gleam})`} opacity=".55" />
       <path d={`M${between(outline[brightFace], outline[(brightFace + 1) % 8], .18).join(' ')} L${between(outline[brightFace], outline[(brightFace + 1) % 8], .45).join(' ')} L${between(inner[(brightFace + 1) % 8], center, .45).join(' ')} L${between(inner[brightFace], center, .15).join(' ')} Z`}

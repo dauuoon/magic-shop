@@ -167,7 +167,7 @@ export function AppraiserDetailScreen({ buyer }: { buyer: PersonId }) {
           {buyer === 'rowen' ? <p className="py-2 text-center text-[14px] text-white/60">아직 등록된 취향이 없어요.</p> :
           <ul className="m-0 list-none divide-y divide-[#d6b77a33] p-0 text-[14px] leading-relaxed text-white/85">
             {([
-              ['material', '좋아하는 재료'], ['ornament', '좋아하는 빛 효과 · 장식'], ['powder', '좋아하는 가루'],
+              ['material', '좋아하는 재료'], ['ornament', '좋아하는 효과'], ['powder', '좋아하는 가루'],
             ] as const).map(([feature, title]) => <li key={feature} className="appraiser-preference-row py-2">
               <span className="text-[#e4c18e]">{title}</span>
               <div className="appraiser-preference-list">

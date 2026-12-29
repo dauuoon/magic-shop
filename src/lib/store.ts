@@ -31,6 +31,8 @@ import { evaluateCraftBoard, getSecondPriorityMaterialId, parseCraftRuneBoard, R
 import type { RuneBoard, RunePoint } from './runeBoard'
 import { parseCraftDraft } from './craftDraft'
 import type { CraftDraft } from './craftDraft'
+import { parseBagLayout } from './stoneBagPhysics'
+import type { BagLayout } from './stoneBagPhysics'
 import { isOrnamentPosition } from '../data/stoneOrnaments'
 import type { OrnamentPosition } from '../data/stoneOrnaments'
 import { isGlowType, LEGACY_GLOW_POINTS, parseGlowPaint } from '../data/glowPowder'
@@ -113,6 +115,7 @@ type CraftResult = {
   materialIds: [string, string, string]
   matchRate?: number | null
   resultMode?: 'craft' | 'awakening' | 'itemCraft'
+  crystalRevealed?: boolean
   questRewardGold?: number
 }
 
@@ -144,6 +147,7 @@ type PersistedGameState = {
   mana: number
   manaUpdatedAt: number | null
   craftedItems?: Record<string, CraftedItemDef>
+  stoneBagLayout?: BagLayout
   craftDraft?: CraftDraft | null
   magicStoneHints?: Record<string, { targetTenths: number; mask: number }>
   runeRerollUnlocked?: boolean
@@ -382,6 +386,8 @@ type AppState = {
   recomputeMana: () => void
   inventory: Record<string, number>
   craftedItems: Record<string, CraftedItemDef>
+  stoneBagLayout: BagLayout
+  saveStoneBagLayout: (layout: BagLayout) => { ok: boolean }
   craftDraft: CraftDraft | null
   saveCraftDraft: (draft: CraftDraft | null) => { ok: boolean; reason?: 'storage' | 'invalidSelection' }
   removeCraftBlockedCell: (point: RunePoint) => { ok: true } | { ok: false; reason: 'insufficientCoins' | 'storage' | 'invalidSelection' }
@@ -672,6 +678,7 @@ const loadGameState = (): PersistedGameState | null => {
       mana: Math.max(0, Math.floor(parsed.mana ?? INITIAL_MANA)),
       manaUpdatedAt: parsed.manaUpdatedAt ?? null,
       craftedItems,
+      stoneBagLayout: parseBagLayout(parsed.stoneBagLayout),
       craftDraft,
       magicStoneHints: loadMagicStoneHints(parsed.magicStoneHints, craftedItems),
       runeRerollUnlocked: parsed.runeRerollUnlocked === true,
@@ -808,6 +815,7 @@ const createFreshGameState = (): PersistedGameState => ({
   progressionEnabled: true,
   mail: { letters: [] },
   craftDraft: null,
+  stoneBagLayout: {},
   level: INITIAL_LEVEL,
   expInLevel: 0,
   coins: INITIAL_COINS,
@@ -2579,6 +2587,7 @@ const useAppStore = create<AppState>((set, get) => ({
       inventory: fresh.inventory,
       craftedItems: {},
       craftDraft: null,
+      stoneBagLayout: {},
       magicStoneHints: {},
       runeRerollUnlocked: false,
       buyerId: fresh.buyerId,
@@ -2614,6 +2623,26 @@ const useAppStore = create<AppState>((set, get) => ({
   },
   inventory: initialInventoryWithPersisted,
   craftedItems: persistedCraftedItems,
+  stoneBagLayout: persistedGameState?.stoneBagLayout ?? {},
+  saveStoneBagLayout: (layout) => {
+    const parsed = parseBagLayout(layout)
+    if (Object.keys(parsed).length !== Object.keys(layout).length) {
+      console.error('마법석 배치 정보가 올바르지 않습니다.')
+      return { ok: false }
+    }
+    const state = get()
+    try {
+      saveGameStateStrict({
+        level: state.level, expInLevel: state.expInLevel, coins: state.coins, inventory: state.inventory,
+        mana: state.mana, manaUpdatedAt: state.manaUpdatedAt, stoneBagLayout: parsed,
+      })
+    } catch (error) {
+      console.error('마법석 배치를 저장하지 못했습니다.', error)
+      return { ok: false }
+    }
+    set({ stoneBagLayout: parsed })
+    return { ok: true }
+  },
   craftDraft: persistedGameState?.craftDraft ?? null,
   saveCraftDraft: (draft) => {
     const parsed = draft === null ? null : parseCraftDraft(draft)
@@ -3015,6 +3044,7 @@ const useAppStore = create<AppState>((set, get) => ({
     const secondaryId = draft ? getSecondPriorityMaterialId(draft.materialIds, draft.ratios, draft.modifierId) : undefined
     if (draft && (materialIds.some((id, index) => id !== draft.materialIds[index])
       || ratios.some((ratio, index) => ratio !== draft.ratios[index]) || targetTenths !== draft.targetTenths || (draft.puzzle.frameMark && draft.puzzle.frameMark.frame !== frame)
+      || (draft.crystalReveal && (draft.crystalReveal.liquidSnapshot !== liquidSnapshot || draft.crystalReveal.mixTenths !== mixTenths))
       || JSON.stringify(parsedBoard) !== JSON.stringify(evaluateCraftBoard(draft.placements, draft.modifierId, draft.leaderShape, draft.puzzle, secondaryId, draft.selectedOrnament))
       || JSON.stringify(draft.glowPaint ?? null) !== JSON.stringify(glowPaint))) {
       return { ok: false, reason: 'invalidSelection' }

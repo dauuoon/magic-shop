@@ -86,7 +86,7 @@ test('weather music stays the same on ordinary screens without changing saved sc
     for (const screen of ['craft', 'craftResult', 'bag', 'book', 'spiritDetail', 'exchange', 'main']) {
       const selected = getBgmSelection(screen, false, project)
       assert.equal(selected.music, baseline.music)
-      assert.equal(selected.volume, baseline.volume)
+      assert.equal(selected.volume, screen === 'bag' ? baseline.volume * .65 : baseline.volume)
       prepareBgmTrack(audio, selected.music, selected.volume)
       assert.equal(audio.currentTime, 37)
     }

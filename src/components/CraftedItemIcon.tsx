@@ -35,9 +35,10 @@ type Props = {
   animateGlow?: boolean
   showPaintGuide?: boolean
   disableCrystalRock?: boolean
+  showLightEffect?: boolean
 }
 
-export default function CraftedItemIcon({ materialIds, modifierMaterialId, craftRatios, liquidSnapshot, crystalSeed, frame = 'classic', runeBoard, ornamentPosition, className = '', animateReveal = false, glowType = null, glowPoints, animateGlow = false, showPaintGuide = false, disableCrystalRock = false }: Props) {
+export default function CraftedItemIcon({ materialIds, modifierMaterialId, craftRatios, liquidSnapshot, crystalSeed, frame = 'classic', runeBoard, ornamentPosition, className = '', animateReveal = false, glowType = null, glowPoints, animateGlow = false, showPaintGuide = false, disableCrystalRock = false, showLightEffect = true }: Props) {
   const gradientPrefix = useId().replace(/:/g, '')
   const [loadedFrame, setLoadedFrame] = useState<string | null>(null)
   const modifierMaterial = CRAFTING_MATERIALS.find((material) => material.id === modifierMaterialId)
@@ -68,8 +69,8 @@ export default function CraftedItemIcon({ materialIds, modifierMaterialId, craft
   const effectDescription = crystalSeed === undefined && runeBoard?.effects.length ? `${description}, 세공 효과: ${formatRuneEffects(runeBoard)}` : description
 
   return (
-    <div role="img" aria-label={`${effectDescription}${glowType ? `, ${GLOW_POWDERS[glowType].name} 광채` : ''}${ornament ? `, ${getOrnamentName(ornament, runeBoard?.ornamentStyle === 'light')}` : ''}`} className={`relative crafted-item-icon stone-frame-${frame} ${crystalOutline ? 'is-crystal' : ''} ${liquidSnapshot ? 'scale-90' : ''} ${className}`} style={{ ...stoneStyle, ...(crystalOutline ? { '--crystal-outline': `polygon(${crystalOutline})` } as CSSProperties : {}) }}>
-      {ornament && runeBoard?.ornamentStyle === 'light' && <StoneLightEffect kind={ornament} position={ornamentPosition} crystalSeed={crystalSeed} colors={effectColors} layer="back" className={`stone-light-aura${animateGlow || animateReveal ? ' is-animated' : ''}`} />}
+    <div role="img" aria-label={`${effectDescription}${glowType ? `, ${GLOW_POWDERS[glowType].name} 광채` : ''}${ornament && (runeBoard?.ornamentStyle !== 'light' || showLightEffect) ? `, ${getOrnamentName(ornament, runeBoard?.ornamentStyle === 'light')}` : ''}`} className={`relative crafted-item-icon stone-frame-${frame} ${crystalOutline ? 'is-crystal' : ''} ${liquidSnapshot ? 'scale-90' : ''} ${className}`} style={{ ...stoneStyle, ...(crystalOutline ? { '--crystal-outline': `polygon(${crystalOutline})` } as CSSProperties : {}) }}>
+      {showLightEffect && ornament && runeBoard?.ornamentStyle === 'light' && <StoneLightEffect kind={ornament} position={ornamentPosition} crystalSeed={crystalSeed} colors={effectColors} layer="back" className={`stone-light-aura${animateGlow || animateReveal ? ' is-animated' : ''}`} />}
       {crystalSeed !== undefined ? isFacetedCrystalSeed(crystalSeed)
         ? <FacetedCrystalStone seed={crystalSeed} materialIds={materialIds} modifierMaterialId={modifierMaterialId} craftRatios={craftRatios} liquidSnapshot={liquidSnapshot} id={gradientPrefix} animated={animateReveal || animateGlow} rock={crystalRock} />
         : <CrystalStone seed={crystalSeed} materialIds={materialIds} liquidSnapshot={liquidSnapshot}
@@ -136,7 +137,7 @@ export default function CraftedItemIcon({ materialIds, modifierMaterialId, craft
       )}
       {crystalSeed === undefined && runeBoard && <StoneEngraving effects={runeBoard.effects} />}
       {glowType && <StoneGlitter type={glowType} points={glowPoints ?? LEGACY_GLOW_POINTS} animated={animateGlow} rock={crystalRock} />}
-      {ornament && runeBoard?.ornamentStyle === 'light' && <StoneLightEffect kind={ornament} position={ornamentPosition} crystalSeed={crystalSeed} colors={effectColors} layer="front" className={`stone-light-aura stone-light-front${animateGlow || animateReveal ? ' is-animated' : ''}`} />}
+      {showLightEffect && ornament && runeBoard?.ornamentStyle === 'light' && <StoneLightEffect kind={ornament} position={ornamentPosition} crystalSeed={crystalSeed} colors={effectColors} layer="front" className={`stone-light-aura stone-light-front${animateGlow || animateReveal ? ' is-animated' : ''}`} />}
       {showPaintGuide && <svg viewBox="0 0 1000 1000" className="stone-paint-guide" aria-hidden="true">
         {crystalSeed !== undefined
           ? <polygon points={getCrystalShape(crystalSeed).outline.map(([x, y]) => `${x * 10},${y * 10}`).join(' ')} />

@@ -26,11 +26,10 @@ function CrystalFormation({ item, seed, duration }: { item: CraftedItemDef; seed
   const facets = [inner, ...outline.map((point, index) => [
     point, outline[(index + 1) % outline.length], inner[(index + 1) % inner.length], inner[index],
   ])].map(points => points.map(([x, y]) => [50 + (x - 50) * scale, 50 + (y - 50) * scale]))
-  const colors = item.craftedMaterialIds.map(id => MATERIAL_COLOR_STOPS[id]?.[0] ?? '#a995c7')
+  const color = MATERIAL_COLOR_STOPS[item.modifierMaterialId]?.[0] ?? '#a995c7'
   const style = {
     '--formation-duration': `${duration}ms`,
-    '--formation-color': SPIRIT_RARITY_TOKENS[item.rarity ?? 'common'].mainColor,
-    '--formation-material-a': colors[0], '--formation-material-b': colors[1], '--formation-material-c': colors[2],
+    '--formation-color': color,
   } as CSSProperties
   return <div aria-hidden className={`crystal-forming is-${item.rarity ?? 'common'}`} style={style}>
     <span className="crystal-forming-aura" />
@@ -43,7 +42,9 @@ function CrystalFormation({ item, seed, duration }: { item: CraftedItemDef; seed
     </span>)}
     <svg viewBox="0 0 100 100" className="crystal-forming-facets">
       <defs><linearGradient id={gradient} x1="0%" y1="0%" x2="100%" y2="100%">
-        {colors.map((color, index) => <stop key={index} offset={`${index * 50}%`} stopColor={color} />)}
+        <stop offset="0%" stopColor={color} stopOpacity=".4" />
+        <stop offset="50%" stopColor={color} />
+        <stop offset="100%" stopColor={color} stopOpacity=".4" />
       </linearGradient></defs>
       {facets.map((points, index) => <polygon key={index} points={points.map(point => point.join(',')).join(' ')}
         fill={`url(#${gradient})`} style={{ '--facet-delay': `${duration * (.05 + index * .075)}ms` } as CSSProperties} />)}
@@ -67,7 +68,7 @@ export default function ItemCraftResultScreen() {
   const pending = useAppStore(state => state.gameDay.pending)
   const confirmDayResult = useAppStore(state => state.confirmDayResult)
   const [dayError, setDayError] = useState('')
-  const [isRevealed, setIsRevealed] = useState(false)
+  const [isRevealed, setIsRevealed] = useState(Boolean(craftResult?.crystalRevealed))
   const reducedMotion = useReducedMotion()
   const item = [...ITEMS, ...Object.values(craftedItems)].find((entry) => entry.id === craftResult?.craftedItemId)
   const isCrystal = Boolean(item && isCraftedItem(item) && item.crystalSeed !== undefined)
@@ -97,6 +98,7 @@ export default function ItemCraftResultScreen() {
   }, [hasPour])
 
   useEffect(() => {
+    if (craftResult?.crystalRevealed) return
     const audio = new Audio(`${import.meta.env.BASE_URL}assets/sound/shine_0.mp3`)
     audio.preload = 'auto'
     const timer = window.setTimeout(() => {
@@ -109,7 +111,7 @@ export default function ItemCraftResultScreen() {
       audio.removeAttribute('src')
       audio.load()
     }
-  }, [revealDelay])
+  }, [craftResult?.crystalRevealed, revealDelay])
 
   const navigate = (screen: 'craft' | 'sale' | 'main') => {
     if (!isRevealed) return

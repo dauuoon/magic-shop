@@ -31,8 +31,11 @@ export default function CraftScreen() {
   const [selectedSlots, setSelectedSlots] = useState<CraftSlots>(draft?.materialIds ?? [null, null, null])
   const [ratios, setRatios] = useState<CraftRatios>(draft?.ratios ?? [...INITIAL_CRAFT_RATIOS])
   const [isCraftPending, setIsCraftPending] = useState(false)
-  const [stage, setStage] = useState<'materials' | 'board' | 'stir'>(draft ? 'board' : 'materials')
-  const [runeBoard, setRuneBoard] = useState<RuneBoard | null>(null)
+  const [stage, setStage] = useState<'materials' | 'board' | 'stir'>(draft?.crystalReveal ? 'stir' : draft ? 'board' : 'materials')
+  const [runeBoard, setRuneBoard] = useState<RuneBoard | null>(() => draft?.crystalReveal
+    ? evaluateCraftBoard(draft.placements, draft.modifierId, draft.leaderShape, draft.puzzle,
+      getSecondPriorityMaterialId(draft.materialIds, draft.ratios, draft.modifierId), draft.selectedOrnament)
+    : null)
   const [runePuzzle, setRunePuzzle] = useState<RunePuzzle | null>(draft?.puzzle ?? null)
   const [modifierId, setModifierId] = useState<string | null>(draft?.modifierId ?? null)
   const [leaderShape, setLeaderShape] = useState<RuneLeaderShape | null>(draft?.leaderShape ?? null)
@@ -102,6 +105,7 @@ export default function CraftScreen() {
     craftLockRef.current = true
     setIsCraftPending(true)
     const materialIds: [string, string, string] = [first, second, third]
+    const crystalRevealed = Boolean(useAppStore.getState().craftDraft?.crystalReveal)
     const result = craftItemFromMaterials(materialIds, ratios, liquidSnapshot, modifierId, mixTenths, runeBoard, targetTenths, frame, ornamentPosition, glowPaint)
     if (!result.ok) {
       craftLockRef.current = false
@@ -117,6 +121,7 @@ export default function CraftScreen() {
       candidateSpiritIds: [],
       materialIds,
       resultMode: 'itemCraft',
+      crystalRevealed,
       randomModifier: ratios.filter((ratio) => ratio === Math.max(...ratios)).length > 1,
     })
     setSelectedSlots([null, null, null])
@@ -135,7 +140,7 @@ export default function CraftScreen() {
       onOrnamentChoiceChange={selectedOrnament => {
         const current = useAppStore.getState().craftDraft
         if (!current) { console.error('진행 중인 세공판을 찾지 못했습니다.'); return false }
-        return saveCraftDraft({ ...current, selectedOrnament }).ok
+        return saveCraftDraft({ ...current, selectedOrnament, crystalReveal: undefined }).ok
       }}
       onRemoveBlockedCell={point => {
         const result = removeCraftBlockedCell(point)
@@ -151,7 +156,7 @@ export default function CraftScreen() {
           ? null : current.glowPaint
         const selectedOrnament = getCoveredOrnaments(placements, current.modifierId, current.leaderShape, current.puzzle, nextSecondaryId)
           .some(mark => mark.kind === current.selectedOrnament) ? current.selectedOrnament : undefined
-        return saveCraftDraft({ ...current, placements, glowPaint, selectedOrnament }).ok
+        return saveCraftDraft({ ...current, placements, glowPaint, selectedOrnament, crystalReveal: undefined }).ok
       }}
       onBack={() => setStage('materials')}
       onContinue={board => {
@@ -180,6 +185,12 @@ export default function CraftScreen() {
           frame="classic"
           crystalSeed={draft.crystalSeed}
           runeBoard={runeBoard ?? undefined}
+          initialCrystalReveal={draft.crystalReveal}
+          onCrystalReveal={crystalReveal => {
+            const current = useAppStore.getState().craftDraft
+            if (!current) { console.error('진행 중인 세공판을 찾지 못했습니다.'); return { ok: false, reason: 'invalidSelection' } }
+            return saveCraftDraft({ ...current, crystalReveal })
+          }}
           initialGlowPaint={draft?.glowPaint ?? null}
           onGlowPaintChange={glowPaint => {
             const current = useAppStore.getState().craftDraft

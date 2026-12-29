@@ -62,6 +62,12 @@ export default function App() {
   const dayNews = useAppStore(s => s.dayNews)
   const clearDayTransition = useAppStore(s => s.clearDayTransition)
   const [visibleScreen, setVisibleScreen] = useState(screen)
+  const [transitionScreen, setTransitionScreen] = useState(screen)
+  const [bagTransition, setBagTransition] = useState(false)
+  if (screen !== transitionScreen) {
+    setTransitionScreen(screen)
+    if (screen === 'bag' || transitionScreen === 'bag') setBagTransition(true)
+  }
   const [dayOverlay, setDayOverlay] = useState<number | null>(null)
   const [closingDayOverlay, setClosingDayOverlay] = useState(false)
   const [showTutorial, setShowTutorial] = useState(!tutorialCompleted)
@@ -224,7 +230,8 @@ export default function App() {
         <div ref={node => { if (node) node.inert = Boolean(ticketReward) || dayTransition !== null }} style={{ display: 'contents' }}>
         {/* Mobile viewport (9:20) */}
         <div ref={viewportRef} data-viewport-simulation={viewportPresetId} className="max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-16px)] overflow-hidden relative touch-manipulation" style={{ width: viewportFrameWidth, height: viewportFrameHeight, backgroundColor: viewportPresetId === 'current' ? undefined : 'rgba(29, 24, 42, 0.96)', outline: viewportPresetId === 'current' ? undefined : '1px solid rgba(220, 202, 255, 0.5)', outlineOffset: '-1px' }}>
-          <AnimatePresence mode="wait" initial={false}>
+          <AnimatePresence mode={screen === 'bag' || bagTransition ? 'sync' : 'wait'} initial={false}
+            onExitComplete={() => setBagTransition(false)}>
             <motion.div
               key={screen}
               className="absolute inset-0"
@@ -232,7 +239,9 @@ export default function App() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.35, ease: 'easeInOut' }}
-              onAnimationComplete={() => setVisibleScreen(screen)}
+              onAnimationComplete={() => {
+                if (useAppStore.getState().screen === screen) setVisibleScreen(screen)
+              }}
             >
               <div
                 className="absolute left-1/2 top-1/2 h-[873px] origin-center overflow-hidden"

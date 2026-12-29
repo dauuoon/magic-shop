@@ -79,6 +79,15 @@ test('ticket reward displays its quantity without the former sentence', async ()
   })
 })
 
+test('appraiser preferences label light effects concisely', async () => {
+  await withStore({}, async ({ vite }) => {
+    const { AppraiserDetailScreen } = await vite.ssrLoadModule('/src/components/SpiritDetailScreen.tsx')
+    const html = renderToStaticMarkup(React.createElement(AppraiserDetailScreen, { buyer: 'edwin' }))
+    assert.match(html, /좋아하는 효과/)
+    assert.doesNotMatch(html, /좋아하는 빛 효과 · 장식/)
+  })
+})
+
 test('auction notification acknowledgement persists available stones, handles failures, and detects newly owned stones', async () => {
   await withStore({
     inventory: { [id(1)]: 1, [id(2)]: 0, [id(3)]: 1 },

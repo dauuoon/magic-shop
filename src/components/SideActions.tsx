@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import useAppStore from '../lib/store'
 import { useSceneViewportWidth } from '../lib/screenEditor'
 import { ITEMS } from '../data/items'
+import { isCraftedItem } from '../data/itemCrafting'
 import { PERSON_IDS, hasUnreadPreferences } from '../data/appraiserRelationships'
 import { getStoryUnlocks } from '../data/chapterTwo'
 
@@ -58,17 +59,15 @@ export default function SideActions({ children }: { children: ReactNode }) {
   const relationships = useAppStore(s => s.appraiserRelationships)
   const inventory = useAppStore(s => s.inventory)
   const craftedItems = useAppStore(s => s.craftedItems)
-  const seenOwnedItemTypeCount = useAppStore(s => s.seenOwnedItemTypeCount)
   const seenOwnedItemIds = useAppStore(s => s.seenOwnedItemIds)
   const allItems = [...ITEMS, ...Object.values(craftedItems)]
-  const ownedItemTypeCount = allItems.reduce((count, item) => count + ((inventory[item.id] ?? 0) > 0 ? 1 : 0), 0)
-  const ownedItemIds = allItems.filter((item) => (inventory[item.id] ?? 0) > 0).map((item) => item.id)
+  const ownedItemIds = allItems.filter(item => isCraftedItem(item) && item.liquidSnapshot && (inventory[item.id] ?? 0) > 0).map(item => item.id)
   const seenOwnedItemIdSet = new Set(seenOwnedItemIds)
   const hasNewOwnedItemType = ownedItemIds.some((id) => !seenOwnedItemIdSet.has(id))
   const badges: Record<string, boolean> = {
     order: false,
     book: PERSON_IDS.some(id => hasUnreadPreferences(relationships[id])),
-    bag: hasNewOwnedItemType || ownedItemTypeCount > seenOwnedItemTypeCount,
+    bag: hasNewOwnedItemType,
     expedition: false,
   }
 

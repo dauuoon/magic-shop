@@ -44,7 +44,8 @@ export function getBgmSelection(screen: GameScreen, hiddenStage: boolean, projec
     : hasCustomBgm ? page?.bgm ? resolveSceneAsset(page.bgm) : null
       : isExpedition ? isMap && hiddenStage ? BGM_EXPEDITION_HIDDEN : BGM_EXPEDITION
         : BGM_MAGIC
-  const volume = !hasScreenMusic || hasCustomBgm ? 0.35 : isExpedition ? 0.5 : 0.25
+  const baseVolume = !hasScreenMusic || hasCustomBgm ? 0.35 : isExpedition ? 0.5 : 0.25
+  const volume = screen === 'bag' ? baseVolume * .65 : baseVolume
   const ambience = screen === 'auction' ? `${import.meta.env.BASE_URL}assets/sound/auction-ambience.mp3`
     : !hasCustomBgm && isMap ? `${import.meta.env.BASE_URL}assets/sound/${MAP_AMBIENCE[screen]}` : null
   return { music, volume, ambience }
@@ -131,7 +132,7 @@ export default function BgmPlayer({ enabled }: { enabled: boolean }) {
       const from = audio.volume
       const step = (now: number) => {
         if (!active) return
-        const progress = Math.min(1, (now - start) / 700)
+        const progress = Math.max(0, Math.min(1, (now - start) / 700))
         audio.volume = from + (target - from) * progress
         if (progress < 1) frame = requestAnimationFrame(step)
         else done?.()
