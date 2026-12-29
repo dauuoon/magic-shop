@@ -16,19 +16,117 @@
   padding: 20px;
 }
 
+.crystal-awakening-background, .crystal-awakening-background-shade {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.crystal-awakening-background { object-fit: cover; }
+.crystal-awakening-background-shade { background: rgba(0, 0, 0, .45); }
+
+.crystal-awakening.is-burst .crystal-awakening-content,
+.crystal-awakening.is-revealed .crystal-awakening-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 64px 24px 0;
+}
+
+.crystal-awakening.is-revealed .crystal-awakening-content.is-editing {
+  justify-content: flex-start;
+  overflow-y: auto;
+  padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+}
+
+.crystal-awakening.is-revealed .is-editing h2 {
+  font-size: 22px;
+  margin-top: auto;
+}
+
+.crystal-awakening.is-revealed .is-editing .frame-picker-content {
+  margin-bottom: auto;
+}
+
+.crystal-awakening.is-revealed .is-editing .frame-picker-content p {
+  min-height: 0;
+  margin: 4px 0;
+  color: #ead4ea;
+  font-size: 12px;
+}
+
+.crystal-awakening.is-revealed .is-editing .frame-picker-content .stone-powder-message,
+.crystal-awakening.is-revealed .is-editing .frame-picker-content .ornament-position-error {
+  color: #ffb9b9;
+}
+
+.crystal-awakening.is-burst .crystal-awakening-stage,
+.crystal-awakening.is-revealed .crystal-awakening-stage {
+  order: -1;
+  width: min(70vw, 260px);
+  height: min(70vw, 260px);
+  flex-shrink: 0;
+  margin: 0 0 28px;
+}
+
+.crystal-awakening.is-burst h2,
+.crystal-awakening.is-revealed h2 {
+  font-size: 28px;
+  letter-spacing: .025em;
+}
+
+.crystal-awakening.is-burst p,
+.crystal-awakening.is-revealed p {
+  margin-top: 8px;
+  color: rgba(255, 255, 255, .55);
+  font-size: 14px;
+}
+
+.crystal-awakening.is-burst .crystal-awakening-mix,
+.crystal-awakening.is-revealed .crystal-awakening-mix {
+  font-size: 12px;
+}
+
 .crystal-awakening-rim {
   position: absolute;
-  inset: -5px;
-  border: 16px solid transparent;
-  border-radius: 22px;
-  background: conic-gradient(from 25deg, #ff95cc, #ffdca7, #a5f8ee, #aab9ff, #f8a7ff, #ff95cc) border-box;
-  -webkit-mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  filter: blur(7px);
+  inset: 0;
+  overflow: hidden;
   pointer-events: none;
   animation: awakening-rim var(--awakening-duration) ease-in both;
+}
+
+.crystal-awakening-rim::before, .crystal-awakening-rim::after {
+  content: '';
+  position: absolute;
+  inset: -12px;
+  filter: blur(12px);
+  animation: awakening-rim-flow 1.8s ease-in-out infinite alternate;
+}
+
+.crystal-awakening-rim::before {
+  background:
+    radial-gradient(ellipse at top left, #ff95ccaa, transparent 75%) left top / 36% 24% no-repeat,
+    radial-gradient(ellipse at top right, #ffdca7aa, transparent 75%) right top / 36% 24% no-repeat,
+    radial-gradient(ellipse at bottom left, #aab9ffaa, transparent 75%) left bottom / 36% 24% no-repeat,
+    radial-gradient(ellipse at bottom right, #a5f8eeaa, transparent 75%) right bottom / 36% 24% no-repeat,
+    radial-gradient(ellipse at left, #ff95ccbb, transparent 72%) left 15% / 34% 72% no-repeat,
+    radial-gradient(ellipse at right, #a5f8eebb, transparent 72%) right 78% / 34% 72% no-repeat,
+    radial-gradient(ellipse at top, #ffdca7aa, transparent 72%) 75% top / 75% 25% no-repeat,
+    radial-gradient(ellipse at bottom, #aab9ffaa, transparent 72%) 20% bottom / 75% 25% no-repeat;
+}
+
+.crystal-awakening-rim::after {
+  background:
+    radial-gradient(ellipse at left, #aab9ff99, transparent 72%) left 82% / 29% 62% no-repeat,
+    radial-gradient(ellipse at right, #f8a7ff99, transparent 72%) right 12% / 29% 62% no-repeat,
+    radial-gradient(ellipse at top, #a5f8ee99, transparent 72%) 18% top / 60% 22% no-repeat,
+    radial-gradient(ellipse at bottom, #ffdca799, transparent 72%) 85% bottom / 60% 22% no-repeat;
+  animation-duration: 2.4s;
+  animation-delay: -.8s;
+  animation-direction: alternate-reverse;
 }
 
 .crystal-awakening h2 {
@@ -59,7 +157,6 @@
   height: 154px;
   padding: 0;
   border: 0;
-  cursor: pointer;
   background: transparent;
   filter: drop-shadow(0 10px 24px #0009);
 }
@@ -83,8 +180,7 @@
 }
 
 .crystal-awakening.is-shaking .crystal-awakening-seal {
-  cursor: default;
-  animation: awakening-turn var(--awakening-duration) ease-in both;
+  animation: awakening-shake var(--awakening-duration) linear both;
 }
 
 .crystal-awakening.is-shaking .crystal-awakening-core::after {
@@ -113,8 +209,8 @@
 }
 
 .crystal-awakening-stone {
-  width: min(62vw, 230px);
-  height: min(62vw, 230px);
+  width: min(70vw, 260px);
+  height: min(70vw, 260px);
 }
 
 .crystal-awakening.is-burst .crystal-awakening-stone {
@@ -147,35 +243,62 @@
   rotate: var(--ray-angle);
 }
 
-.crystal-awakening-action, .crystal-awakening-skip {
-  min-width: 180px;
-  min-height: 48px;
-  padding: 10px 24px;
-  border: 1px solid #e5c9b2aa;
+.crystal-awakening-action {
+  width: 100%;
+  max-width: 340px;
+  min-height: 54px;
+  margin-top: 36px;
+  border: 1px solid var(--awakening-border-color);
   border-radius: 12px;
-  background: #654778;
-  color: #fff3e7;
+  background: var(--awakening-color);
+  color: #201928;
   font-size: 15px;
   font-weight: 700;
+  box-shadow: 0 8px 24px #00000047;
 }
+.crystal-awakening-action-placeholder { visibility: hidden; }
 
 .crystal-awakening-skip {
-  background: #241a30;
-  color: #dccdde;
-  font-size: 13px;
+  min-height: 48px;
+  padding: 0 24px;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, .5);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 @keyframes awakening-rim {
-  0% { opacity: 0; }
-  35% { opacity: .3; }
-  75% { opacity: .7; }
+  0% { opacity: .25; }
+  35% { opacity: .5; }
+  75% { opacity: .8; }
   100% { opacity: 1; }
 }
 
-@keyframes awakening-turn {
-  0% { transform: perspective(600px) rotateY(0deg) rotateZ(0deg) scale(1); filter: drop-shadow(0 10px 24px #0009); }
-  55% { transform: perspective(600px) rotateY(220deg) rotateZ(5deg) scale(1.05); filter: drop-shadow(0 0 16px #f7edff99); }
-  100% { transform: perspective(600px) rotateY(1080deg) rotateZ(-8deg) scale(1.18); filter: drop-shadow(0 0 36px #fff); }
+@keyframes awakening-rim-flow {
+  0% { opacity: .38; transform: translate(-1%, -2%) scale(1); }
+  45% { opacity: .85; transform: translate(1%, 1%) scale(1.04); }
+  100% { opacity: .5; transform: translate(-.5%, 2%) scale(1.08); }
+}
+
+@keyframes awakening-shake {
+  0% { transform: translateX(0) rotate(0) scale(1); filter: drop-shadow(0 10px 24px #0009); }
+  15% { transform: translateX(-1px) rotate(-1deg) scale(1.01); }
+  30% { transform: translateX(2px) rotate(1deg) scale(1.02); }
+  42% { transform: translateX(-3px) rotate(-2deg) scale(1.03); }
+  52% { transform: translateX(4px) rotate(2deg) scale(1.05); filter: drop-shadow(0 0 16px #f7edff99); }
+  60% { transform: translateX(-5px) rotate(-3deg) scale(1.07); }
+  67% { transform: translateX(6px) rotate(3deg) scale(1.09); }
+  73% { transform: translateX(-7px) rotate(-4deg) scale(1.1); }
+  78% { transform: translateX(8px) rotate(4deg) scale(1.12); }
+  82% { transform: translateX(-9px) rotate(-5deg) scale(1.13); }
+  86% { transform: translateX(10px) rotate(5deg) scale(1.14); }
+  90% { transform: translateX(-11px) rotate(-6deg) scale(1.15); }
+  93% { transform: translateX(12px) rotate(6deg) scale(1.16); }
+  96% { transform: translateX(-12px) rotate(-6deg) scale(1.17); }
+  98% { transform: translateX(13px) rotate(7deg) scale(1.18); }
+  100% { transform: translateX(-13px) rotate(-7deg) scale(1.18); filter: drop-shadow(0 0 36px #fff); }
 }
 
 @keyframes awakening-charge {
@@ -214,5 +337,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .crystal-awakening * { animation: none !important; }
+  .crystal-awakening *,
+  .crystal-awakening *::before,
+  .crystal-awakening *::after { animation: none !important; }
 }

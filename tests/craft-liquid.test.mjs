@@ -457,6 +457,19 @@ test('powder cells show stars and change to the covered style under a block', as
   }
 })
 
+test('powder painter displays its capacity as a percentage', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { default: StonePowderPainter } = await vite.ssrLoadModule('/src/components/StonePowderPainter.tsx')
+    const painter = renderToStaticMarkup(React.createElement(StonePowderPainter, {
+      materialIds: ['flower', 'wind', 'star'], modifierMaterialId: 'flower', liquidSnapshot: '',
+      frame: 'classic', paint: { type: 'gold', points: [[500, 500]] }, capacity: 20,
+      onChange() {}, onDraggingChange() {},
+    }))
+    assert.match(painter, /남은 가루 18% \/ 획득 20%/)
+  } finally { await vite.close() }
+})
+
 test('ornaments use the whole footprint but cannot replace the mandatory engraving', async () => {
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
   try {

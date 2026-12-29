@@ -88,3 +88,63 @@ test('detects only newly connected pieces, including multiple contacts and rotat
     await vite.close()
   }
 })
+
+test('new boards reward a shared corner, but not a three-piece chain', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { getRuneContacts, updateRuneConnections, evaluateCraftBoard, parseCraftRuneBoard } = await vite.ssrLoadModule('/src/lib/runeBoard.ts')
+    const { getRuneConnectionScore } = await vite.ssrLoadModule('/src/lib/runeConnectionScore.ts')
+    const piece = (materialId, x, y) => ({ materialId, anchor: [x, y], turns: 0 })
+    const leader = piece('wind', 0, 0)
+    const secondary = piece('magic', 0, 1)
+    const chain = [leader, secondary, piece('ether', 3, 0)]
+    const corner = [leader, secondary, piece('ether', 2, 1)]
+    const openCells = Array.from({ length: 16 }, (_, i) => [i % 4, Math.floor(i / 4)])
+    const empty = { light: null, powder: null }
+    const pair = updateRuneConnections(empty, [], [leader, secondary], 'wind', 'line', 'magic', () => 0)
+    assert.ok(pair.light)
+    assert.equal(pair.powder, null)
+    const chainConnections = updateRuneConnections(pair, [leader, secondary], chain, 'wind', 'line', 'magic', () => 0)
+    assert.equal(getRuneContacts(chain, 'wind', 'line', 'magic').corners.length, 0)
+    const puzzle = { size: 4, openCells, marks: [], ornament: null, connections: chainConnections }
+    assert.equal(getRuneConnectionScore(evaluateCraftBoard(chain, 'wind', 'line', puzzle, 'magic')), 1)
+    const connected = updateRuneConnections(chainConnections, chain, corner, 'wind', 'line', 'magic', () => 0)
+    assert.ok(connected.light)
+    assert.equal(connected.powder.amount, 10)
+    const board = evaluateCraftBoard(corner, 'wind', 'line', { ...puzzle, connections: connected }, 'magic')
+    assert.equal(getRuneConnectionScore(board), 2)
+    assert.deepEqual(parseCraftRuneBoard(board, ['wind', 'magic', 'ether'], 'wind'), board)
+    const separated = updateRuneConnections(connected, corner, [leader], 'wind', 'line', 'magic', () => 0)
+    assert.deepEqual(separated, empty)
+    const reconnected = updateRuneConnections(separated, [leader], [leader, secondary], 'wind', 'line', 'magic', () => .9)
+    assert.ok(reconnected.light)
+    assert.notEqual(reconnected.light.kind, pair.light.kind)
+  } finally { await vite.close() }
+})
+
+test('generated connection boards always permit all pieces without contact', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { createConnectionRunePuzzle, canPlaceOpenRune, getRuneContacts } = await vite.ssrLoadModule('/src/lib/runeBoard.ts')
+    for (const shape of ['line', 'corner']) for (let index = 0; index < 12; index++) {
+      const puzzle = createConnectionRunePuzzle(shape, () => (index + .5) / 12)
+      const options = id => puzzle.openCells.flatMap(anchor => [0, 1, 2, 3].map(turns => ({ materialId: id, anchor, turns })))
+      const leaders = options('wind').filter(p => canPlaceOpenRune(p, [], 'wind', shape, puzzle.openCells, 4, 'magic'))
+      let found = false
+      for (const leader of leaders) {
+        for (const second of options('magic')) {
+          if (!canPlaceOpenRune(second, [leader], 'wind', shape, puzzle.openCells, 4, 'magic')
+            || getRuneContacts([leader, second], 'wind', shape, 'magic').pairs.length) continue
+          for (const third of options('ether')) {
+            const pieces = [leader, second, third]
+            if (canPlaceOpenRune(third, [leader, second], 'wind', shape, puzzle.openCells, 4, 'magic')
+              && !getRuneContacts(pieces, 'wind', shape, 'magic').pairs.length) { found = true; break }
+          }
+          if (found) break
+        }
+        if (found) break
+      }
+      assert.equal(found, true, `${shape} board ${index} has no disconnected solution`)
+    }
+  } finally { await vite.close() }
+})

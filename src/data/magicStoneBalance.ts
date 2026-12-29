@@ -68,6 +68,36 @@ export function getMagicStoneRarity(mixTenths: number, targetTenths: number, lev
   return 'common'
 }
 
+export function getMagicStoneRarityOdds(mixTenths: number, targetTenths: number, level: number, connectionScore: 0 | 1 | 2): Record<SpiritRarity, number> {
+  const odds: Record<SpiritRarity, number> = { common: 70, rare: 23, epic: 6, legendary: 1 }
+  if (connectionScore >= 1) {
+    odds.rare += 2
+    odds.epic += 1
+    odds.legendary += .5
+  }
+  if (connectionScore === 2) {
+    odds.rare += 3
+    odds.epic += 2
+    odds.legendary += 1
+  }
+  const bonus = getMagicStoneRarity(mixTenths, targetTenths, level)
+  if (bonus !== 'common') odds[bonus] += 5
+  odds.common = 100 - odds.rare - odds.epic - odds.legendary
+  return odds
+}
+
+export function rollMagicStoneRarity(mixTenths: number, targetTenths: number, level: number, connectionScore: 0 | 1 | 2, random = Math.random): SpiritRarity {
+  const value = random()
+  if (!Number.isFinite(value) || value < 0 || value >= 1) throw new Error('마법석 희귀도 추첨값이 올바르지 않습니다.')
+  const odds = getMagicStoneRarityOdds(mixTenths, targetTenths, level, connectionScore)
+  let roll = value * 100
+  for (const rarity of ['common', 'rare', 'epic', 'legendary'] as const) {
+    roll -= odds[rarity]
+    if (roll < 0) return rarity
+  }
+  throw new Error('마법석 희귀도를 추첨하지 못했습니다.')
+}
+
 export function formatMagicStoneTargetHint(mixTenths: number, targetTenths: number): string {
   return formatDiscoveredMagicStoneTarget(targetTenths, getMagicStoneHintMask(mixTenths, targetTenths))
 }

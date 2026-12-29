@@ -11,11 +11,12 @@ import TopBar from './TopBar'
 import CraftStirScreen from './CraftStirScreen'
 import RuneBoardScreen from './RuneBoardScreen'
 import ChapterOneQuest from './ChapterOneQuest'
-import { createRunePuzzle, evaluateCraftBoard, getCoveredOrnaments, getSecondPriorityMaterialId } from '../lib/runeBoard'
+import { createConnectionRunePuzzle, evaluateCraftBoard, getCoveredOrnaments, getSecondPriorityMaterialId, updateRuneConnections } from '../lib/runeBoard'
 import { rollMagicStoneTarget } from '../data/magicStoneBalance'
 import { createCrystalSeed } from '../data/crystal'
 import type { RuneBoard, RuneLeaderShape, RunePuzzle } from '../lib/runeBoard'
 import type { OrnamentPosition } from '../data/stoneOrnaments'
+import { getGlowPowderPointLimit } from '../data/glowPowder'
 import type { GlowPaint } from '../data/glowPowder'
 
 type CraftSlots = [string | null, string | null, string | null]
@@ -134,7 +135,7 @@ export default function CraftScreen() {
     if (first && second && third && modifierId && leaderShape && runePuzzle) return <>
       <RuneBoardScreen
       materialIds={[first, second, third]} ratios={ratios} modifierId={modifierId} secondaryId={secondaryId} leaderShape={leaderShape}
-      openCells={runePuzzle.openCells} marks={runePuzzle.marks} frameMark={runePuzzle.frameMark} size={runePuzzle.size} ornament={runePuzzle.ornament} ornamentExtra={runePuzzle.ornamentExtra} powder={runePuzzle.powder}
+      openCells={runePuzzle.openCells} marks={runePuzzle.marks} frameMark={runePuzzle.frameMark} size={runePuzzle.size} ornament={runePuzzle.ornament} ornamentExtra={runePuzzle.ornamentExtra} powder={runePuzzle.powder} connections={runePuzzle.connections}
       selectedOrnament={draft?.selectedOrnament}
       initialBoard={draft ? evaluateCraftBoard(draft.placements, modifierId, leaderShape, runePuzzle, secondaryId, draft.selectedOrnament) : runeBoard}
       onOrnamentChoiceChange={selectedOrnament => {
@@ -151,12 +152,18 @@ export default function CraftScreen() {
         const current = useAppStore.getState().craftDraft
         if (!current) { console.error('진행 중인 세공판을 찾지 못했습니다.'); return false }
         const nextSecondaryId = getSecondPriorityMaterialId(current.materialIds, current.ratios, current.modifierId)
-        const board = evaluateCraftBoard(placements, current.modifierId, current.leaderShape, current.puzzle, nextSecondaryId)
-        const glowPaint = 'powder' in current.puzzle && (current.glowPaint?.points.length ?? 0) > (board.powderAmount ?? 0)
+        const puzzle = current.puzzle.connections ? { ...current.puzzle, connections: updateRuneConnections(
+          current.puzzle.connections, current.placements, placements, current.modifierId, current.leaderShape, nextSecondaryId,
+        ) } : current.puzzle
+        const board = evaluateCraftBoard(placements, current.modifierId, current.leaderShape, puzzle, nextSecondaryId)
+        const paintLimit = puzzle.connections ? getGlowPowderPointLimit(board.powderAmount ?? 0) : board.powderAmount ?? 0
+        const glowPaint = ('powder' in puzzle || puzzle.connections) && (current.glowPaint?.points.length ?? 0) > paintLimit
           ? null : current.glowPaint
-        const selectedOrnament = getCoveredOrnaments(placements, current.modifierId, current.leaderShape, current.puzzle, nextSecondaryId)
+        const selectedOrnament = getCoveredOrnaments(placements, current.modifierId, current.leaderShape, puzzle, nextSecondaryId)
           .some(mark => mark.kind === current.selectedOrnament) ? current.selectedOrnament : undefined
-        return saveCraftDraft({ ...current, placements, glowPaint, selectedOrnament, crystalReveal: undefined }).ok
+        const result = saveCraftDraft({ ...current, puzzle, placements, glowPaint, selectedOrnament, crystalReveal: undefined })
+        if (result.ok) setRunePuzzle(puzzle)
+        return result.ok
       }}
       onBack={() => setStage('materials')}
       onContinue={board => {
@@ -352,7 +359,7 @@ export default function CraftScreen() {
                 return
               }
               const shape = leaderShape ?? (Math.random() < 0.5 ? 'corner' : 'line')
-              const puzzle = runePuzzle ?? createRunePuzzle(shape)
+              const puzzle = runePuzzle ?? createConnectionRunePuzzle(shape)
               const target = targetTenths ?? rollMagicStoneTarget([first, second, third])
               const result = saveCraftDraft({
                 materialIds: [first, second, third], ratios, modifierId, leaderShape: shape, puzzle,

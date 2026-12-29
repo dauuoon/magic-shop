@@ -1,9 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { useReducedMotion } from 'framer-motion'
-import { MATERIAL_COLOR_STOPS } from '../data/materialColors'
 import type { CraftRatios, StoneFrame } from '../data/itemCrafting'
+import { SPIRIT_RARITY_TOKENS } from '../data/rarity'
+import { CRAFTING_MATERIALS } from '../data/items'
+import type { SpiritRarity } from '../types/game'
+import type { RuneBoard } from '../lib/runeBoard'
+import type { GlowPaint } from '../data/glowPowder'
+import type { OrnamentPosition } from '../data/stoneOrnaments'
 import CraftedItemIcon from './CraftedItemIcon'
+import TopBar from './TopBar'
 import './CrystalAwakening.css'
 
 type Props = {
@@ -13,19 +19,28 @@ type Props = {
   liquidSnapshot: string
   crystalSeed: number
   frame: StoneFrame
+  rarity: SpiritRarity
+  name: string
   initiallyRevealed: boolean
-  hasCustomization: boolean
+  mixTenths: number
+  targetTenths: number
+  customization?: ReactNode
+  previewRuneBoard?: RuneBoard
+  previewPaint?: GlowPaint | null
+  ornamentPosition?: OrnamentPosition
   onContinue: () => void
 }
 
-type Phase = 'sealed' | 'shaking' | 'burst' | 'revealed'
+type Phase = 'shaking' | 'burst' | 'revealed'
 const CHARGE_DURATION = 3600
 
-export default function CrystalAwakening({ materialIds, ratios, modifierMaterialId, liquidSnapshot, crystalSeed, frame, initiallyRevealed, hasCustomization, onContinue }: Props) {
-  const [phase, setPhase] = useState<Phase>(initiallyRevealed ? 'revealed' : 'sealed')
-  const sounds = useRef<HTMLAudioElement[]>([])
+export default function CrystalAwakening({ materialIds, ratios, modifierMaterialId, liquidSnapshot, crystalSeed, frame, rarity = 'common', name, initiallyRevealed, mixTenths, targetTenths, customization, previewRuneBoard, previewPaint, ornamentPosition, onContinue }: Props) {
   const reducedMotion = useReducedMotion()
-  const color = MATERIAL_COLOR_STOPS[modifierMaterialId]?.[0] ?? '#a995c7'
+  const [phase, setPhase] = useState<Phase>(initiallyRevealed || reducedMotion ? 'revealed' : 'shaking')
+  const sounds = useRef<HTMLAudioElement[]>([])
+  const color = SPIRIT_RARITY_TOKENS[rarity].mainColor
+  const materialNames = materialIds.map(id => CRAFTING_MATERIALS.find(material => material.id === id)?.name)
+    .filter((material): material is string => Boolean(material))
 
   useEffect(() => {
     if (phase !== 'shaking') return
@@ -53,22 +68,25 @@ export default function CrystalAwakening({ materialIds, ratios, modifierMaterial
     }
   }, [])
 
-  const awaken = () => {
-    if (phase !== 'sealed') return
-    if (!reducedMotion && typeof navigator.vibrate === 'function') navigator.vibrate(25)
-    setPhase(reducedMotion ? 'revealed' : 'shaking')
-  }
   const visible = phase === 'burst' || phase === 'revealed'
+  const editing = phase === 'revealed' && Boolean(customization)
 
   return (
-    <section className={`crystal-awakening is-${phase}`} role="dialog" aria-modal="true" aria-labelledby="awakening-title"
-      style={{ '--awakening-color': color, '--awakening-duration': `${CHARGE_DURATION}ms` } as CSSProperties}>
+    <section className={`crystal-awakening is-${phase}`} role="dialog" aria-modal="true"
+      aria-label={editing ? name : visible ? `${name}, ${SPIRIT_RARITY_TOKENS[rarity].ko}` : '마법석 제작 연출'}
+      style={{ '--awakening-color': color, '--awakening-border-color': SPIRIT_RARITY_TOKENS[rarity].borderColor, '--awakening-duration': `${CHARGE_DURATION}ms` } as CSSProperties}>
       {phase === 'shaking' && <div className="crystal-awakening-rim" aria-hidden="true" />}
-      <div className="crystal-awakening-content">
-        <h2 id="awakening-title">{visible ? '마법석이 깨어났어요!' : '마법석을 깨워 주세요'}</h2>
-        <p aria-live="polite">{phase === 'sealed' ? '두근두근, 어떤 마법석이 나올까요?'
-          : phase === 'shaking' ? '마법의 기운이 모이고 있어요…' : '세상에 하나뿐인 마법석이 탄생했어요'}</p>
-        <div className="crystal-awakening-stage">
+      {visible && <>
+        <img className="crystal-awakening-background" src={`${import.meta.env.BASE_URL}assets/background/make2_back.png`} alt="" draggable={false} />
+        <div className="crystal-awakening-background-shade" aria-hidden="true" />
+        {!editing && <TopBar title="제작 완료" backDisabled />}
+      </>}
+      <div className={`crystal-awakening-content${editing ? ' is-editing' : ''}`}>
+        <h2 aria-live="polite" style={visible ? { color } : undefined}>{visible ? name : '\u00a0'}</h2>
+        {!editing && <p>{visible ? <><span style={{ color }}>{SPIRIT_RARITY_TOKENS[rarity].ko}</span>
+          {materialNames.length > 0 && ` · ${materialNames.join(' · ')}`}</> : '\u00a0'}</p>}
+        {visible && !editing && <p className="crystal-awakening-mix">혼합률 {(mixTenths / 10).toFixed(1)}% · 목표 {(targetTenths / 10).toFixed(1)}%</p>}
+        {editing ? customization : <div className="crystal-awakening-stage">
           {phase === 'shaking' && <div className="crystal-awakening-energy" aria-hidden="true">
             {Array.from({ length: 16 }, (_, index) => <i key={index} style={{
               '--energy-angle': `${index * 22.5}deg`,
@@ -76,23 +94,24 @@ export default function CrystalAwakening({ materialIds, ratios, modifierMaterial
               '--energy-distance': `${160 + (index % 3) * 55}px`,
             } as CSSProperties} />)}
           </div>}
-          {!visible && <button type="button" className="crystal-awakening-seal" onClick={awaken} disabled={phase !== 'sealed'}
-            aria-label="마법석 깨우기" autoFocus>
+          {!visible && <div className="crystal-awakening-seal" aria-hidden="true">
             <span className="crystal-awakening-core" aria-hidden="true" />
-          </button>}
+          </div>}
           {visible && <div className="crystal-awakening-stone">
             <CraftedItemIcon materialIds={materialIds} modifierMaterialId={modifierMaterialId} craftRatios={ratios}
-              liquidSnapshot={liquidSnapshot} crystalSeed={crystalSeed} frame={frame} animateGlow className="h-full w-full" />
+              liquidSnapshot={liquidSnapshot} crystalSeed={crystalSeed} frame={frame} runeBoard={previewRuneBoard}
+              glowType={previewPaint?.type} glowPoints={previewPaint?.points} ornamentPosition={ornamentPosition}
+              animateGlow className="h-full w-full" />
           </div>}
           {phase === 'burst' && <div className="crystal-awakening-burst" aria-hidden="true">
             <span className="crystal-awakening-flash" />
             {Array.from({ length: 8 }, (_, index) => <i key={index} style={{ '--ray-angle': `${index * 45}deg` } as CSSProperties} />)}
           </div>}
-        </div>
-        {phase === 'sealed' && <button type="button" className="crystal-awakening-action" onClick={awaken}>깨우기</button>}
+        </div>}
         {phase === 'shaking' && <button type="button" className="crystal-awakening-skip" onClick={() => setPhase('revealed')} autoFocus>연출 건너뛰기</button>}
-        {phase === 'revealed' && <button type="button" className="crystal-awakening-action" onClick={onContinue} autoFocus>
-          {hasCustomization ? '마법석 꾸미기' : '완성하기'}
+        {phase === 'burst' && <div className="crystal-awakening-action crystal-awakening-action-placeholder" aria-hidden="true" />}
+        {phase === 'revealed' && !editing && <button type="button" className="crystal-awakening-action" onClick={onContinue} autoFocus>
+          마법석 완성하기
         </button>}
       </div>
     </section>

@@ -207,7 +207,7 @@ export default function FacetedCrystalStone({ seed, materialIds, modifierMateria
             fill={`url(#${facetId(face, true)})`} fillOpacity=".1" />}
         </g>
       })}
-      <g filter={`url(#${softRefraction})`}>
+      <g className="faceted-face-reflections" filter={`url(#${softRefraction})`}>
         {outline.map((point, face) => {
           const next = (face + 1) % 8
           const dim = .04 + noise(seed, 700 + face * 2) * .08

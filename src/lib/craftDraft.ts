@@ -1,13 +1,16 @@
 import { createCraftedItem, isStoneFrame, isValidCraftRatios, isValidLiquidSnapshot } from '../data/itemCrafting'
 import type { CraftRatios } from '../data/itemCrafting'
 import { isMagicStoneTarget } from '../data/magicStoneBalance'
-import { evaluateCraftBoard, getCoveredOrnaments, getSecondPriorityMaterialId, parseCraftRuneBoard, parsePuzzlePlacements, parseRunePuzzle } from './runeBoard'
+import { evaluateCraftBoard, getCoveredOrnaments, getSecondPriorityMaterialId, parseCraftRuneBoard, parsePuzzlePlacements, parseRunePuzzle, validRuneConnections } from './runeBoard'
 import type { RuneLeaderShape, RunePlacement, RunePuzzle } from './runeBoard'
-import { isGlowType, LEGACY_GLOW_POINTS, parseGlowPaint } from '../data/glowPowder'
+import { getGlowPowderPointLimit, isGlowType, LEGACY_GLOW_POINTS, parseGlowPaint } from '../data/glowPowder'
 import type { GlowPaint } from '../data/glowPowder'
 import { isCrystalSeed } from '../data/crystal'
 import { isStoneOrnament } from '../data/stoneOrnaments'
 import type { StoneOrnament } from '../data/stoneOrnaments'
+import type { SpiritRarity } from '../types/game'
+
+export type CrystalReveal = { liquidSnapshot: string; mixTenths: number; rarity?: SpiritRarity }
 
 export type CraftDraft = {
   materialIds: [string, string, string]
@@ -20,7 +23,7 @@ export type CraftDraft = {
   glowPaint?: GlowPaint | null
   crystalSeed?: number
   selectedOrnament?: StoneOrnament
-  crystalReveal?: { liquidSnapshot: string; mixTenths: number }
+  crystalReveal?: CrystalReveal
 }
 
 export function parseCraftDraft(value: unknown): CraftDraft | null {
@@ -45,6 +48,7 @@ export function parseCraftDraft(value: unknown): CraftDraft | null {
   const secondaryId = getSecondPriorityMaterialId(materialIds, ratios, value.modifierId)
   const placements = parsePuzzlePlacements(value.placements, materialIds, value.modifierId, value.leaderShape, puzzle, secondaryId)
   if (!placements) return null
+  if (puzzle.connections && !validRuneConnections(puzzle.connections, placements, value.modifierId, value.leaderShape, secondaryId)) return null
   const selectedOrnament = 'selectedOrnament' in value ? value.selectedOrnament : undefined
   if (selectedOrnament !== undefined && (!isStoneOrnament(selectedOrnament)
     || !getCoveredOrnaments(placements, value.modifierId, value.leaderShape, puzzle, secondaryId).some(mark => mark.kind === selectedOrnament))) return null
@@ -58,7 +62,8 @@ export function parseCraftDraft(value: unknown): CraftDraft | null {
   }
   const board = evaluateCraftBoard(placements, value.modifierId, value.leaderShape, puzzle, secondaryId, isStoneOrnament(selectedOrnament) ? selectedOrnament : undefined)
   const powderCapacity = board.powderAmount
-  if (paint && parsedPuzzle.powder && paint.points.length > (powderCapacity ?? 0)) return null
+  if (paint && parsedPuzzle.connections && paint.points.length > getGlowPowderPointLimit(powderCapacity ?? 0)) return null
+  if (paint && !parsedPuzzle.connections && parsedPuzzle.powder && paint.points.length > (powderCapacity ?? 0)) return null
   let crystalReveal: CraftDraft['crystalReveal']
   if ('crystalReveal' in value && value.crystalReveal !== undefined) {
     const reveal = value.crystalReveal
@@ -66,9 +71,13 @@ export function parseCraftDraft(value: unknown): CraftDraft | null {
       || !('liquidSnapshot' in reveal) || !isValidLiquidSnapshot(reveal.liquidSnapshot)
       || !('mixTenths' in reveal) || typeof reveal.mixTenths !== 'number' || !Number.isInteger(reveal.mixTenths)
       || reveal.mixTenths < 0 || reveal.mixTenths > 1000
+      || ('rarity' in reveal && reveal.rarity !== 'common' && reveal.rarity !== 'rare' && reveal.rarity !== 'epic' && reveal.rarity !== 'legendary')
+      || (puzzle.connections && !('rarity' in reveal))
       || !('crystalSeed' in value) || !isCrystalSeed(value.crystalSeed)
       || !parseCraftRuneBoard(board, materialIds, value.modifierId)) return null
-    crystalReveal = { liquidSnapshot: reveal.liquidSnapshot, mixTenths: reveal.mixTenths }
+    const rarity = 'rarity' in reveal ? reveal.rarity : undefined
+    crystalReveal = { liquidSnapshot: reveal.liquidSnapshot, mixTenths: reveal.mixTenths,
+      ...(rarity === 'common' || rarity === 'rare' || rarity === 'epic' || rarity === 'legendary' ? { rarity } : {}) }
   }
   return { materialIds, ratios, modifierId: value.modifierId, leaderShape: value.leaderShape, puzzle, placements,
     targetTenths: value.targetTenths, ...('crystalSeed' in value && isCrystalSeed(value.crystalSeed) ? { crystalSeed: value.crystalSeed } : {}),

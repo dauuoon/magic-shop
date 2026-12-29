@@ -5,7 +5,11 @@ import type { CraftRatios, StoneFrame } from '../data/itemCrafting'
 import { MATERIAL_COLOR_STOPS } from '../data/materialColors'
 import { CRAFT_LIQUID_SIZE, CraftLiquid, getMixTenths } from '../lib/craftLiquid'
 import type { RuneBoard } from '../lib/runeBoard'
-import { getMagicStoneGoalHalfWidth, getMagicStoneRarity } from '../data/magicStoneBalance'
+import { getMagicStoneGoalHalfWidth, getMagicStoneRarity, rollMagicStoneRarity } from '../data/magicStoneBalance'
+import { SPIRIT_RARITY_TOKENS } from '../data/rarity'
+import { getRuneConnectionScore } from '../lib/runeConnectionScore'
+import type { CrystalReveal } from '../lib/craftDraft'
+import type { SpiritRarity } from '../types/game'
 import useAppStore from '../lib/store'
 import { createGlitterParticles, moveGlitterParticle } from '../lib/craftGlitter'
 import { getGoalApproachStrength, getRibbonReflections, getStirReflectionStrength } from '../lib/craftReflection'
@@ -29,8 +33,8 @@ type Props = {
   frame: StoneFrame
   crystalSeed?: number
   runeBoard?: RuneBoard
-  initialCrystalReveal?: { liquidSnapshot: string; mixTenths: number }
-  onCrystalReveal: (snapshot: { liquidSnapshot: string; mixTenths: number }) => { ok: boolean; reason?: 'storage' | 'invalidSelection' }
+  initialCrystalReveal?: CrystalReveal
+  onCrystalReveal: (snapshot: CrystalReveal) => { ok: boolean; reason?: 'storage' | 'invalidSelection' }
   initialGlowPaint?: GlowPaint | null
   onGlowPaintChange?: (paint: GlowPaint | null) => boolean
   onBack: () => void
@@ -100,10 +104,10 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
   const finishLockRef = useRef(false)
   const [isStirring, setIsStirring] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
-  const [framePreview, setFramePreview] = useState<{ liquidSnapshot: string; mixTenths: number } | null>(null)
   const [revealSnapshot, setRevealSnapshot] = useState(initialCrystalReveal ?? null)
-  const [alreadyRevealed, setAlreadyRevealed] = useState(false)
-  const overlayOpen = Boolean(revealSnapshot || framePreview)
+  const [isCustomizing, setIsCustomizing] = useState(false)
+  const [customizationStarted, setCustomizationStarted] = useState(false)
+  const overlayOpen = Boolean(revealSnapshot)
   const [frameStep, setFrameStep] = useState<'powder' | 'ornament'>('powder')
   const [ornamentPosition, setOrnamentPosition] = useState<OrnamentPosition>()
   const [isOrnamentDragging, setIsOrnamentDragging] = useState(false)
@@ -115,6 +119,7 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
   const levelRef = useRef(level)
   const wasInGoalRef = useRef(false)
   const renderedMixRef = useRef<number | null>(null)
+  const pendingRarityRef = useRef<{ mixTenths: number; rarity: SpiritRarity } | null>(null)
 
   materialIdsRef.current = materialIds
   ratiosRef.current = ratios
@@ -218,6 +223,7 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
   }, [materialIds.join('|'), ratios.join('|')])
 
   useEffect(() => {
+    if (overlayOpen) return
     const canvas = canvasRef.current
     const context = canvas?.getContext('2d')
     if (!canvas || !context) return
@@ -435,7 +441,7 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
       window.removeEventListener('resize', resize)
       window.cancelAnimationFrame(frameId)
     }
-  }, [targetTenths])
+  }, [targetTenths, overlayOpen])
 
   useEffect(() => () => {
     const source = audioSourceRef.current
@@ -585,9 +591,12 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
       if (motionRef.current.trail.length > 80) motionRef.current.trail.shift()
     }
     if (Math.hypot(x - pointer.stirX, y - pointer.stirY) > 0.2) {
+      pendingRarityRef.current = null
       const soilRatio = materialIds.reduce((sum, id, index) => sum + (id === 'soil' ? ratios[index] : 0), 0)
       const windRatio = materialIds.reduce((sum, id, index) => sum + (id === 'wind' ? ratios[index] : 0), 0)
-      const response = runeBoard ? 0.7 : 0.48 + windRatio * 0.009 - soilRatio * 0.0025
+      const baseResponse = runeBoard ? 0.7 : 0.48 + windRatio * 0.009 - soilRatio * 0.0025
+      const approach = getGoalApproachStrength(getMixTenths(liquidRef.current?.getMixPercentage() ?? 0), targetTenths, getMagicStoneGoalHalfWidth(levelRef.current))
+      const response = baseResponse * (1 + approach * .8)
       const elapsed = Math.max(0.008, (now - pointer.stirTime) / 1000)
       stirSpeedRef.current = Math.min(1, Math.hypot(x - pointer.stirX, y - pointer.stirY) / Math.min(rect.width, rect.height) / elapsed)
       soundReleaseRef.current = null
@@ -649,11 +658,12 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
   const goalStart = Math.max(0, targetTenths - goalHalfWidth)
   const goalEnd = Math.min(1000, targetTenths + goalHalfWidth)
   const inGoal = mixTenths >= goalStart && mixTenths <= goalEnd
+  const stirBonus = getMagicStoneRarity(mixTenths, targetTenths, level)
   const a = (path: string) => `${import.meta.env.BASE_URL}${path.replace(/^\//, '')}`
   const powderCapacity = runeBoard && 'powderMark' in runeBoard ? runeBoard.powderAmount ?? 0 : legacyPowderCapacity.current
   const hasPowder = powderCapacity > 0
 
-  const finishCraft = (snapshot: { liquidSnapshot: string; mixTenths: number }) => {
+  const finishCraft = (snapshot: CrystalReveal) => {
     if (finishLockRef.current) return
     finishLockRef.current = true
     const result = onFinish(snapshot.liquidSnapshot, snapshot.mixTenths, frame, ornamentPosition, glowPaint)
@@ -698,7 +708,13 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
       setNotice('마법석 이미지를 만들지 못했습니다. 다시 시도해 주세요.')
       return
     }
-    const snapshot = { liquidSnapshot, mixTenths: getMixTenths(currentMix) }
+    const finalMix = getMixTenths(currentMix)
+    if (!pendingRarityRef.current || pendingRarityRef.current.mixTenths !== finalMix) {
+      pendingRarityRef.current = { mixTenths: finalMix, rarity: runeBoard?.version === 9
+        ? rollMagicStoneRarity(finalMix, targetTenths, levelRef.current, getRuneConnectionScore(runeBoard))
+        : getMagicStoneRarity(finalMix, targetTenths, levelRef.current) }
+    }
+    const snapshot = { liquidSnapshot, mixTenths: finalMix, rarity: pendingRarityRef.current.rarity }
     const saved = onCrystalReveal(snapshot)
     if (!saved.ok) {
       setNotice(saved.reason === 'storage'
@@ -707,7 +723,6 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
       return
     }
     stopSound()
-    setAlreadyRevealed(false)
     setRevealSnapshot(snapshot)
   }
 
@@ -717,25 +732,23 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
       finishCraft(revealSnapshot)
       return
     }
-    setFramePreview(revealSnapshot)
-    setRevealSnapshot(null)
-    setAlreadyRevealed(true)
+    setCustomizationStarted(true)
+    setIsCustomizing(true)
     setFrameStep(hasPowder ? 'powder' : 'ornament')
   }
 
   const closeFrame = () => {
-    if (!framePreview) return
-    setRevealSnapshot(framePreview)
-    setFramePreview(null)
+    if (isOrnamentDragging || isPainting) return
+    setIsCustomizing(false)
   }
 
   const confirmFrame = () => {
-    if (finishLockRef.current || !framePreview || isOrnamentDragging || isPainting) return
+    if (finishLockRef.current || !revealSnapshot || isOrnamentDragging || isPainting) return
     if (frameStep === 'powder' && runeBoard?.ornament) {
       setFrameStep('ornament')
       return
     }
-    finishCraft(framePreview)
+    finishCraft(revealSnapshot)
   }
 
   return (
@@ -781,7 +794,9 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
               <div className="absolute -inset-y-[2px] rounded-full border border-[#fff0b8]/80 bg-[#f7d888]/65 shadow-[0_0_10px_rgba(255,215,132,0.65)]" style={{ left: `${goalStart / 10}%`, width: `${(goalEnd - goalStart) / 10}%` }} />
               <div className="absolute top-1/2 h-6 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#8b6742] bg-[#fff8dd] shadow-[0_0_8px_rgba(255,245,204,0.9)]" style={{ left: `${mixTenths / 10}%` }} />
             </div>
-            <div className="mt-2 text-center text-[12px] text-[#e9d8b6]/75">빛나는 구간에서 손을 떼 보세요</div>
+            <div className="mt-2 text-center text-[12px] text-[#e9d8b6]/75" aria-live="polite">
+              {runeBoard?.version === 9 && canFinish && stirBonus !== 'common' ? `${SPIRIT_RARITY_TOKENS[stirBonus].ko} 확률 상승 (+5%p)` : '빛나는 구간에서 손을 떼 보세요'}
+            </div>
           </div>
 
           {preview && (
@@ -800,22 +815,20 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
       {revealSnapshot && crystalSeed !== undefined && (
         <CrystalAwakening materialIds={materialIds} ratios={ratios}
           modifierMaterialId={runeBoard?.leaderId ?? materialIds[0]} liquidSnapshot={revealSnapshot.liquidSnapshot}
-          crystalSeed={crystalSeed} frame={frame} initiallyRevealed={alreadyRevealed}
-          hasCustomization={hasPowder || Boolean(runeBoard?.ornament)} onContinue={continueAfterReveal} />
-      )}
-
-      {framePreview && (
-        <div className="frame-picker-overlay" role="dialog" aria-modal="true" aria-labelledby="craft-frame-title"
-          onKeyDown={(event) => { if (event.key === 'Escape') closeFrame() }}>
-          <div className="frame-picker-panel">
-            <div className="frame-picker-content">
-              <h2 id="craft-frame-title" className="frame-picker-title">{frameStep === 'ornament' ? '빛 효과 위치 선택' : '가루 바르기'}</h2>
-              <button type="button" className="frame-picker-close" aria-label="꾸미기 닫기" onClick={closeFrame}>×</button>
+          crystalSeed={crystalSeed} frame={frame} name={confirmedName ?? preview?.candidateNames[0] ?? '마법석'}
+          rarity={revealSnapshot.rarity ?? getMagicStoneRarity(revealSnapshot.mixTenths, targetTenths, level)}
+          initiallyRevealed={false}
+          mixTenths={revealSnapshot.mixTenths} targetTenths={targetTenths} onContinue={continueAfterReveal}
+          previewRuneBoard={customizationStarted ? runeBoard : undefined}
+          previewPaint={customizationStarted ? glowPaint : null} ornamentPosition={ornamentPosition}
+          customization={isCustomizing ? (
+           <div className="frame-picker-content" onKeyDown={(event) => { if (event.key === 'Escape') closeFrame() }}>
+             <h3 className="frame-picker-title">{frameStep === 'ornament' ? '빛 효과 위치 선택' : '가루 바르기'}</h3>
               {frameStep === 'ornament' && runeBoard?.ornament ? <OrnamentPositionPicker materialIds={materialIds}
-                modifierMaterialId={runeBoard.leaderId ?? materialIds[0]} craftRatios={ratios} liquidSnapshot={framePreview.liquidSnapshot}
+               modifierMaterialId={runeBoard.leaderId ?? materialIds[0]} craftRatios={ratios} liquidSnapshot={revealSnapshot.liquidSnapshot}
                 runeBoard={runeBoard} glowType={glowPaint?.type} glowPoints={glowPaint?.points} frame={frame} crystalSeed={crystalSeed} position={ornamentPosition} onChange={setOrnamentPosition}
                 onDraggingChange={setIsOrnamentDragging} /> : frameStep === 'powder' ? <StonePowderPainter materialIds={materialIds}
-                modifierMaterialId={runeBoard?.leaderId ?? materialIds[0]} craftRatios={ratios} liquidSnapshot={framePreview.liquidSnapshot}
+               modifierMaterialId={runeBoard?.leaderId ?? materialIds[0]} craftRatios={ratios} liquidSnapshot={revealSnapshot.liquidSnapshot}
                 runeBoard={runeBoard} frame={frame} crystalSeed={crystalSeed} paint={glowPaint} capacity={powderCapacity} onDraggingChange={setIsPainting}
                 onChange={next => {
                   if (onGlowPaintChange && !onGlowPaintChange(next)) return false
@@ -823,10 +836,10 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
                   return true
                 }} /> : null}
               {frameStep === 'ornament' && hasPowder && <button type="button" className="frame-picker-back" onClick={() => setFrameStep('powder')}>가루 다시 바르기</button>}
-              <button type="button" onClick={confirmFrame} disabled={isOrnamentDragging || isPainting} className="frame-picker-confirm" style={{ backgroundImage: `url("${a('assets/particle/btn_bg_purple.png')}")` }}>{frameStep === 'powder' && runeBoard?.ornament ? '빛 효과 위치 정하기' : '완성하기'}</button>
+              <button type="button" onClick={confirmFrame} disabled={isOrnamentDragging || isPainting} className="frame-picker-confirm">{frameStep === 'powder' && runeBoard?.ornament ? '빛 효과 위치 정하기' : '완성하기'}</button>
+              <button type="button" className="frame-picker-back" disabled={isOrnamentDragging || isPainting} onClick={closeFrame}>완료 화면으로</button>
             </div>
-          </div>
-        </div>
+           ) : undefined} />
       )}
 
       {notice && (

@@ -1,4 +1,4 @@
-import { RUNE_SHAPES, runeCells } from './runeBoard'
+import { getRuneContacts, RUNE_SHAPES, runeCells } from './runeBoard'
 import type { RuneLeaderShape, RunePlacement, RunePoint } from './runeBoard'
 
 const cellsTouch = (first: RunePoint[], second: RunePoint[]) =>
@@ -24,12 +24,12 @@ export function getRuneConnectionScore(board: unknown): 0 | 1 | 2 {
     || !('size' in board) || !Number.isSafeInteger(board.size) || (board.size as number) < 1) return 0
 
   const version = 'version' in board ? board.version : undefined
-  if (version !== undefined && version !== 2 && version !== 3 && version !== 4 && version !== 5 && version !== 6 && version !== 7) return 0
+  if (version !== undefined && version !== 2 && version !== 3 && version !== 4 && version !== 5 && version !== 6 && version !== 7 && version !== 8 && version !== 9) return 0
   const leaderId = version === undefined ? undefined : 'leaderId' in board ? board.leaderId : undefined
   if (version !== undefined && (typeof leaderId !== 'string' || !leaderId)) return 0
-  const secondaryId = version === 7 && 'secondaryId' in board ? board.secondaryId : undefined
-  if (version === 7 && (typeof secondaryId !== 'string' || !secondaryId || secondaryId === leaderId)) return 0
-  const leaderShape = version === 4 || version === 5 || version === 6 || version === 7 ? ('leaderShape' in board ? board.leaderShape : undefined) : 'corner'
+  const secondaryId = (version === 7 || version === 8 || version === 9) && 'secondaryId' in board ? board.secondaryId : undefined
+  if ((version === 7 || version === 8 || version === 9) && (typeof secondaryId !== 'string' || !secondaryId || secondaryId === leaderId)) return 0
+  const leaderShape = version === 4 || version === 5 || version === 6 || version === 7 || version === 8 || version === 9 ? ('leaderShape' in board ? board.leaderShape : undefined) : 'corner'
   if (leaderShape !== 'corner' && leaderShape !== 'line') return 0
 
   const ids = new Set<string>()
@@ -53,6 +53,10 @@ export function getRuneConnectionScore(board: unknown): 0 | 1 | 2 {
   }
   if (leaderId && pieces.length === 3 && (!ids.has(leaderId as string) || (secondaryId && !ids.has(secondaryId as string)))) return 0
 
+  if (version === 9 && typeof leaderId === 'string') {
+    const contacts = getRuneContacts(board.placements as RunePlacement[], leaderId, leaderShape, secondaryId as string | undefined)
+    return contacts.corners.length ? 2 : contacts.pairs.length ? 1 : 0
+  }
   let edges = 0
   for (let i = 0; i < pieces.length; i += 1) {
     for (let j = i + 1; j < pieces.length; j += 1) {

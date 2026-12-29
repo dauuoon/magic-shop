@@ -172,7 +172,7 @@ export default function StonePowderPainter({ materialIds, modifierMaterialId, cr
     </div>
     <div className="stone-powder-amount">
       <div className="stone-powder-meter-wrap">
-        <span>남은 가루 {remaining}% / 획득 {limit}%</span>
+        <span>남은 가루 {remaining}% / 획득 {powderLimit}%</span>
         <div className="stone-powder-meter" role="meter" aria-label="남은 가루" aria-valuemin={0} aria-valuemax={100} aria-valuenow={remaining}>
           <span style={{ width: `${remaining}%` }} />
         </div>

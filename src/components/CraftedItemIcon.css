@@ -323,6 +323,8 @@
 .crystal-faceted.is-animated .faceted-color-layer-second { animation: faceted-refraction-second 3s ease-in-out infinite alternate; }
 .crystal-faceted.is-animated .faceted-speck { animation: faceted-sparkle-light 2s ease-in-out infinite alternate; }
 .crystal-faceted.is-rocking .faceted-face-reflection { animation: faceted-face-shine 3s ease-in-out infinite alternate; }
+.crystal-faceted:not(.is-rocking) .faceted-face-reflections { animation: faceted-common-shine 3s ease-in-out infinite alternate; }
+.crystal-faceted:not(.is-rocking) .faceted-face-reflection { opacity: .4; }
 .crystal-faceted .faceted-facet-lines { filter: drop-shadow(0 0 1px rgba(255,255,255,.5)); }
 .crystal-faceted.is-animated .faceted-facet-lines { animation: faceted-facet-light 3s ease-in-out infinite alternate; }
 .crystal-faceted.is-animated .faceted-gloss { animation: faceted-gloss-light 3s ease-in-out infinite alternate; }
@@ -332,13 +334,14 @@
 @keyframes faceted-refraction-second { from { translate: 0 0; opacity: 1; } to { translate: -4% 4%; opacity: .75; } }
 @keyframes faceted-sparkle-light { from { opacity: var(--sparkle-low); } to { opacity: var(--sparkle-high); } }
 @keyframes faceted-face-shine { from { opacity: var(--facet-start); } to { opacity: var(--facet-end); } }
+@keyframes faceted-common-shine { from { opacity: .35; } to { opacity: 1; } }
 @keyframes faceted-facet-light { from { opacity: .35; } to { opacity: 1; } }
 @keyframes faceted-gloss-light { from { opacity: .15; } to { opacity: .4; } }
 @keyframes faceted-glass-light { from { opacity: .65; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
   .crystal-faceted.is-rocking, .stone-glitter.is-rocking,
   .crystal-faceted.is-animated .faceted-color-layer, .crystal-faceted.is-animated .faceted-speck,
-  .crystal-faceted.is-rocking .faceted-face-reflection, .crystal-faceted.is-animated .faceted-facet-lines, .crystal-faceted.is-animated .faceted-gloss,
+  .crystal-faceted.is-rocking .faceted-face-reflection, .crystal-faceted:not(.is-rocking) .faceted-face-reflections, .crystal-faceted.is-animated .faceted-facet-lines, .crystal-faceted.is-animated .faceted-gloss,
   .crystal-faceted.is-animated .faceted-glass-light { animation: none; }
 }
 .crafted-item-icon.is-crystal .stone-engraving { inset: 0; clip-path: var(--crystal-outline); }
@@ -346,7 +349,7 @@
 .crystal-sweep { opacity: 0; }
 .crystal-sparkle { opacity: .8; }
 .crystal-colored-rim { opacity: .7; filter: blur(2px); }
-.crystal-stone.is-animated .crystal-sweep { animation: crystal-shimmer 4s ease-in-out infinite; }
+.crystal-stone:not(.crystal-faceted) .crystal-sweep { animation: crystal-shimmer 4s ease-in-out infinite; }
 .crystal-stone.is-animated .crystal-sparkle { animation: crystal-twinkle 2.8s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
 .crystal-stone.is-animated .crystal-dust { animation: crystal-dust-drift 4.5s ease-in-out infinite alternate; }
 .crystal-stone.is-animated .crystal-dust-1 { animation-delay: -1.5s; }
@@ -357,6 +360,6 @@
 @keyframes crystal-dust-drift { 0% { opacity: .45; translate: 0 1px; } 100% { opacity: 1; translate: 0 -1px; } }
 @keyframes crystal-rim-breathe { 0%, 100% { opacity: .55; } 50% { opacity: .9; } }
 @media (prefers-reduced-motion: reduce) {
-  .crystal-stone.is-animated .crystal-sweep, .crystal-stone.is-animated .crystal-sparkle,
+  .crystal-stone:not(.crystal-faceted) .crystal-sweep, .crystal-stone.is-animated .crystal-sparkle,
   .crystal-stone.is-animated .crystal-dust, .crystal-stone.is-animated .crystal-colored-rim { animation: none; }
 }

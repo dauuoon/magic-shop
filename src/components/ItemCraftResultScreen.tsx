@@ -33,13 +33,12 @@ function CrystalFormation({ item, seed, duration }: { item: CraftedItemDef; seed
   } as CSSProperties
   return <div aria-hidden className={`crystal-forming is-${item.rarity ?? 'common'}`} style={style}>
     <span className="crystal-forming-aura" />
-    {facets.map((points, index) => <span key={index} className="crystal-forming-body"
-      style={{ clipPath: `polygon(${points.map(([x, y]) => `${x}% ${y}%`).join(', ')})`, '--facet-delay': `${duration * (.05 + index * .075)}ms` } as CSSProperties}>
+    <span className="crystal-forming-body">
       <CraftedItemIcon materialIds={item.craftedMaterialIds} modifierMaterialId={item.modifierMaterialId}
         craftRatios={item.craftRatios} liquidSnapshot={item.liquidSnapshot} crystalSeed={item.crystalSeed} frame={item.frame}
         ornamentPosition={item.ornamentPosition} runeBoard={item.runeBoard} glowType={item.glowType}
         glowPoints={item.glowPoints} className="h-full w-full" />
-    </span>)}
+    </span>
     <svg viewBox="0 0 100 100" className="crystal-forming-facets">
       <defs><linearGradient id={gradient} x1="0%" y1="0%" x2="100%" y2="100%">
         <stop offset="0%" stopColor={color} stopOpacity=".4" />
@@ -73,6 +72,8 @@ export default function ItemCraftResultScreen() {
   const item = [...ITEMS, ...Object.values(craftedItems)].find((entry) => entry.id === craftResult?.craftedItemId)
   const isCrystal = Boolean(item && isCraftedItem(item) && item.crystalSeed !== undefined)
   const isChapterOneDeliveryResult = Boolean(item && chapterOne.phase === 'delivery' && chapterOne.craftedItemId === item.id)
+  const appraisalRarity = item && isCraftedItem(item) && !isChapterOneDeliveryResult
+    ? SPIRIT_RARITY_TOKENS[item.rarity ?? 'common'] : undefined
   const hasPour = Boolean(item && isCraftedItem(item) && item.liquidSnapshot && item.crystalSeed === undefined)
   const formationDuration = item && isCraftedItem(item) && item.crystalSeed !== undefined
     ? FORMATION_DURATION[item.rarity ?? 'common'] : 2000
@@ -173,7 +174,7 @@ export default function ItemCraftResultScreen() {
               animate={{ opacity: 1, scale: 1, y: 0 }}
               transition={reducedMotion ? { duration: 0 } : isCrystal
                 ? { duration: .18 } : { type: 'spring', stiffness: 220, damping: 18 }}
-              className={`flex h-[196px] w-[196px] items-center justify-center rounded-full ${isCrystal
+              className={`flex ${isCrystal && isRevealed ? 'h-[220px] w-[220px]' : 'h-[196px] w-[196px]'} items-center justify-center rounded-full ${isCrystal
                 ? isRevealed ? 'crystal-reveal' : 'relative'
                 : 'border border-[#f2d18a]/30 bg-[radial-gradient(circle,rgba(242,209,138,0.22),rgba(10,12,30,0.45)_68%)] shadow-[0_0_48px_rgba(242,209,138,0.18)]'}`}
             >
@@ -197,7 +198,7 @@ export default function ItemCraftResultScreen() {
                     glowPoints={item.glowPoints}
                     animateGlow
                     animateReveal
-                    className={isCrystal ? 'h-[184px] w-[184px]' : 'h-[144px] w-[144px]'}
+                    className={isCrystal ? 'h-[210px] w-[210px]' : 'h-[144px] w-[144px]'}
                   />
                 </>
               ) : (
@@ -206,12 +207,15 @@ export default function ItemCraftResultScreen() {
             </motion.div>
             <h1 className={`mt-7 text-[28px] font-bold tracking-wide text-[#f5dfb6] ${!isRevealed ? 'invisible' : ''}`}
               style={isCraftedItem(item) ? { color: SPIRIT_RARITY_TOKENS[item.rarity ?? 'common'].mainColor } : undefined}>{item.name}</h1>
+            <p className={`mt-2 text-[14px] text-white/55 ${!isRevealed ? 'invisible' : ''}`}>
+              {isCraftedItem(item) && item.rarity && <span style={{ color: SPIRIT_RARITY_TOKENS[item.rarity].mainColor }}>{SPIRIT_RARITY_TOKENS[item.rarity].ko}</span>}
+              {isCraftedItem(item) && item.rarity && materialNames?.length ? ' · ' : null}{materialNames?.join(' · ')}
+            </p>
             {isCraftedItem(item) && item.rarity && item.mixTenths !== undefined && item.targetMixTenths !== undefined && (
-              <p className={`mt-2 text-[14px] ${!isRevealed ? 'invisible' : ''}`} style={{ color: SPIRIT_RARITY_TOKENS[item.rarity].mainColor }}>
-                {SPIRIT_RARITY_TOKENS[item.rarity].ko} · 혼합률 {(item.mixTenths / 10).toFixed(1)}% · 목표 {(item.targetMixTenths / 10).toFixed(1)}%
+              <p className={`mt-2 text-[12px] text-white/55 ${!isRevealed ? 'invisible' : ''}`}>
+                혼합률 {(item.mixTenths / 10).toFixed(1)}% · 목표 {(item.targetMixTenths / 10).toFixed(1)}%
               </p>
             )}
-            <p className={`mt-2 text-[12px] text-white/55 ${!isRevealed ? 'invisible' : ''}`}>{materialNames?.join(' · ')}</p>
             {isCraftedItem(item) && item.crystalSeed === undefined && item.runeBoard && <p className="mt-2 text-[13px] text-[#f4d395]">세공 효과 · {formatRuneEffects(item.runeBoard)}</p>}
           </>
         ) : (
@@ -229,6 +233,7 @@ export default function ItemCraftResultScreen() {
             disabled={!isChapterOneDeliveryResult && !saleUnlocked}
             onClick={() => navigate(isChapterOneDeliveryResult ? 'main' : 'sale')}
             className="h-[54px] rounded-xl border border-[#e4cda1]/45 bg-[rgba(132,99,56,0.78)] text-[15px] font-bold text-[#fff1d2] shadow-[0_8px_24px_rgba(0,0,0,0.28)] disabled:opacity-40"
+            style={appraisalRarity ? { backgroundColor: appraisalRarity.mainColor, borderColor: appraisalRarity.borderColor, color: '#201928' } : undefined}
           >
             {isChapterOneDeliveryResult ? '로웬에게 가기' : '감정하러가기'}
           </button>

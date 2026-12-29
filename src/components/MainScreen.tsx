@@ -564,16 +564,19 @@ export default function MainScreen() {
 
         {/* 솥 (가운데, 최상단) - 래퍼로 위치 고정하여 클릭 시 이동 버그 방지 */}
         {getMainLayer('craft') && <div style={getLayerStyle(getMainLayer('craft')!, sceneDesignWidth)} className="absolute" data-tutorial-target="workshop">
-          <motion.button
+          <button
             type="button"
             aria-label="솥"
-            whileTap={getMainLayer('craft')?.effect === 'none' ? undefined : { scale: 0.9, y: 2 }}
             className="relative block h-full w-full cursor-pointer overflow-visible"
             onPointerDown={() => setPressedLayerId('craft')}
             onPointerUp={() => setPressedLayerId(null)}
             onPointerLeave={() => setPressedLayerId(null)}
+            onPointerCancel={() => setPressedLayerId(null)}
             onClick={() => activateLayer(getMainLayer('craft'), 'craft')}
           >
+            <span aria-hidden className="absolute -inset-2" />
+            <motion.span className="pointer-events-none block h-full w-full"
+              animate={pressedLayerId === 'craft' && getMainLayer('craft')?.effect !== 'none' ? { scale: 0.9, y: 2 } : { scale: 1, y: 0 }}>
             <Wiggly strength="pot" className="h-full">
               <span
                 aria-hidden
@@ -602,7 +605,8 @@ export default function MainScreen() {
                 </div>
               </div>
             </Wiggly>
-          </motion.button>
+            </motion.span>
+          </button>
         </div>}
         {mainPage?.layers.filter(layer => !layer.sourceSelector && !['exchange', 'expedition', 'craft'].includes(layer.id) && Boolean(getLayerImage(layer))).map(layer => (
           <motion.button key={layer.id} type="button" aria-label={layer.name} style={getLayerStyle(layer, sceneDesignWidth)} className="absolute overflow-hidden p-0" whileTap={layer.effect === 'none' ? undefined : { scale: 0.94 }} onClick={() => layer.destinationPageId && setCustomPageId(layer.destinationPageId)}>

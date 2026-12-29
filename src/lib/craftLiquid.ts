@@ -117,14 +117,14 @@ export class CraftLiquid {
 
   private initializeBoard(ratios: CraftRatios, board: RuneBoard, materialIds: readonly string[]) {
     const leaderShape = getBoardLeaderShape(board)
-    const occupied = board.placements.flatMap(piece => runeCells(piece, board.leaderId, leaderShape))
+    const occupied = board.placements.flatMap(piece => runeCells(piece, board.leaderId, leaderShape, board.secondaryId))
     const offset = board.version === 2 ? [0, 1].map(axis =>
       (board.size - 1 - Math.min(...occupied.map(point => point[axis])) - Math.max(...occupied.map(point => point[axis]))) / 2) : [0, 0]
     const coordinate = (value: number, axis: number) => (0.1 + 0.8 * (value + offset[axis] + 0.5) / board.size) * (SIZE - 1)
     const pigments = materialIds.map(id => {
       const piece = board.placements.find(entry => entry.materialId === id)
       if (!piece) throw new Error(`배치된 재료를 찾을 수 없습니다: ${id}`)
-      return runeCells(piece, board.leaderId, leaderShape).map(([x, y]) => [coordinate(x, 0), coordinate(y, 1)])
+      return runeCells(piece, board.leaderId, leaderShape, board.secondaryId).map(([x, y]) => [coordinate(x, 0), coordinate(y, 1)])
     })
     for (let y = 0; y < SIZE; y += 1) {
       for (let x = 0; x < SIZE; x += 1) {

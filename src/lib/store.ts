@@ -35,7 +35,7 @@ import { parseBagLayout } from './stoneBagPhysics'
 import type { BagLayout } from './stoneBagPhysics'
 import { isOrnamentPosition } from '../data/stoneOrnaments'
 import type { OrnamentPosition } from '../data/stoneOrnaments'
-import { isGlowType, LEGACY_GLOW_POINTS, parseGlowPaint } from '../data/glowPowder'
+import { getGlowPowderPointLimit, isGlowType, LEGACY_GLOW_POINTS, parseGlowPaint } from '../data/glowPowder'
 import type { GlowPaint } from '../data/glowPowder'
 import { APPRAISER_RELATIONSHIP_SETTINGS, createAppraiserRelationships, discoverAppraiserPreference, discoverBidderPreferences, getAppraiserHeartCount, getRelationshipStage, hasUnreadPreferences, parseAppraiserRelationships } from '../data/appraiserRelationships'
 import type { AppraiserRelationships, PreferenceDiscovery } from '../data/appraiserRelationships'
@@ -2651,6 +2651,15 @@ const useAppStore = create<AppState>((set, get) => ({
       return { ok: false, reason: 'invalidSelection' }
     }
     const state = get()
+    const previousReveal = state.craftDraft?.puzzle.connections && state.craftDraft.crystalReveal
+    if (parsed && previousReveal && (
+      parsed.crystalReveal?.rarity !== previousReveal.rarity
+      || parsed.crystalReveal?.mixTenths !== previousReveal.mixTenths
+      || parsed.crystalReveal?.liquidSnapshot !== previousReveal.liquidSnapshot
+    )) {
+      console.error('이미 공개한 마법석의 결과는 변경할 수 없습니다.')
+      return { ok: false, reason: 'invalidSelection' }
+    }
     const previousPuzzle = state.craftDraft?.puzzle
     if (parsed && previousPuzzle && parsed.puzzle.openCells.some(point =>
       !previousPuzzle.openCells.some(open => open[0] === point[0] && open[1] === point[1]))) {
@@ -3030,17 +3039,19 @@ const useAppStore = create<AppState>((set, get) => ({
     const parsedBoard = runeBoard ? parseCraftRuneBoard(runeBoard, materialIds, modifierId) : null
     if (materialIds.length !== 3 || distinctMaterials.size !== 3 || !isValidCraftRatios(ratios) || materialIds.some((id) => !CRAFTING_MATERIALS.some((material) => material.id === id))
       || !isValidLiquidSnapshot(liquidSnapshot) || !isStoneFrame(frame) || !Number.isInteger(mixTenths) || mixTenths < 0 || mixTenths > 1000 || !isMagicStoneTarget(targetTenths)
-      || (parsedBoard?.version !== 3 && parsedBoard?.version !== 4 && parsedBoard?.version !== 5 && parsedBoard?.version !== 6 && parsedBoard?.version !== 7 && parsedBoard?.version !== 8)
+      || (parsedBoard?.version !== 3 && parsedBoard?.version !== 4 && parsedBoard?.version !== 5 && parsedBoard?.version !== 6 && parsedBoard?.version !== 7 && parsedBoard?.version !== 8 && parsedBoard?.version !== 9)
       || (parsedBoard?.version === 7 && parsedBoard.frameMark?.frame !== frame)
       || (ornamentPosition !== undefined && (!isOrnamentPosition(ornamentPosition) || !parsedBoard?.ornament))
       || (glowPaint !== null && !parseGlowPaint(glowPaint))
-      || (glowPaint !== null && parsedBoard?.powderMark && glowPaint.points.length > (parsedBoard.powderAmount ?? 0))
+      || (glowPaint !== null && parsedBoard?.version === 9 && glowPaint.points.length > getGlowPowderPointLimit(parsedBoard.powderAmount ?? 0))
+      || (glowPaint !== null && parsedBoard?.version !== 9 && parsedBoard?.powderMark && glowPaint.points.length > (parsedBoard.powderAmount ?? 0))
       || !Object.prototype.hasOwnProperty.call(MAGIC_STONE_TARGETS, modifierId)) {
       return { ok: false, reason: 'invalidSelection' }
     }
 
     const state = get()
     const draft = state.craftDraft
+    if (parsedBoard?.version === 9 && !draft?.crystalReveal?.rarity) return { ok: false, reason: 'invalidSelection' }
     const secondaryId = draft ? getSecondPriorityMaterialId(draft.materialIds, draft.ratios, draft.modifierId) : undefined
     if (draft && (materialIds.some((id, index) => id !== draft.materialIds[index])
       || ratios.some((ratio, index) => ratio !== draft.ratios[index]) || targetTenths !== draft.targetTenths || (draft.puzzle.frameMark && draft.puzzle.frameMark.frame !== frame)
@@ -3059,7 +3070,7 @@ const useAppStore = create<AppState>((set, get) => ({
     let sequence = 1
     while (state.craftedItems[`${recipeItem.id}_${sequence}`] || state.inventory[`${recipeItem.id}_${sequence}`]) sequence += 1
     const targetMixTenths = targetTenths
-    const rarity = getMagicStoneRarity(mixTenths, targetMixTenths, state.level)
+    const rarity = draft?.crystalReveal?.rarity ?? getMagicStoneRarity(mixTenths, targetMixTenths, state.level)
     const craftedItem = { ...recipeItem, id: `${recipeItem.id}_${sequence}`, liquidSnapshot, frame, crystalSeed: draft?.crystalSeed ?? createCrystalSeed(), mixTenths, targetMixTenths, rarity,
       glowType: glowPaint?.type ?? null, ...(glowPaint ? { glowPoints: glowPaint.points } : {}),
       connectionScore: getRuneConnectionScore(parsedBoard), ...(parsedBoard ? { runeBoard: parsedBoard.version === 8 && parsedBoard.ornament ? { ...parsedBoard, ornamentStyle: 'light' as const } : parsedBoard } : {}), ...(ornamentPosition ? { ornamentPosition } : {}) }

@@ -187,6 +187,17 @@ body:has(.craft-stir-screen) .dev-remote-editor {
 .rune-ornament.is-blooming { animation: rune-ornament-bloom 650ms ease-out; }
 .rune-powder { position: absolute; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; width: var(--rune-cell); height: var(--rune-cell); pointer-events: none; opacity: .5; color: #e2d4ff; font-size: 11px; font-weight: 700; text-shadow: 0 1px 3px #24152e; }
 .rune-powder.is-covered { opacity: 1; color: #fff; }
+.rune-connection-marker::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  width: 68%;
+  aspect-ratio: 1;
+  border: 1px solid #e4d2ff88;
+  border-radius: 50%;
+  background: #21172ddd;
+  box-shadow: 0 2px 6px #100a1a99;
+}
 .rune-powder-image { width: 70%; height: 45%; }
 @keyframes rune-ornament-bloom { 0% { filter: brightness(1.9); } 100% { filter: brightness(1); } }
 @media (prefers-reduced-motion: reduce) { .rune-ornament.is-blooming { animation: none; } }

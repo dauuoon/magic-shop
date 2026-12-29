@@ -38,7 +38,7 @@
   height: 184px;
   pointer-events: none;
 }
-.crystal-forming-body { animation: formation-facet-reveal calc(var(--formation-duration) * .28) ease-out var(--facet-delay) both; }
+.crystal-forming-body { animation: formation-facet-reveal calc(var(--formation-duration) * .9) ease-out both; }
 .crystal-forming-facets polygon { animation: formation-facet-light calc(var(--formation-duration) * .28) ease-out var(--facet-delay) both; }
 .crystal-forming-flash {
   inset: -25%;

@@ -10,7 +10,7 @@ import type { StoneOrnament } from '../data/stoneOrnaments'
 import StoneLightSymbol from './StoneLightSymbol'
 import { getNewRuneConnections, getRuneConnectionScore } from '../lib/runeConnectionScore'
 import { playCoinSound } from '../lib/coinSound'
-import type { RuneBoard, RuneFrameMark, RuneLeaderShape, RuneMark, RuneOrnamentMark, RunePowderMark, RunePlacement, RunePoint } from '../lib/runeBoard'
+import type { RuneBoard, RuneConnections, RuneFrameMark, RuneLeaderShape, RuneMark, RuneOrnamentMark, RunePowderMark, RunePlacement, RunePoint } from '../lib/runeBoard'
 import RuneBlock from './RuneBlock'
 import CraftActionButton from './CraftActionButton'
 import TopBar from './TopBar'
@@ -31,6 +31,7 @@ type Props = {
   ornamentExtra?: RuneOrnamentMark
   selectedOrnament?: StoneOrnament
   powder?: RunePowderMark | null
+  connections?: RuneConnections
   onRemoveBlockedCell?: (point: RunePoint) => { ok: true } | { ok: false; reason: 'insufficientCoins' | 'storage' | 'invalidSelection' }
   onPlacementsChange?: (placements: RunePlacement[]) => boolean
   onOrnamentChoiceChange?: (kind: StoneOrnament) => boolean
@@ -126,7 +127,7 @@ export function findRuneDropPlacement(
   return best
 }
 
-export default function RuneBoardScreen({ materialIds, ratios, modifierId, secondaryId, leaderShape: selectedShape, openCells, marks, frameMark, initialBoard, size = 3, ornament, ornamentExtra, selectedOrnament, powder, onRemoveBlockedCell, onPlacementsChange, onOrnamentChoiceChange, onBack, onContinue }: Props) {
+export default function RuneBoardScreen({ materialIds, ratios, modifierId, secondaryId, leaderShape: selectedShape, openCells, marks, frameMark, initialBoard, size = 3, ornament, ornamentExtra, selectedOrnament, powder, connections, onRemoveBlockedCell, onPlacementsChange, onOrnamentChoiceChange, onBack, onContinue }: Props) {
   const leaderShape = initialBoard ? getBoardLeaderShape(initialBoard) ?? selectedShape : selectedShape
   const secondaryMaterialId = initialBoard?.secondaryId ?? secondaryId
   const cellsOf = (piece: RunePlacement) => runeCells(piece, modifierId, leaderShape, secondaryMaterialId)
@@ -149,7 +150,7 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, secon
   const removalSequenceRef = useRef(0)
   const connectionSequenceRef = useRef(0)
   const dragRef = useRef<{ id: number; x: number; y: number; moved: boolean; visual: DragVisual | null; onTap: () => void } | null>(null)
-  const puzzle = { size, openCells, marks: [] as [], ornament: ornament ?? null, ...(ornamentExtra ? { ornamentExtra } : {}), ...(powder !== undefined ? { powder } : {}) }
+  const puzzle = { size, openCells, marks: [] as [], ornament: ornament ?? null, ...(ornamentExtra ? { ornamentExtra } : {}), ...(powder !== undefined ? { powder } : {}), ...(connections ? { connections } : {}) }
   const ornaments = [ornament, ornamentExtra].filter((mark): mark is RuneOrnamentMark => Boolean(mark))
   const coveredOrnaments = getCoveredOrnaments(placements, modifierId, leaderShape, puzzle, secondaryMaterialId)
   const board = evaluateCraftBoard(placements, modifierId, leaderShape, puzzle, secondaryMaterialId, ornamentChoice)
@@ -419,6 +420,14 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, secon
                   </span>
                 )
               })}
+              {connections?.light && <span key={`${connections.light.ids.join('-')}-${connections.light.kind}`} className="rune-ornament rune-connection-marker is-covered is-blooming" aria-hidden style={{
+                left: `calc(${connections.light.position[0]} * (var(--rune-cell) + var(--rune-gap)))`,
+                top: `calc(${connections.light.position[1]} * (var(--rune-cell) + var(--rune-gap)))`,
+              }}><StoneLightSymbol kind={connections.light.kind} className="rune-ornament-light" /></span>}
+              {connections?.powder && <span className="rune-powder rune-connection-marker is-covered" aria-hidden style={{
+                left: `calc(${connections.powder.position[0]} * (var(--rune-cell) + var(--rune-gap)))`,
+                top: `calc(${connections.powder.position[1]} * (var(--rune-cell) + var(--rune-gap)))`,
+              }}>✦<span>{connections.powder.amount}%</span></span>}
               {ornaments.map(mark => {
                 const piece = placements.find(item => cellsOf(item).some(cell => same(cell, mark.position)))
                 const covered = Boolean(piece && dragVisual?.materialId !== piece.materialId)
@@ -503,11 +512,12 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, secon
         <div className="rune-footer">
           <div className="rune-message" role="status">
             <div className="rune-status-line">
-              효과: {ornaments.length
+              {connections ? <>효과: {connections.light ? STONE_LIGHT_EFFECTS[connections.light.kind].name : '없음'}
+                {' · '}가루: {connections.powder ? `${connections.powder.amount}%` : '없음'} · 연결 ({getRuneConnectionScore(board)}점)</> : <>효과: {ornaments.length
                 ? ornaments.map((mark, index) => <span key={mark.kind}>{index > 0 && ' · '}<strong>{STONE_LIGHT_EFFECTS[mark.kind].name}</strong> {coveredOrnaments.some(entry => entry.kind === mark.kind) ? '획득' : '미획득'}</span>)
                 : '빛 효과 없음'}, {powder
                 ? <><strong>가루 {powder.amount}%</strong> {powderCovered ? '획득' : '미획득'}</>
-                : '가루 없음'} · 연결 ({getRuneConnectionScore(board)}점)
+                : '가루 없음'} · 연결 ({getRuneConnectionScore(board)}점)</>}
             </div>
             {message && <div>{message}</div>}
           </div>
