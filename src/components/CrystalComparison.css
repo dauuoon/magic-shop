@@ -1,0 +1,28 @@
+.crystal-comparison {
+  min-height: 100dvh;
+  padding: clamp(20px, 5vw, 64px) 16px;
+  background: #171322;
+  color: #eee5db;
+  text-align: center;
+}
+.crystal-comparison h1 { margin: 0 0 10px; font-size: 22px; }
+.crystal-comparison p { margin: 4px 0; color: #bfb2c9; font-size: 13px; }
+.crystal-comparison-palettes { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 16px; }
+.crystal-comparison-palettes button { padding: 6px 12px; color: #eee5db; background: #272032; border: 1px solid #ffffff30; border-radius: 8px; }
+.crystal-comparison-palettes button[aria-pressed="true"] { border-color: #e1b5ff; background: #554061; }
+.crystal-comparison-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+  width: min(100%, 1120px);
+  margin: 32px auto 0;
+}
+.crystal-comparison-sample { display: flex; flex-direction: column; align-items: center; gap: 12px; min-width: 0; padding: 18px 4px; background: #272032; border: 1px solid #ffffff12; border-radius: 12px; }
+.crystal-comparison-number, .crystal-comparison-label { color: #b9aabc; font-size: 11px; }
+.crystal-comparison-large { width: min(100%, 144px); aspect-ratio: 1; }
+.crystal-comparison-small-wrap { display: grid; width: 64px; height: 64px; place-items: center; background: #1c1824; border-radius: 8px; }
+.crystal-comparison-small { width: 52px; height: 52px; }
+@media (max-width: 700px) {
+  .crystal-comparison-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 20px; }
+  .crystal-comparison-sample { gap: 8px; padding: 12px 4px; }
+}

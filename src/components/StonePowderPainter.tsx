@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent } from 'react'
 import { GLOW_POWDERS, getGlowPowderPointLimit, GLOW_POWDER_PERCENT_PER_POINT, isStoneSurface, MAX_GLOW_POINTS } from '../data/glowPowder'
 import type { GlowPaint, GlowPoint, GlowType } from '../data/glowPowder'
-import type { StoneFrame } from '../data/itemCrafting'
+import { isInsideCrystal } from '../data/crystal'
+import type { CraftRatios, StoneFrame } from '../data/itemCrafting'
 import type { RuneBoard } from '../lib/runeBoard'
 import CraftedItemIcon from './CraftedItemIcon'
 import StoneGlitter from './StoneGlitter'
@@ -13,16 +14,18 @@ const POWDER_POINT_SPACING = 24
 type Props = {
   materialIds: [string, string, string]
   modifierMaterialId: string
+  craftRatios?: CraftRatios
   liquidSnapshot: string
   runeBoard?: RuneBoard
   frame: StoneFrame
+  crystalSeed?: number
   paint: GlowPaint | null
   capacity: number
   onChange: (paint: GlowPaint | null) => boolean
   onDraggingChange: (dragging: boolean) => void
 }
 
-export default function StonePowderPainter({ materialIds, modifierMaterialId, liquidSnapshot, runeBoard, frame, paint, capacity, onChange, onDraggingChange }: Props) {
+export default function StonePowderPainter({ materialIds, modifierMaterialId, craftRatios, liquidSnapshot, runeBoard, frame, crystalSeed, paint, capacity, onChange, onDraggingChange }: Props) {
   const [selected, setSelected] = useState<GlowType | null>(paint?.type ?? null)
   const [working, setWorking] = useState<GlowPaint | null>(paint)
   const [message, setMessage] = useState('')
@@ -47,7 +50,8 @@ export default function StonePowderPainter({ materialIds, modifierMaterialId, li
     if (!rect?.width || !rect.height) return null
     const x = (clientX - rect.left) / rect.width
     const y = (clientY - rect.top) / rect.height
-    return isStoneSurface(x, y, frame) ? [Math.round(x * 1000), Math.round(y * 1000)] : null
+    return (crystalSeed === undefined ? isStoneSurface(x, y, frame) : isInsideCrystal(x, y, crystalSeed))
+      ? [Math.round(x * 1000), Math.round(y * 1000)] : null
   }
   const queuePaintPreview = (type: GlowType, points: GlowPoint[]) => {
     pendingPaintRef.current = { type, points: [...points] }
@@ -150,8 +154,8 @@ export default function StonePowderPainter({ materialIds, modifierMaterialId, li
   return <>
     <p className="stone-powder-help">{limit ? '가루를 고른 뒤 점선 안쪽을 문질러 반짝이를 발라 주세요.' : '획득한 가루가 없어요. 가루 없이 계속할 수 있어요.'}</p>
     <div ref={previewRef} className="frame-picker-preview stone-powder-preview">
-      <CraftedItemIcon materialIds={materialIds} modifierMaterialId={modifierMaterialId} liquidSnapshot={liquidSnapshot}
-        runeBoard={runeBoard ? { ...runeBoard, ornament: undefined } : undefined} glowType={working?.type} glowPoints={working?.points} animateGlow showPaintGuide frame={frame} className="h-full w-full" />
+      <CraftedItemIcon materialIds={materialIds} modifierMaterialId={modifierMaterialId} craftRatios={craftRatios} liquidSnapshot={liquidSnapshot}
+        runeBoard={runeBoard ? { ...runeBoard, ornament: undefined } : undefined} glowType={working?.type} glowPoints={working?.points} animateGlow showPaintGuide frame={frame} crystalSeed={crystalSeed} className="h-full w-full" />
       <div role="application" aria-label="마법석에 반짝이 가루 바르기" className={`stone-powder-surface${brush ? ' is-paintable' : ''}`}
         onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}
         onPointerLeave={() => { if (!dragRef.current) setBrush(null) }} />

@@ -48,6 +48,26 @@ async function withStore(seed, run, legacyExchange) {
   }
 }
 
+test('material appraisal replaces frame and engraving preferences and persists the bonus', async () => {
+  await withStore({ inventory: { [id(1)]: 1 }, craftedItems: { [id(1)]: stone(id(1)) } },
+    async ({ store, vite, reload, fail }) => {
+      const { getBidderPreferenceMatchCount, getAuctionBidderSpeech } = await vite.ssrLoadModule('/src/data/trade.ts')
+      assert.equal(store.getState().startStoneAppraisal(id(1)).ok, true)
+      assert.equal(store.getState().startStoneAppraisalClock(id(1)).ok, true)
+      assert.equal(store.getState().completeStoneAppraisal(id(1), 'frame').reason, 'invalidFeature')
+      assert.equal(store.getState().completeStoneAppraisal(id(1), 'engraving').reason, 'invalidFeature')
+      fail(true)
+      assert.equal(store.getState().completeStoneAppraisal(id(1), { feature: 'material', materialId: 'soil' }).reason, 'storage')
+      fail(false)
+      assert.equal(store.getState().completeStoneAppraisal(id(1), { feature: 'material', materialId: 'soil' }).ok, true)
+      assert.equal(store.getState().stoneAppraisals[id(1)].finalPrice, 95)
+      assert.ok(store.getState().appraiserRelationships.edwin.discoveredPreferenceIds.includes('material:soil'))
+      assert.equal((await reload()).store.getState().stoneAppraisals[id(1)].finalPrice, 95)
+      assert.equal(getBidderPreferenceMatchCount(store.getState().craftedItems[id(1)], 'square'), 1)
+      assert.match(getAuctionBidderSpeech(store.getState().craftedItems[id(1)], 'square', 0), /흙 재료/)
+    })
+})
+
 test('ticket reward displays its quantity without the former sentence', async () => {
   await withStore({}, async ({ vite }) => {
     const { default: Popup } = await vite.ssrLoadModule('/src/components/TicketRewardPopup.tsx')

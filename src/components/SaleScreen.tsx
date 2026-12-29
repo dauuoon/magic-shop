@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { STONE_FRAMES } from '../data/itemCrafting'
 import type { CraftedItemDef } from '../data/itemCrafting'
 import { BUYERS, getOwnedTradeStones, TRADE_SETTINGS } from '../data/trade'
 import type { AppraisalChoice, BuyerFeature, BuyerId, StoneAppraisal } from '../data/trade'
@@ -12,7 +11,8 @@ import { APPRAISER_INTRODUCTIONS } from '../data/appraiserConversations'
 import { getStoryUnlocks } from '../data/chapterTwo'
 import type { PreferenceDiscovery } from '../data/appraiserRelationships'
 import { RUNE_EFFECT_NAMES } from '../lib/runeBoard'
-import { getOrnamentFocus, STONE_ORNAMENTS } from '../data/stoneOrnaments'
+import { getOrnamentAnchor, getOrnamentFocus, getOrnamentName, STONE_ORNAMENTS } from '../data/stoneOrnaments'
+import StoneLightEffect from './StoneLightEffect'
 import { GLOW_POWDERS, LEGACY_GLOW_POINTS } from '../data/glowPowder'
 import { SCENE_DESIGN_HEIGHT } from '../lib/screenEditor'
 import { playSlideSound } from '../lib/slideSound'
@@ -57,11 +57,9 @@ const CHAPTER_CLUE_RECAP: Record<ChapterAppraiser, string> = {
   edwin: '밀랍 봉인의 문양에는 별과 바람 모양이 그려져 있습니다.',
 }
 
-export function getInspectedFeature(x: number, y: number, hasEngraving: boolean, ornament?: { x: number; y: number }): Exclude<BuyerFeature, 'material' | 'powder'> | null {
+export function getInspectedFeature(x: number, y: number, _hasEngraving: boolean, ornament?: { x: number; y: number }): 'ornament' | null {
   if (ornament && Math.hypot(x - ornament.x, y - ornament.y) <= .14) return 'ornament'
-  const distance = Math.hypot(x - .5, y - .5)
-  if (distance <= .24) return hasEngraving ? 'engraving' : null
-  return distance <= .6 ? 'frame' : null
+  return null
 }
 
 function resultReaction(record: Extract<StoneAppraisal, { status: 'completed' }>): Reaction {
@@ -461,7 +459,7 @@ function AppraiseStone({ id, item, ready, onReaction, onDiscover }: {
   const [error, setError] = useState('')
   const [retry, setRetry] = useState<'clock' | 'timeout' | 'chapterTwo' | 'chapterThree' | AppraisalChoice | null>(null)
   const [lens, setLens] = useState({ x: 1.05, y: .8 })
-  const [visibleFeature, setVisibleFeature] = useState<Exclude<BuyerFeature, 'material' | 'powder'> | null>(null)
+  const [visibleFeature, setVisibleFeature] = useState<'ornament' | null>(null)
   const [visiblePowder, setVisiblePowder] = useState(false)
   const stoneRef = useRef<HTMLDivElement>(null)
   const lensDrag = useRef<{ pointerId: number; x: number; y: number; lensX: number; lensY: number } | null>(null)
@@ -470,7 +468,6 @@ function AppraiseStone({ id, item, ready, onReaction, onDiscover }: {
   const inspecting = record?.status === 'pending' || (record?.status === 'completed' && !revealed)
   const deadline = record?.status === 'pending' ? record.deadline : null
   const remaining = Math.max(0, (deadline ?? now) - now)
-  const frameName = STONE_FRAMES[item.frame ?? 'classic'].name
   const engravingNames = item.runeBoard?.effects.map(effect => RUNE_EFFECT_NAMES[effect]).join(' · ')
   const ornament = item.runeBoard?.ornament ? STONE_ORNAMENTS[item.runeBoard.ornament] : null
   const canChoose = record?.status === 'pending' && deadline !== null && remaining > 0 && !chosen.current
@@ -561,7 +558,11 @@ function AppraiseStone({ id, item, ready, onReaction, onDiscover }: {
     setLens(position)
     const stoneBounds = stoneRef.current?.getBoundingClientRect()
     const iconBounds = stoneRef.current?.querySelector('.crafted-item-icon')?.getBoundingClientRect()
-    const focus = item.runeBoard?.ornament ? getOrnamentFocus(item.runeBoard.ornament, item.frame ?? 'classic', item.ornamentPosition) : undefined
+    const focus = item.runeBoard?.ornament
+      ? item.runeBoard.ornamentStyle === 'light'
+        ? getOrnamentAnchor(item.frame ?? 'classic', item.ornamentPosition ?? 'top', item.crystalSeed)
+        : getOrnamentFocus(item.runeBoard.ornament, item.frame ?? 'classic', item.ornamentPosition, item.crystalSeed)
+      : undefined
     const ornamentPoint = focus && stoneBounds?.width && iconBounds ? {
       x: (iconBounds.left + iconBounds.width * focus.x - stoneBounds.left) / stoneBounds.width,
       y: (iconBounds.top + iconBounds.height * focus.y - stoneBounds.top) / stoneBounds.height,
@@ -619,12 +620,9 @@ function AppraiseStone({ id, item, ready, onReaction, onDiscover }: {
         {hasChoices && <div className="sale-feature-choices">
           {(visibleFeature || visiblePowder) && <div className="sale-primary-choices">
           {visibleFeature && <button type="button" className="sale-feature-choice"
-            aria-label={visibleFeature === 'frame' ? `${frameName} 틀 보여주기`
-              : visibleFeature === 'ornament' ? `${ornament?.name} 장식 보여주기` : `${engravingNames} 각인 보여주기`}
+            aria-label={`${item.runeBoard?.ornament ? getOrnamentName(item.runeBoard.ornament, item.runeBoard.ornamentStyle === 'light') : '장식'} 보여주기`}
             disabled={!canChoose} data-suppress-tap-sfx="true" onClick={() => finish(visibleFeature)}>
-            {visibleFeature === 'frame' ? <><span className="sale-feature-icon"><FramePreferenceIcon frame={item.frame ?? 'classic'} /></span>{frameName} 틀</>
-              : visibleFeature === 'ornament' && ornament ? <><span className="sale-feature-icon"><img src={asset(ornament.image)} alt="" /></span>{ornament.name}</>
-                : `${engravingNames} 각인`}
+            {ornament && item.runeBoard?.ornament && <><span className="sale-feature-icon">{item.runeBoard.ornamentStyle === 'light' ? <StoneLightEffect kind={item.runeBoard.ornament} /> : <img src={asset(ornament.image)} alt="" />}</span>{getOrnamentName(item.runeBoard.ornament, item.runeBoard.ornamentStyle === 'light')}</>}
           </button>}
           {visiblePowder && item.glowType && <button type="button" className="sale-feature-choice"
             aria-label={`${GLOW_POWDERS[item.glowType].name} 가루 보여주기`} disabled={!canChoose}

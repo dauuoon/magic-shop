@@ -1,14 +1,56 @@
-import { useEffect, useState } from 'react'
-import { motion } from 'framer-motion'
+import { useEffect, useId, useState } from 'react'
+import type { CSSProperties } from 'react'
+import { motion, useReducedMotion } from 'framer-motion'
 import useAppStore from '../lib/store'
 import { getStoryUnlocks } from '../data/chapterTwo'
 import { CRAFTING_MATERIALS, ITEMS } from '../data/items'
 import { isCraftedItem, STONE_FRAMES } from '../data/itemCrafting'
+import type { CraftedItemDef } from '../data/itemCrafting'
+import type { SpiritRarity } from '../types/game'
+import { getCrystalShape } from '../data/crystal'
+import { MATERIAL_COLOR_STOPS } from '../data/materialColors'
 import { SPIRIT_RARITY_TOKENS } from '../data/rarity'
 import CraftedItemIcon from './CraftedItemIcon'
 import TopBar from './TopBar'
 import { formatRuneEffects } from '../lib/runeBoard'
 import './ItemCraftResultScreen.css'
+
+const FORMATION_DURATION: Record<SpiritRarity, number> = {
+  common: 2800, rare: 3400, epic: 4000, legendary: 4600,
+}
+
+function CrystalFormation({ item, seed, duration }: { item: CraftedItemDef; seed: number; duration: number }) {
+  const gradient = useId().replace(/:/g, '')
+  const { outline, inner } = getCrystalShape(seed)
+  const scale = (item.frame === 'circle' ? 1 : .95) * (item.liquidSnapshot ? .9 : 1)
+  const facets = [inner, ...outline.map((point, index) => [
+    point, outline[(index + 1) % outline.length], inner[(index + 1) % inner.length], inner[index],
+  ])].map(points => points.map(([x, y]) => [50 + (x - 50) * scale, 50 + (y - 50) * scale]))
+  const colors = item.craftedMaterialIds.map(id => MATERIAL_COLOR_STOPS[id]?.[0] ?? '#a995c7')
+  const style = {
+    '--formation-duration': `${duration}ms`,
+    '--formation-color': SPIRIT_RARITY_TOKENS[item.rarity ?? 'common'].mainColor,
+    '--formation-material-a': colors[0], '--formation-material-b': colors[1], '--formation-material-c': colors[2],
+  } as CSSProperties
+  return <div aria-hidden className={`crystal-forming is-${item.rarity ?? 'common'}`} style={style}>
+    <span className="crystal-forming-aura" />
+    {facets.map((points, index) => <span key={index} className="crystal-forming-body"
+      style={{ clipPath: `polygon(${points.map(([x, y]) => `${x}% ${y}%`).join(', ')})`, '--facet-delay': `${duration * (.05 + index * .075)}ms` } as CSSProperties}>
+      <CraftedItemIcon materialIds={item.craftedMaterialIds} modifierMaterialId={item.modifierMaterialId}
+        craftRatios={item.craftRatios} liquidSnapshot={item.liquidSnapshot} crystalSeed={item.crystalSeed} frame={item.frame}
+        ornamentPosition={item.ornamentPosition} runeBoard={item.runeBoard} glowType={item.glowType}
+        glowPoints={item.glowPoints} className="h-full w-full" />
+    </span>)}
+    <svg viewBox="0 0 100 100" className="crystal-forming-facets">
+      <defs><linearGradient id={gradient} x1="0%" y1="0%" x2="100%" y2="100%">
+        {colors.map((color, index) => <stop key={index} offset={`${index * 50}%`} stopColor={color} />)}
+      </linearGradient></defs>
+      {facets.map((points, index) => <polygon key={index} points={points.map(point => point.join(',')).join(' ')}
+        fill={`url(#${gradient})`} style={{ '--facet-delay': `${duration * (.05 + index * .075)}ms` } as CSSProperties} />)}
+    </svg>
+    <span className="crystal-forming-flash" />
+  </div>
+}
 
 export default function ItemCraftResultScreen() {
   const currentCraftResult = useAppStore(state => state.craftResult)
@@ -26,9 +68,14 @@ export default function ItemCraftResultScreen() {
   const confirmDayResult = useAppStore(state => state.confirmDayResult)
   const [dayError, setDayError] = useState('')
   const [isRevealed, setIsRevealed] = useState(false)
+  const reducedMotion = useReducedMotion()
   const item = [...ITEMS, ...Object.values(craftedItems)].find((entry) => entry.id === craftResult?.craftedItemId)
+  const isCrystal = Boolean(item && isCraftedItem(item) && item.crystalSeed !== undefined)
   const isChapterOneDeliveryResult = Boolean(item && chapterOne.phase === 'delivery' && chapterOne.craftedItemId === item.id)
-  const hasPour = Boolean(item && isCraftedItem(item) && item.liquidSnapshot)
+  const hasPour = Boolean(item && isCraftedItem(item) && item.liquidSnapshot && item.crystalSeed === undefined)
+  const formationDuration = item && isCraftedItem(item) && item.crystalSeed !== undefined
+    ? FORMATION_DURATION[item.rarity ?? 'common'] : 2000
+  const revealDelay = reducedMotion ? 250 : formationDuration
   const materialNames = craftResult?.materialIds
     .map((id) => CRAFTING_MATERIALS.find((material) => material.id === id)?.name)
     .filter((name): name is string => Boolean(name))
@@ -55,14 +102,14 @@ export default function ItemCraftResultScreen() {
     const timer = window.setTimeout(() => {
       setIsRevealed(true)
       void audio.play().catch((error: unknown) => console.warn('마법석 완성 효과음을 재생하지 못했습니다.', error))
-    }, 2000)
+    }, revealDelay)
     return () => {
       window.clearTimeout(timer)
       audio.pause()
       audio.removeAttribute('src')
       audio.load()
     }
-  }, [])
+  }, [revealDelay])
 
   const navigate = (screen: 'craft' | 'sale' | 'main') => {
     if (!isRevealed) return
@@ -92,7 +139,7 @@ export default function ItemCraftResultScreen() {
       <TopBar title={isRevealed ? '제작 완료' : '제작 중'} backDisabled={!isRevealed || pending?.kind === 'craft'} onBack={() => navigate('craft')} />
 
       <main className="absolute inset-0 z-[6] flex flex-col items-center justify-center px-6 pt-16 text-center">
-        {!isRevealed && (
+        {!isRevealed && !isCrystal && (
           <div role="status" className="flex flex-col items-center gap-4 text-[#f5dfb6]">
             {item && isCraftedItem(item) && item.liquidSnapshot ? (
               <div aria-hidden className="stone-pour">
@@ -116,41 +163,54 @@ export default function ItemCraftResultScreen() {
             <p className="text-[16px] font-semibold">마법석을 완성하고 있어요...</p>
           </div>
         )}
-        {isRevealed && (item ? (
+        {(isRevealed || isCrystal) && (item ? (
           <>
             <motion.div
-              initial={{ opacity: 0, scale: 0.72, y: 18 }}
+              key={isRevealed ? 'revealed' : 'forming'}
+              initial={!isRevealed || reducedMotion ? false : isCrystal ? { opacity: .9 } : { opacity: 0, scale: 0.72, y: 18 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              transition={{ type: 'spring', stiffness: 220, damping: 18 }}
-              className="flex h-[196px] w-[196px] items-center justify-center rounded-full border border-[#f2d18a]/30 bg-[radial-gradient(circle,rgba(242,209,138,0.22),rgba(10,12,30,0.45)_68%)] shadow-[0_0_48px_rgba(242,209,138,0.18)]"
+              transition={reducedMotion ? { duration: 0 } : isCrystal
+                ? { duration: .18 } : { type: 'spring', stiffness: 220, damping: 18 }}
+              className={`flex h-[196px] w-[196px] items-center justify-center rounded-full ${isCrystal
+                ? isRevealed ? 'crystal-reveal' : 'relative'
+                : 'border border-[#f2d18a]/30 bg-[radial-gradient(circle,rgba(242,209,138,0.22),rgba(10,12,30,0.45)_68%)] shadow-[0_0_48px_rgba(242,209,138,0.18)]'}`}
             >
-              {isCraftedItem(item) ? (
-                <CraftedItemIcon
-                  materialIds={item.craftedMaterialIds}
-                  modifierMaterialId={item.modifierMaterialId}
-                  liquidSnapshot={item.liquidSnapshot}
-                  frame={item.frame}
-                  ornamentPosition={item.ornamentPosition}
-                  runeBoard={item.runeBoard}
-                  glowType={item.glowType}
-                  glowPoints={item.glowPoints}
-                  animateGlow
-                  animateReveal
-                  className="h-[144px] w-[144px]"
-                />
+              {!isRevealed && isCraftedItem(item) && item.crystalSeed !== undefined ? (
+                <div role="status">
+                  <CrystalFormation item={item} seed={item.crystalSeed} duration={revealDelay} />
+                  <p className="absolute left-1/2 top-full mt-4 w-max -translate-x-1/2 text-[16px] font-semibold text-[#f5dfb6]">마법석을 완성하고 있어요...</p>
+                </div>
+              ) : isCraftedItem(item) ? (
+                <>
+                  <CraftedItemIcon
+                    materialIds={item.craftedMaterialIds}
+                    modifierMaterialId={item.modifierMaterialId}
+                    craftRatios={item.craftRatios}
+                    liquidSnapshot={item.liquidSnapshot}
+                    crystalSeed={item.crystalSeed}
+                    frame={item.frame}
+                    ornamentPosition={item.ornamentPosition}
+                    runeBoard={item.runeBoard}
+                    glowType={item.glowType}
+                    glowPoints={item.glowPoints}
+                    animateGlow
+                    animateReveal
+                    className={isCrystal ? 'h-[184px] w-[184px]' : 'h-[144px] w-[144px]'}
+                  />
+                </>
               ) : (
                 <img src={a(item.icon ?? 'assets/item/it/it_star.png')} alt={item.name} className="h-[132px] w-[132px] object-contain" draggable={false} />
               )}
             </motion.div>
-            <h1 className="mt-7 text-[28px] font-bold tracking-wide text-[#f5dfb6]"
+            <h1 className={`mt-7 text-[28px] font-bold tracking-wide text-[#f5dfb6] ${!isRevealed ? 'invisible' : ''}`}
               style={isCraftedItem(item) ? { color: SPIRIT_RARITY_TOKENS[item.rarity ?? 'common'].mainColor } : undefined}>{item.name}</h1>
             {isCraftedItem(item) && item.rarity && item.mixTenths !== undefined && item.targetMixTenths !== undefined && (
-              <p className="mt-2 text-[14px]" style={{ color: SPIRIT_RARITY_TOKENS[item.rarity].mainColor }}>
+              <p className={`mt-2 text-[14px] ${!isRevealed ? 'invisible' : ''}`} style={{ color: SPIRIT_RARITY_TOKENS[item.rarity].mainColor }}>
                 {SPIRIT_RARITY_TOKENS[item.rarity].ko} · 혼합률 {(item.mixTenths / 10).toFixed(1)}% · 목표 {(item.targetMixTenths / 10).toFixed(1)}%
               </p>
             )}
-            <p className="mt-2 text-[12px] text-white/55">{materialNames?.join(' · ')}</p>
-            {isCraftedItem(item) && item.runeBoard && <p className="mt-2 text-[13px] text-[#f4d395]">세공 효과 · {formatRuneEffects(item.runeBoard)}</p>}
+            <p className={`mt-2 text-[12px] text-white/55 ${!isRevealed ? 'invisible' : ''}`}>{materialNames?.join(' · ')}</p>
+            {isCraftedItem(item) && item.crystalSeed === undefined && item.runeBoard && <p className="mt-2 text-[13px] text-[#f4d395]">세공 효과 · {formatRuneEffects(item.runeBoard)}</p>}
           </>
         ) : (
           <>
@@ -159,7 +219,7 @@ export default function ItemCraftResultScreen() {
           </>
         ))}
 
-        {isRevealed && <div className="mt-9 flex w-full max-w-[340px] flex-col gap-3">
+        {(isRevealed || isCrystal) && <div className={`mt-9 flex w-full max-w-[340px] flex-col gap-3 ${!isRevealed ? 'invisible' : ''}`}>
           {pending?.kind === 'craft' ? <button type="button" onClick={() => navigate('craft')}
             className="h-[54px] rounded-xl border border-[#e4cda1]/45 bg-[rgba(132,99,56,0.78)] text-[15px] font-bold text-[#fff1d2]">▶ 다음 날</button> : <>
           <button

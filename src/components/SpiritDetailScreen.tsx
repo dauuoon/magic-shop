@@ -14,7 +14,7 @@ import { APPRAISER_CONVERSATION_COST, APPRAISER_CONVERSATION_DAILY_LIMIT, APPRAI
 import { BUYERS, getBidder } from '../data/trade'
 import type { PersonId } from '../data/trade'
 import { BIDDER_PROFILES, isBidderId } from '../data/bidderProfiles'
-import { STONE_ORNAMENTS } from '../data/stoneOrnaments'
+import StoneLightEffect from './StoneLightEffect'
 import { EngravingIcon, FramePreferenceIcon } from './StoneAppraisalCard'
 import AppraiserAffinityHearts from './AppraiserAffinityHearts'
 import BidderIdleSprite from './BidderIdleSprite'
@@ -167,8 +167,7 @@ export function AppraiserDetailScreen({ buyer }: { buyer: PersonId }) {
           {buyer === 'rowen' ? <p className="py-2 text-center text-[14px] text-white/60">아직 등록된 취향이 없어요.</p> :
           <ul className="m-0 list-none divide-y divide-[#d6b77a33] p-0 text-[14px] leading-relaxed text-white/85">
             {([
-              ['material', '좋아하는 재료'], ['frame', '좋아하는 형태'],
-              ['engraving', '좋아하는 각인'], ['ornament', '좋아하는 장식'], ['powder', '좋아하는 가루'],
+              ['material', '좋아하는 재료'], ['ornament', '좋아하는 빛 효과 · 장식'], ['powder', '좋아하는 가루'],
             ] as const).map(([feature, title]) => <li key={feature} className="appraiser-preference-row py-2">
               <span className="text-[#e4c18e]">{title}</span>
               <div className="appraiser-preference-list">
@@ -180,7 +179,7 @@ export function AppraiserDetailScreen({ buyer }: { buyer: PersonId }) {
                         {preference.feature === 'material' ? <img src={a(`assets/item/it/it_${preference.value}.png`)} alt="" />
                           : preference.feature === 'frame' ? <FramePreferenceIcon frame={preference.value} />
                             : preference.feature === 'engraving' ? <EngravingIcon effect={preference.value} />
-                              : preference.feature === 'ornament' ? <img src={a(STONE_ORNAMENTS[preference.value].image)} alt="" />
+                              : preference.feature === 'ornament' ? <StoneLightEffect kind={preference.value} />
                                 : <span aria-hidden="true">✦</span>}
                       </span>
                       {preference.detail}

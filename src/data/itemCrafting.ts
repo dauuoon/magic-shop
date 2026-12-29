@@ -45,7 +45,9 @@ export type CraftNamePreview = {
 export type CraftedItemDef = ItemDef & {
   craftedMaterialIds: [string, string, string]
   modifierMaterialId: string
+  craftRatios?: CraftRatios
   liquidSnapshot?: string
+  crystalSeed?: number
   frame?: StoneFrame
   ornamentPosition?: OrnamentPosition
   rarity?: SpiritRarity
@@ -145,5 +147,6 @@ export function createCraftedItem(
     category: '기타',
     craftedMaterialIds: [...materialIds],
     modifierMaterialId: selectedMaterial,
+    craftRatios: [...ratios],
   }
 }

@@ -11,8 +11,9 @@ import TopBar from './TopBar'
 import CraftStirScreen from './CraftStirScreen'
 import RuneBoardScreen from './RuneBoardScreen'
 import ChapterOneQuest from './ChapterOneQuest'
-import { createRunePuzzle, evaluateCraftBoard, getSecondPriorityMaterialId } from '../lib/runeBoard'
+import { createRunePuzzle, evaluateCraftBoard, getCoveredOrnaments, getSecondPriorityMaterialId } from '../lib/runeBoard'
 import { rollMagicStoneTarget } from '../data/magicStoneBalance'
+import { createCrystalSeed } from '../data/crystal'
 import type { RuneBoard, RuneLeaderShape, RunePuzzle } from '../lib/runeBoard'
 import type { OrnamentPosition } from '../data/stoneOrnaments'
 import type { GlowPaint } from '../data/glowPowder'
@@ -125,10 +126,17 @@ export default function CraftScreen() {
 
   if (stage === 'board') {
     const [first, second, third] = selectedSlots
-    if (first && second && third && modifierId && leaderShape && runePuzzle) return <RuneBoardScreen
+    if (first && second && third && modifierId && leaderShape && runePuzzle) return <>
+      <RuneBoardScreen
       materialIds={[first, second, third]} ratios={ratios} modifierId={modifierId} secondaryId={secondaryId} leaderShape={leaderShape}
-      openCells={runePuzzle.openCells} marks={runePuzzle.marks} frameMark={runePuzzle.frameMark} size={runePuzzle.size} ornament={runePuzzle.ornament} powder={runePuzzle.powder}
-      initialBoard={draft ? evaluateCraftBoard(draft.placements, modifierId, leaderShape, runePuzzle, secondaryId) : runeBoard}
+      openCells={runePuzzle.openCells} marks={runePuzzle.marks} frameMark={runePuzzle.frameMark} size={runePuzzle.size} ornament={runePuzzle.ornament} ornamentExtra={runePuzzle.ornamentExtra} powder={runePuzzle.powder}
+      selectedOrnament={draft?.selectedOrnament}
+      initialBoard={draft ? evaluateCraftBoard(draft.placements, modifierId, leaderShape, runePuzzle, secondaryId, draft.selectedOrnament) : runeBoard}
+      onOrnamentChoiceChange={selectedOrnament => {
+        const current = useAppStore.getState().craftDraft
+        if (!current) { console.error('진행 중인 세공판을 찾지 못했습니다.'); return false }
+        return saveCraftDraft({ ...current, selectedOrnament }).ok
+      }}
       onRemoveBlockedCell={point => {
         const result = removeCraftBlockedCell(point)
         if (result.ok) setRunePuzzle(useAppStore.getState().craftDraft!.puzzle)
@@ -141,21 +149,36 @@ export default function CraftScreen() {
         const board = evaluateCraftBoard(placements, current.modifierId, current.leaderShape, current.puzzle, nextSecondaryId)
         const glowPaint = 'powder' in current.puzzle && (current.glowPaint?.points.length ?? 0) > (board.powderAmount ?? 0)
           ? null : current.glowPaint
-        return saveCraftDraft({ ...current, placements, glowPaint }).ok
+        const selectedOrnament = getCoveredOrnaments(placements, current.modifierId, current.leaderShape, current.puzzle, nextSecondaryId)
+          .some(mark => mark.kind === current.selectedOrnament) ? current.selectedOrnament : undefined
+        return saveCraftDraft({ ...current, placements, glowPaint, selectedOrnament }).ok
       }}
       onBack={() => setStage('materials')}
-      onContinue={board => { setRuneBoard(board); setStage('stir') }} />
+      onContinue={board => {
+        const current = useAppStore.getState().craftDraft
+        if (!current) { setCraftError('진행 중인 세공판을 찾지 못했습니다.'); return }
+        if (current.crystalSeed === undefined && !saveCraftDraft({ ...current, crystalSeed: createCrystalSeed() }).ok) {
+          setCraftError('결정 모양을 저장하지 못했습니다. 다시 시도해 주세요.')
+          return
+        }
+        setCraftError('')
+        setRuneBoard(board)
+        setStage('stir')
+      }} />
+      {craftError && <p role="alert" className="fixed bottom-4 left-4 right-4 z-[100] rounded-lg bg-[#291b25] p-3 text-center text-sm text-[#ffb5a8]">{craftError}</p>}
+    </>
   }
 
   if (stage === 'stir') {
     const [first, second, third] = selectedSlots
-    if (first && second && third && modifierId && targetTenths !== null && draft?.puzzle.frameMark) {
+    if (first && second && third && modifierId && targetTenths !== null && draft) {
       return (
         <CraftStirScreen
           materialIds={[first, second, third]}
           ratios={ratios}
           targetTenths={targetTenths}
-          frame={draft.puzzle.frameMark.frame}
+          frame="classic"
+          crystalSeed={draft.crystalSeed}
           runeBoard={runeBoard ?? undefined}
           initialGlowPaint={draft?.glowPaint ?? null}
           onGlowPaintChange={glowPaint => {
@@ -323,6 +346,7 @@ export default function CraftScreen() {
               const result = saveCraftDraft({
                 materialIds: [first, second, third], ratios, modifierId, leaderShape: shape, puzzle,
                 placements: useAppStore.getState().craftDraft?.placements ?? [], targetTenths: target,
+                crystalSeed: useAppStore.getState().craftDraft?.crystalSeed ?? createCrystalSeed(),
                 glowPaint: useAppStore.getState().craftDraft?.glowPaint ?? null,
               })
               if (!result.ok) {

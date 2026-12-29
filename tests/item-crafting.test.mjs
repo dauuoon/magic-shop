@@ -25,6 +25,599 @@ const craftPlacements = ({ ornament = false } = {}) => [
   { materialId: 'star', anchor: ornament ? [0, 2] : [3, 1], turns: 0 },
 ]
 
+test('crystal cuts are stable, varied and use the selected materials', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { getCrystalShape, isInsideCrystal } = await vite.ssrLoadModule('/src/data/crystal.ts')
+    const { default: CrystalStone } = await vite.ssrLoadModule('/src/components/CrystalStone.tsx')
+    const { default: CraftedItemIcon } = await vite.ssrLoadModule('/src/components/CraftedItemIcon.tsx')
+    assert.deepEqual(getCrystalShape(123), getCrystalShape(123))
+    assert.notDeepEqual(getCrystalShape(123), getCrystalShape(124))
+    assert.equal(isInsideCrystal(.5, .5, 123), true)
+    assert.equal(isInsideCrystal(0, 0, 123), false)
+    const markup = renderToStaticMarkup(React.createElement(CrystalStone, {
+      seed: 123, materialIds: ['flower', 'wind', 'star'], id: 'test', animated: false,
+    }))
+    assert.match(markup, /#d66f9c/)
+    assert.match(markup, /#6699df/)
+    assert.match(markup, /#e3b24e/)
+    assert.match(markup, /<polygon/)
+    const legacy = renderToStaticMarkup(React.createElement(CraftedItemIcon, {
+      materialIds: ['flower', 'wind', 'star'], modifierMaterialId: 'flower', frame: 'classic',
+    }))
+    assert.match(legacy, /stone_frame_pearl_white\.png/)
+    assert.doesNotMatch(legacy, /class="crystal-stone/)
+  } finally { await vite.close() }
+})
+
+test('faceted crystals retain six distinct silhouettes and varied face lighting without decoration', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { FACETED_CRYSTAL_SEED_OFFSET: offset, createCrystalSeed, getCrystalShape, getFacetedCrystalLighting, isCrystalSeed, isInsideCrystal } = await vite.ssrLoadModule('/src/data/crystal.ts')
+    const { default: CraftedItemIcon } = await vite.ssrLoadModule('/src/components/CraftedItemIcon.tsx')
+    const seeds = [0, 7, 14, 21, 28, 35].map(value => offset + value)
+    const shapes = seeds.map(seed => getCrystalShape(seed))
+    assert.equal(new Set(shapes.map(shape => JSON.stringify(shape.outline))).size, 6)
+    const aspects = shapes.map(({ outline }) => {
+      const xs = outline.map(([x]) => x)
+      const ys = outline.map(([, y]) => y)
+      return (Math.max(...xs) - Math.min(...xs)) / (Math.max(...ys) - Math.min(...ys))
+    })
+    assert.ok(Math.max(...aspects) > 1.2)
+    assert.ok(Math.min(...aspects) < .6)
+    assert.equal(new Set(seeds.map(seed => getFacetedCrystalLighting(seed).brightFace)).size, 6)
+    assert.equal(new Set(seeds.map(seed => getFacetedCrystalLighting(seed).darkFace)).size > 1, true)
+    for (const seed of seeds) {
+      assert.equal(isCrystalSeed(seed), true)
+      const { center } = getCrystalShape(seed)
+      assert.equal(isInsideCrystal(center[0] / 100, center[1] / 100, seed), true)
+      const markup = renderToStaticMarkup(React.createElement(CraftedItemIcon, {
+        materialIds: ['star', 'magic', 'water'], modifierMaterialId: 'star', crystalSeed: seed,
+      }))
+      assert.match(markup, /crystal-stone crystal-faceted/)
+      const faceFills = [...markup.matchAll(/fill="url\(#([^"]+-facet-(?:inner|outer)-\d+)\)"/g)].map(match => match[1])
+      assert.ok(new Set(faceFills).size > 1)
+      assert.doesNotMatch(markup, /stone-light-aura|crystal-sparkle|stone-glitter/)
+    }
+    assert.equal(isCrystalSeed(createCrystalSeed()), true)
+    assert.equal(isCrystalSeed(offset * 2), false)
+    const legacy = renderToStaticMarkup(React.createElement(CraftedItemIcon, {
+      materialIds: ['star', 'magic', 'water'], modifierMaterialId: 'star', crystalSeed: 123,
+    }))
+    assert.doesNotMatch(legacy, /crystal-faceted/)
+    assert.match(legacy, /crystal-sparkle/)
+  } finally { await vite.close() }
+})
+
+test('faceted crystals distinguish matching material colors from two or three different colors', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { default: FacetedCrystalStone } = await vite.ssrLoadModule('/src/components/FacetedCrystalStone.tsx')
+    const render = materialIds => renderToStaticMarkup(React.createElement(FacetedCrystalStone, {
+      seed: 4294967303, materialIds, id: 'test', animated: false,
+    }))
+    const single = render(['moon', 'magic', 'gem'])
+    assert.match(single, /data-color-mode="single"/)
+    assert.doesNotMatch(single, /id="test-facet-bands"/)
+    for (const materials of [['flower', 'ether', 'water'], ['flower', 'water', 'ether'], ['star', 'magic', 'water']]) {
+      const markup = render(materials)
+      assert.match(markup, /data-color-mode="multi"/)
+      const band = markup.match(/<linearGradient id="test-facet-bands".*?<\/linearGradient>/)?.[0]
+      assert.ok(band)
+      const colors = [...band.matchAll(/stop-color="([^"]+)"/g)].map(match => match[1])
+      assert.equal(new Set(colors).size, new Set(materials.map(id => ({ flower: 'pink', ether: 'pink' })[id] ?? id)).size)
+    }
+  } finally { await vite.close() }
+})
+
+test('crystal colors follow recipe priority and keep established tie ordering', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { default: FacetedCrystalStone } = await vite.ssrLoadModule('/src/components/FacetedCrystalStone.tsx')
+    const { getCrystalShape } = await vite.ssrLoadModule('/src/data/crystal.ts')
+    const band = (materialIds, craftRatios, modifierMaterialId) => {
+      const markup = renderToStaticMarkup(React.createElement(FacetedCrystalStone, {
+        seed: 4294967303, materialIds, craftRatios, modifierMaterialId, id: 'test', animated: false,
+      }))
+      const gradient = markup.match(/<linearGradient id="test-facet-bands".*?<\/linearGradient>/)?.[0]
+      assert.ok(gradient)
+      return [...gradient.matchAll(/<stop offset="([^"]+)" stop-color="([^"]+)"/g)]
+        .map(([, offset, color]) => ({ offset: Number.parseFloat(offset), color }))
+    }
+    const ordered = band(['flower', 'wind', 'star'], [45, 35, 20], 'flower')
+    const permuted = band(['star', 'flower', 'wind'], [20, 45, 35], 'flower')
+    assert.deepEqual(ordered, permuted)
+    const dominant = band(['flower', 'wind', 'star'], [60, 20, 20], 'flower')
+    assert.ok(dominant[3].offset - dominant[2].offset > ordered[3].offset - ordered[2].offset)
+    const tiedLeader = band(['flower', 'wind', 'star'], [40, 40, 20], 'wind')
+    const windLeader = band(['flower', 'wind', 'star'], [20, 60, 20], 'wind')
+    assert.equal(tiedLeader[2].color, windLeader[2].color)
+    assert.notEqual(tiedLeader[2].color, dominant[2].color)
+    const reorderedTie = band(['wind', 'flower', 'star'], [40, 40, 20], 'wind')
+    assert.deepEqual(tiedLeader, reorderedTie)
+    const secondaryTie = band(['flower', 'star', 'wind'], [60, 20, 20], 'flower')
+    assert.notEqual(dominant[1].color, secondaryTie[1].color)
+    const shadowAtEdge = [0, 7, 14, 21, 28, 35].map(value => {
+      const seed = 4294967296 + value
+      const markup = renderToStaticMarkup(React.createElement(FacetedCrystalStone, {
+        seed, materialIds: ['flower', 'wind', 'star'], craftRatios: [45, 35, 20],
+        modifierMaterialId: 'flower', id: 'test', animated: false,
+      }))
+      const start = markup.match(/class="faceted-shadow-refraction" d="M([^ ]+) ([^ ]+)/)
+      assert.ok(start)
+      return getCrystalShape(seed).outline.some(([x, y]) => Math.abs(x - Number(start[1])) < .001 && Math.abs(y - Number(start[2])) < .001)
+    })
+    assert.ok(shadowAtEdge.includes(true) && shadowAtEdge.includes(false))
+  } finally { await vite.close() }
+})
+
+test('faceted crystals keep fixed internal sparkles while enabling refraction animation only when requested', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { default: FacetedCrystalStone } = await vite.ssrLoadModule('/src/components/FacetedCrystalStone.tsx')
+    const { default: CraftedItemIcon } = await vite.ssrLoadModule('/src/components/CraftedItemIcon.tsx')
+    const { getCrystalShape, isInsideCrystal } = await vite.ssrLoadModule('/src/data/crystal.ts')
+    const render = (seed, animated, materialIds = ['star', 'magic', 'water']) =>
+      renderToStaticMarkup(React.createElement(FacetedCrystalStone, { seed, materialIds, id: 'test', animated }))
+    const sparkles = markup => [...markup.matchAll(/<g class="faceted-sparkles faceted-sparkles-\d"[^>]*>.*?<\/g>/g)].map(match => match[0])
+    const still = render(4294967303, false)
+    const animated = render(4294967303, true)
+    assert.deepEqual(sparkles(still), sparkles(animated))
+    assert.notDeepEqual(sparkles(still), sparkles(render(4294967304, false)))
+    assert.equal(sparkles(still).length, 9)
+    assert.ok((sparkles(still).join('').match(/<circle /g) ?? []).length > 42)
+    assert.ok((sparkles(still).join('').match(/<path /g) ?? []).length >= 6)
+    const sparkleMarkup = sparkles(still).join('')
+    const speeds = [...sparkleMarkup.matchAll(/animation-duration:([\d.]+)s/g)].map(([, duration]) => duration)
+    const lows = [...sparkleMarkup.matchAll(/--sparkle-low:([\d.]+)/g)].map(([, value]) => value)
+    const highs = [...sparkleMarkup.matchAll(/--sparkle-high:([\d.]+)/g)].map(([, value]) => value)
+    assert.equal(speeds.length, 117)
+    assert.equal(new Set(speeds).size, speeds.length)
+    assert.ok(new Set(lows).size > 20 && new Set(highs).size > 20)
+    const faces = [...still.matchAll(/class="faceted-face-reflection"[^>]+style="--facet-start:([^;]+);--facet-end:([^"]+)"/g)]
+      .map(([, start, end]) => [Number(start), Number(end)])
+    assert.equal(faces.length, 8)
+    assert.ok(faces.some(([start, end]) => start < end) && faces.some(([start, end]) => start > end))
+    for (const value of [0, 7, 14, 21, 28, 35]) {
+      const seed = 4294967296 + value
+      const dots = [...sparkles(render(seed, false)).join('').matchAll(/<circle cx="([^"]+)" cy="([^"]+)" r="([^"]+)"/g)]
+        .map(([, x, y, radius]) => [Number(x), Number(y), Number(radius)])
+      assert.ok(Math.max(...dots.map(dot => dot[2])) < .45)
+      assert.ok(Math.min(...dots.map(dot => dot[2])) < .16 && Math.max(...dots.map(dot => dot[2])) > .3)
+      const outline = getCrystalShape(seed).outline
+      const midX = (Math.min(...outline.map(point => point[0])) + Math.max(...outline.map(point => point[0]))) / 2
+      const midY = (Math.min(...outline.map(point => point[1])) + Math.max(...outline.map(point => point[1]))) / 2
+      const visible = dots.filter(([x, y]) => isInsideCrystal(x / 100, y / 100, seed))
+      const quadrants = [0, 0, 0, 0]
+      for (const [x, y] of visible) quadrants[(x >= midX ? 1 : 0) + (y >= midY ? 2 : 0)]++
+      assert.ok(quadrants.every(count => count > 0), `seed ${value}: ${quadrants}`)
+    }
+    const shadowPath = markup => markup.match(/class="faceted-shadow-refraction" d="([^"]+)"/)?.[1]
+    assert.match(shadowPath(still), /Q/)
+    assert.equal(shadowPath(still), shadowPath(animated))
+    assert.notEqual(shadowPath(still), shadowPath(render(4294967304, false)))
+    const stop = (markup, layer) => markup.match(new RegExp(`id="test-facet-${layer}"[^>]*><stop[^>]*stop-color="(#\\w{6})"`))?.[1]
+    const lightness = color => {
+      assert.ok(color)
+      const channels = [1, 3, 5].map(offset => parseInt(color.slice(offset, offset + 2), 16) / 255)
+        .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4)
+      const luminance = .2126 * channels[0] + .7152 * channels[1] + .0722 * channels[2]
+      return (luminance > .008856 ? 116 * Math.cbrt(luminance) - 16 : 903.3 * luminance) / 100
+    }
+    for (const seed of [0, 7, 14, 21, 28, 35]) {
+      const markup = render(4294967296 + seed, false)
+      assert.ok(lightness(stop(markup, 'shadow')) > .04)
+      assert.ok(lightness(stop(markup, 'shadow')) < .2)
+      assert.ok(lightness(stop(markup, 'light')) > .75)
+    }
+    const blur = layer => Number(still.match(new RegExp(`id="test-facet-${layer}"[^>]*><feGaussianBlur stdDeviation="([^"]+)"`))?.[1])
+    assert.ok(blur('soft-shadow') > blur('soft-refraction'))
+    assert.match(still, /class="faceted-gloss"[^>]*filter="url\(#test-facet-soft-refraction\)"/)
+    assert.match(still, /clip-path="url\(#test-faceted-clip\)"/)
+    assert.doesNotMatch(still, /stroke="#fff4e6"/)
+    assert.match(animated, /crystal-faceted is-animated/)
+    assert.doesNotMatch(still, /crystal-faceted is-animated/)
+    assert.notEqual(still, render(4294967303, false, ['flower', 'leaf', 'fire']))
+    const icon = animateGlow => renderToStaticMarkup(React.createElement(CraftedItemIcon, {
+      crystalSeed: 4294967303, materialIds: ['star', 'magic', 'water'], modifierMaterialId: 'star', animateGlow,
+    }))
+    assert.match(icon(true), /crystal-faceted is-animated/)
+    assert.doesNotMatch(icon(false), /crystal-faceted is-animated/)
+    const withPowder = extra => renderToStaticMarkup(React.createElement(CraftedItemIcon, {
+      crystalSeed: 4294967303, materialIds: ['star', 'magic', 'water'], modifierMaterialId: 'star',
+      glowType: 'silver', glowPoints: [[500, 500]], animateGlow: true, ...extra,
+    }))
+    const moving = withPowder({})
+    assert.match(moving, /crystal-faceted is-animated is-rocking/)
+    assert.match(moving, /stone-glitter is-animated is-rocking/)
+    for (const extra of [{ showPaintGuide: true }, { disableCrystalRock: true }]) {
+      const editing = withPowder(extra)
+      assert.match(editing, /crystal-faceted is-animated/)
+      assert.doesNotMatch(editing, /is-rocking/)
+    }
+  } finally { await vite.close() }
+})
+
+test('crystal stardust is stable for its seed and stays inside the material-colored stone', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { default: CrystalStone } = await vite.ssrLoadModule('/src/components/CrystalStone.tsx')
+    const render = (seed, animated = false) => renderToStaticMarkup(React.createElement(CrystalStone, {
+      seed, materialIds: ['flower', 'wind', 'star'], id: 'test', animated,
+    }))
+    const dust = markup => [...markup.matchAll(/<g class="crystal-dust crystal-dust-\d">.*?<\/g>/g)].map(match => match[0])
+    assert.deepEqual(dust(render(123)), dust(render(123, true)))
+    assert.notDeepEqual(dust(render(123)), dust(render(124)))
+    assert.equal(dust(render(123)).length, 3)
+    assert.match(render(123), /clip-path="url\(#test-crystal\)"/)
+    assert.match(render(123), /class="crystal-colored-rim"[^>]+stroke="url\(#test-crystal-colored-rim\)"/)
+    assert.match(render(123, true), /crystal-stone is-animated/)
+    assert.doesNotMatch(render(123), /crystal-stone is-animated/)
+  } finally { await vite.close() }
+})
+
+test('new crystal crafting keeps ornaments and powder without frame or engraving requirements', async () => {
+  const saved = new Map()
+  globalThis.localStorage = {
+    getItem: key => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, String(value)),
+    removeItem: key => saved.delete(key),
+  }
+  let vite
+  try {
+    vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+    const { createRunePuzzle, evaluateCraftBoard, parseCraftRuneBoard, parseRunePuzzle } = await vite.ssrLoadModule('/src/lib/runeBoard.ts')
+    const { FACETED_CRYSTAL_SEED_OFFSET } = await vite.ssrLoadModule('/src/data/crystal.ts')
+    const { default: RuneBoardScreen } = await vite.ssrLoadModule('/src/components/RuneBoardScreen.tsx')
+    const { default: CraftedItemIcon } = await vite.ssrLoadModule('/src/components/CraftedItemIcon.tsx')
+    const { TradeStoneIcon } = await vite.ssrLoadModule('/src/components/TradeStoneBag.tsx')
+    const { getPersonPreferences, parseAppraiserRelationships } = await vite.ssrLoadModule('/src/data/appraiserRelationships.ts')
+    const { buyerFeatureMatches } = await vite.ssrLoadModule('/src/data/trade.ts')
+    const { parseRowenState } = await vite.ssrLoadModule('/src/data/rowen.ts')
+    let { default: store } = await vite.ssrLoadModule('/src/lib/store.ts')
+    const ids = ['flower', 'wind', 'star']
+    for (let i = 0; i < 100; i++) {
+      const generated = createRunePuzzle(i % 2 ? 'line' : 'corner')
+      assert.deepEqual(generated.marks, [])
+      assert.equal(generated.frameMark, undefined)
+      assert.deepEqual(parseRunePuzzle(generated, i % 2 ? 'line' : 'corner'), generated)
+    }
+    const oldPuzzle = craftPuzzle({ ornament: { kind: 'butterfly', position: [0, 2] }, powder: { position: [3, 0], amount: 10 } })
+    const placements = craftPlacements({ ornament: true })
+    const draft = { materialIds: ids, ratios: [40, 30, 30], modifierId: ids[0], leaderShape: 'corner', targetTenths: 343, crystalSeed: FACETED_CRYSTAL_SEED_OFFSET + 14, puzzle: oldPuzzle, placements }
+    store.setState({ inventory: { flower: 1, wind: 1, star: 1 } })
+    assert.equal(store.getState().saveCraftDraft(draft).ok, true)
+    const migrated = store.getState().craftDraft
+    assert.deepEqual(migrated.placements, placements)
+    assert.deepEqual(migrated.puzzle.marks, [])
+    assert.equal(migrated.puzzle.frameMark, undefined)
+    const board = evaluateCraftBoard(placements, ids[0], 'corner', migrated.puzzle, ids[1])
+    assert.equal(board.version, 8)
+    assert.deepEqual(board.effects, [])
+    assert.equal(board.ornament, 'butterfly')
+    assert.equal(board.powderAmount, 10)
+    assert.deepEqual(parseCraftRuneBoard(board, ids, ids[0]), board)
+    const screen = renderToStaticMarkup(React.createElement(RuneBoardScreen, {
+      materialIds: ids, ratios: draft.ratios, modifierId: ids[0], secondaryId: ids[1],
+      leaderShape: 'corner', ...migrated.puzzle, initialBoard: board, onBack() {}, onContinue() {},
+    }))
+    assert.doesNotMatch(screen, /data-rune-mark|data-rune-frame|각인/)
+    assert.match(screen, /data-rune-ornament="butterfly"/)
+    assert.match(screen, /data-rune-powder="10"/)
+    const result = store.getState().craftItemFromMaterials(ids, draft.ratios, 'data:image/png;base64,aGVsbG8=', ids[0], 343, board, 343, 'classic')
+    assert.equal(result.ok, true)
+    const item = store.getState().craftedItems[result.itemId]
+    assert.deepEqual(ids.map(id => store.getState().inventory[id]), [0, 0, 0])
+    assert.equal(item.crystalSeed, draft.crystalSeed)
+    assert.deepEqual(item.craftRatios, draft.ratios)
+    assert.deepEqual(JSON.parse(saved.get('spiria.game-state.v1')).craftedItems[result.itemId].craftRatios, draft.ratios)
+    const bandStops = markup => markup.match(/<linearGradient id="[^"]+-facet-bands".*?<\/linearGradient>/)?.[0]
+      ?.replace(/id="[^"]+"/, '')
+    const itemIcon = renderToStaticMarkup(React.createElement(TradeStoneIcon, { item, className: '' }))
+    const previewIcon = renderToStaticMarkup(React.createElement(CraftedItemIcon, {
+      materialIds: ids, modifierMaterialId: ids[0], craftRatios: draft.ratios, crystalSeed: draft.crystalSeed,
+    }))
+    assert.ok(bandStops(itemIcon))
+    assert.equal(bandStops(itemIcon), bandStops(previewIcon))
+    const initialState = store.getInitialState()
+    const previousState = {
+      craftedItems: initialState.craftedItems, inventory: initialState.inventory, craftResult: initialState.craftResult,
+    }
+    try {
+      initialState.craftedItems = { [item.id]: item }
+      initialState.inventory = { [item.id]: 1 }
+      initialState.craftResult = {
+        spiritId: null, craftedItemId: item.id, requestText: '', success: true,
+        candidateSpiritIds: [], materialIds: ids, resultMode: 'itemCraft', randomModifier: false,
+      }
+      const { default: InventoryScreen } = await vite.ssrLoadModule('/src/components/InventoryScreen.tsx')
+      const { default: ItemCraftResultScreen } = await vite.ssrLoadModule('/src/components/ItemCraftResultScreen.tsx')
+      const inventory = renderToStaticMarkup(React.createElement(InventoryScreen))
+      const resultScreen = renderToStaticMarkup(React.createElement(ItemCraftResultScreen))
+      for (const screen of [inventory, resultScreen]) {
+        assert.equal(bandStops(screen), bandStops(previewIcon))
+        assert.match(screen, /class="faceted-gloss"/)
+      }
+    } finally {
+      Object.assign(initialState, previousState)
+    }
+    const oldBoard = { ...board, effects: ['ward'] }
+    const iconProps = { materialIds: ids, modifierMaterialId: ids[0], runeBoard: oldBoard }
+    assert.match(renderToStaticMarkup(React.createElement(CraftedItemIcon, iconProps)), /stone-engraving/)
+    assert.doesNotMatch(renderToStaticMarkup(React.createElement(CraftedItemIcon, { ...iconProps, crystalSeed: 0 })), /stone-engraving/)
+    assert.equal(buyerFeatureMatches(item, 'engraving', 'serena'), false)
+    assert.equal(buyerFeatureMatches(item, 'frame', 'edwin'), false)
+    assert.ok(getPersonPreferences('serena').every(preference => preference.feature !== 'frame' && preference.feature !== 'engraving'))
+    const legacy = parseAppraiserRelationships({ serena: { affinity: 10, discoveredPreferenceIds: ['engraving:glow'], seenPreferenceIds: [] } })
+    assert.deepEqual(legacy.serena.discoveredPreferenceIds, ['engraving:glow'])
+    const rowen = parseRowenState({ request: { regionId: 'starlight_forest', frame: 'classic' } })
+    assert.ok(rowen.request && 'materialId' in rowen.request)
+    const state = JSON.parse(saved.get('spiria.game-state.v1'))
+    const legacyId = `${result.itemId}_legacy`
+    state.craftedItems[legacyId] = { ...state.craftedItems[result.itemId], id: legacyId }
+    delete state.craftedItems[legacyId].craftRatios
+    const invalidId = `${result.itemId}_invalid`
+    state.craftedItems[invalidId] = { ...state.craftedItems[result.itemId], id: invalidId, craftRatios: [100, 0, 0] }
+    saved.set('spiria.game-state.v1', JSON.stringify(state))
+    await vite.close()
+    vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+    ;({ default: store } = await vite.ssrLoadModule('/src/lib/store.ts'))
+    assert.deepEqual(store.getState().craftedItems[result.itemId].runeBoard, { ...board, ornamentStyle: 'light' })
+    assert.equal(store.getState().craftedItems[result.itemId].crystalSeed, draft.crystalSeed)
+    assert.deepEqual(store.getState().craftedItems[result.itemId].craftRatios, draft.ratios)
+    assert.equal(store.getState().craftedItems[legacyId].craftRatios, undefined)
+    assert.equal(store.getState().craftedItems[invalidId].craftRatios, undefined)
+    const reloadedIcon = renderToStaticMarkup(React.createElement(TradeStoneIcon, {
+      item: store.getState().craftedItems[result.itemId], className: '',
+    }))
+    assert.equal(bandStops(itemIcon), bandStops(reloadedIcon))
+  } finally {
+    if (vite) await vite.close()
+    delete globalThis.localStorage
+  }
+})
+
+test('light effect generation guarantees one and offers two at twenty percent', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { createRunePuzzle, parseRunePuzzle, canPlaceOpenRune, runeCells } = await vite.ssrLoadModule('/src/lib/runeBoard.ts')
+    for (const shape of ['corner', 'line']) {
+      let twoCount = 0
+      for (let i = 0; i < 100; i++) {
+        let calls = 0
+        const puzzle = createRunePuzzle(shape, () => calls++ === 0 ? (i + .5) / 100 : .5)
+        assert.ok(puzzle.ornament)
+        assert.deepEqual(parseRunePuzzle(puzzle, shape), puzzle)
+        if (!puzzle.ornamentExtra) continue
+        twoCount++
+        assert.notEqual(puzzle.ornament.kind, puzzle.ornamentExtra.kind)
+        assert.notDeepEqual(puzzle.ornament.position, puzzle.ornamentExtra.position)
+        const targets = [puzzle.ornament.position, puzzle.ornamentExtra.position]
+        let obtainable = false
+        for (const anchor of puzzle.openCells) for (let turns = 0; turns < 4; turns++) {
+          const first = { materialId: 'leader', anchor, turns }
+          if (!canPlaceOpenRune(first, [], 'leader', shape, puzzle.openCells, 4, 'second')) continue
+          for (const next of puzzle.openCells) for (let rotation = 0; rotation < 4; rotation++) {
+            const second = { materialId: 'second', anchor: next, turns: rotation }
+            if (!canPlaceOpenRune(second, [first], 'leader', shape, puzzle.openCells, 4, 'second')) continue
+            for (const last of puzzle.openCells) {
+              const third = { materialId: 'third', anchor: last, turns: 0 }
+              if (!canPlaceOpenRune(third, [first, second], 'leader', shape, puzzle.openCells, 4, 'second')) continue
+              const cells = [first, second, third].flatMap(piece => runeCells(piece, 'leader', shape, 'second'))
+              if (targets.every(target => cells.some(cell => cell.join(',') === target.join(',')))) obtainable = true
+            }
+          }
+        }
+        assert.ok(obtainable)
+      }
+      assert.equal(twoCount, 20)
+    }
+  } finally { await vite.close() }
+})
+
+test('two covered light effects require a choice and persist through crafting and reload', async () => {
+  const saved = new Map()
+  globalThis.localStorage = {
+    getItem: key => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, String(value)),
+    removeItem: key => saved.delete(key),
+  }
+  let vite
+  try {
+    vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+    const { evaluateCraftBoard, parseCraftRuneBoard, parseRunePuzzle } = await vite.ssrLoadModule('/src/lib/runeBoard.ts')
+    const { parseCraftDraft } = await vite.ssrLoadModule('/src/lib/craftDraft.ts')
+    const { default: RuneBoardScreen } = await vite.ssrLoadModule('/src/components/RuneBoardScreen.tsx')
+    let { default: store } = await vite.ssrLoadModule('/src/lib/store.ts')
+    const ids = ['flower', 'wind', 'star']
+    const puzzle = {
+      size: 4, openCells: [[0, 0], [0, 1], [1, 1], [2, 0], [3, 0], [3, 1], [0, 2], [1, 2]],
+      marks: [], ornament: { kind: 'butterfly', position: [0, 0] },
+      ornamentExtra: { kind: 'shell', position: [3, 0] }, powder: null,
+    }
+    const placements = craftPlacements()
+    const draft = { materialIds: ids, ratios: [40, 30, 30], modifierId: ids[0], leaderShape: 'corner', targetTenths: 343, crystalSeed: 4294967310, puzzle, placements }
+    const board = evaluateCraftBoard(placements, ids[0], 'corner', puzzle, ids[1])
+    assert.equal(board.ornament, undefined)
+    assert.equal(parseCraftRuneBoard(board, ids, ids[0]), null)
+    assert.equal(parseRunePuzzle({ ...puzzle, ornamentExtra: { kind: 'shell', position: [0, 0] } }, 'corner'), null)
+    assert.equal(parseRunePuzzle({ ...puzzle, ornamentExtra: { kind: 'butterfly', position: [3, 0] } }, 'corner'), null)
+    assert.equal(parseCraftDraft({ ...draft, selectedOrnament: 'vine' }), null)
+    const unselected = renderToStaticMarkup(React.createElement(RuneBoardScreen, {
+      materialIds: ids, ratios: draft.ratios, modifierId: ids[0], secondaryId: ids[1], leaderShape: 'corner',
+      ...puzzle, initialBoard: board, onBack() {}, onContinue() {},
+    }))
+    assert.match(unselected, /빛 효과를 하나 선택해 주세요/)
+    assert.match(unselected, /data-rune-ornament="butterfly"/)
+    assert.match(unselected, /data-rune-ornament="shell"/)
+    assert.match(unselected.match(/<button[^>]*class="craft-action-button[^"]*"[^>]*>/)?.[0] ?? '', /disabled/)
+    const chosen = evaluateCraftBoard(placements, ids[0], 'corner', puzzle, ids[1], 'shell')
+    assert.equal(chosen.ornament, 'shell')
+    assert.deepEqual(parseCraftRuneBoard(chosen, ids, ids[0]), chosen)
+    assert.equal(parseCraftRuneBoard({ ...chosen, ornament: 'vine' }, ids, ids[0]), null)
+    const one = evaluateCraftBoard([
+      placements[0], { materialId: 'wind', anchor: [0, 2], turns: 0 }, placements[2],
+    ], ids[0], 'corner', puzzle, ids[1])
+    assert.equal(one.ornament, 'butterfly')
+    assert.deepEqual(parseCraftRuneBoard(one, ids, ids[0]), one)
+    store.setState({ inventory: { flower: 1, wind: 1, star: 1 } })
+    assert.equal(store.getState().saveCraftDraft({ ...draft, selectedOrnament: 'shell' }).ok, true)
+    await vite.close()
+    vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+    ;({ default: store } = await vite.ssrLoadModule('/src/lib/store.ts'))
+    assert.equal(store.getState().craftDraft.selectedOrnament, 'shell')
+    assert.deepEqual(store.getState().craftDraft.puzzle.ornamentExtra, puzzle.ornamentExtra)
+    assert.equal(store.getState().craftItemFromMaterials(ids, draft.ratios, 'data:image/png;base64,aGVsbG8=', ids[0], 343, board, 343, 'classic').reason, 'invalidSelection')
+    const result = store.getState().craftItemFromMaterials(ids, draft.ratios, 'data:image/png;base64,aGVsbG8=', ids[0], 343, chosen, 343, 'classic')
+    assert.equal(result.ok, true)
+    assert.deepEqual(ids.map(id => store.getState().inventory[id]), [0, 0, 0])
+    await vite.close()
+    vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+    ;({ default: store } = await vite.ssrLoadModule('/src/lib/store.ts'))
+    assert.equal(store.getState().craftedItems[result.itemId].runeBoard.ornament, 'shell')
+    assert.equal(store.getState().craftedItems[result.itemId].runeBoard.ornamentStyle, 'light')
+  } finally {
+    if (vite) await vite.close()
+    delete globalThis.localStorage
+  }
+})
+
+test('new light effects retain their appearance and preferences while legacy ornaments stay unchanged', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { default: CraftedItemIcon } = await vite.ssrLoadModule('/src/components/CraftedItemIcon.tsx')
+    const { default: StoneLightEffect } = await vite.ssrLoadModule('/src/components/StoneLightEffect.tsx')
+    const { default: OrnamentPositionPicker } = await vite.ssrLoadModule('/src/components/OrnamentPositionPicker.tsx')
+    const { STONE_LIGHT_EFFECTS } = await vite.ssrLoadModule('/src/data/stoneOrnaments.ts')
+    const { getCrystalShape, isInsideCrystal } = await vite.ssrLoadModule('/src/data/crystal.ts')
+    const { buyerFeatureMatches, getAppraisal, getAppraisalBonusLabel, getAuctionBidderSpeech } = await vite.ssrLoadModule('/src/data/trade.ts')
+    const ids = ['flower', 'wind', 'star']
+    const board = { size: 4, placements: [], effects: [], paths: [], ornament: 'butterfly' }
+    const legacyItem = { craftedMaterialIds: ids, modifierMaterialId: ids[0], crystalSeed: 0, runeBoard: board }
+    const lightItem = { ...legacyItem, runeBoard: { ...board, ornamentStyle: 'light' } }
+    assert.equal(getAppraisal(lightItem), getAppraisal(legacyItem))
+    assert.equal(buyerFeatureMatches(lightItem, 'ornament', 'serena'), buyerFeatureMatches(legacyItem, 'ornament', 'serena'))
+    const appraisal = { status: 'completed', buyerId: 'serena', bonusFeature: 'ornament' }
+    assert.match(getAppraisalBonusLabel(lightItem, appraisal), /링 빛 효과/)
+    assert.match(getAppraisalBonusLabel(legacyItem, appraisal), /은빛 나비 장식/)
+    assert.match(getAuctionBidderSpeech(lightItem, 'heart', 2), /링 빛 효과/)
+    assert.match(getAuctionBidderSpeech(legacyItem, 'heart', 2), /은빛 나비 장식/)
+    const renderIcon = item => renderToStaticMarkup(React.createElement(CraftedItemIcon, {
+      materialIds: ids, modifierMaterialId: ids[0], crystalSeed: 0, runeBoard: item.runeBoard, ornamentPosition: item.ornamentPosition,
+    }))
+    assert.match(renderIcon(legacyItem), /ornament_butterfly\.png/)
+    assert.doesNotMatch(renderIcon(legacyItem), /stone-light-aura/)
+    for (const kind of Object.keys(STONE_LIGHT_EFFECTS)) {
+      for (const [position, rotation] of [['top', 0], ['right', 90], ['bottom', 180], ['left', 270]]) {
+        const markup = renderIcon({ ...lightItem, runeBoard: { ...lightItem.runeBoard, ornament: kind }, ornamentPosition: position })
+        assert.match(markup, /stone-light-aura/)
+        assert.match(markup, /stone-light-front/)
+        assert.match(markup, new RegExp(`rotate\\(${rotation} 50 50\\)`))
+        const gradientIds = [...markup.matchAll(/<radialGradient id="([^"]+)"/g)].map(match => match[1])
+        assert.equal(new Set(gradientIds).size, gradientIds.length)
+        assert.ok(markup.includes(STONE_LIGHT_EFFECTS[kind].name))
+        assert.doesNotMatch(markup, /ornament_.*\.png/)
+      }
+    }
+    const seed = 4294967296 + 14
+    const outline = getCrystalShape(seed).outline
+    for (const kind of ['feather', 'shell', 'vine']) {
+      for (const [position, index, rotation] of [
+        ['top', 0, 0], ['right', 2, 90],
+        ['bottom', 4, 180], ['left', 6, 270],
+      ]) {
+        const markup = renderToStaticMarkup(React.createElement(StoneLightEffect, { kind, position, crystalSeed: seed, layer: 'back' }))
+        if (kind === 'shell') {
+          const front = renderToStaticMarkup(React.createElement(StoneLightEffect, { kind, position, crystalSeed: seed, layer: 'front' }))
+          for (const name of ['primary', 'secondary']) {
+            const pattern = new RegExp(`<g transform="translate\\(([^ ]+) ([^)]+)\\)"><g class="light-focused-${name}"`)
+            const match = markup.match(pattern)
+            assert.ok(match)
+            assert.ok(front.includes(match[0]))
+            const [x, y] = match.slice(1).map(Number)
+            assert.ok(isInsideCrystal(x / 100, y / 100, seed))
+            const vertex = outline[(index + (name === 'secondary' ? 4 : 0)) % 8]
+            assert.ok(Math.hypot(x - vertex[0], y - vertex[1]) > 1)
+          }
+        } else {
+          assert.ok(markup.includes(`rotate(${rotation} 50 50)`))
+        }
+      }
+      for (const value of [0, 7, 14, 21, 28, 35]) {
+        const sampleSeed = 4294967296 + value
+        const markup = renderToStaticMarkup(React.createElement(StoneLightEffect, { kind: 'shell', crystalSeed: sampleSeed, layer: 'back' }))
+        const positions = [...markup.matchAll(/<g transform="translate\(([^ ]+) ([^)]+)\)"><g class="light-focused-(?:primary|secondary)"/g)]
+          .map(([, x, y]) => [Number(x), Number(y)])
+        assert.equal(positions.length, 2)
+        assert.ok(positions.every(([x, y]) => isInsideCrystal(x / 100, y / 100, sampleSeed)))
+        assert.ok(Math.abs(positions[0][0] - positions[1][0]) > 4)
+        assert.ok(Math.abs(positions[0][1] - positions[1][1]) > 4)
+      }
+    }
+    const colored = renderToStaticMarkup(React.createElement(CraftedItemIcon, {
+      materialIds: ['flower', 'water', 'star'], modifierMaterialId: 'water', craftRatios: [25, 40, 35],
+      crystalSeed: seed, runeBoard: { ...lightItem.runeBoard, ornament: 'butterfly' },
+    }))
+    assert.match(colored, /class="light-ring-back"/)
+    assert.match(colored, /class="light-ring-front"/)
+    const aura = colored.match(/<svg[^>]*class="stone-light-aura"[\s\S]*?<\/svg>/)?.[0]
+    assert.ok(aura)
+    assert.match(aura, /<radialGradient[^>]*><stop offset="0%" stop-color="#6699df"/)
+    assert.match(aura, /<radialGradient[^>]*><stop offset="0%" stop-color="#e3b24e"/)
+    assert.match(aura, /stop-color="#d66f9c"/)
+    const renderEffect = (kind, layer) => renderToStaticMarkup(React.createElement(StoneLightEffect, { kind, layer }))
+    const ringFront = renderEffect('butterfly', 'front')
+    assert.match(ringFront, /light-ring-mist/)
+    assert.equal((ringFront.match(/class="light-ring-stream /g) ?? []).length, 3)
+    assert.doesNotMatch(ringFront, /stroke=/)
+    assert.equal((renderEffect('feather', 'back').match(/class="light-reflected-ray /g) ?? []).length, 5)
+    assert.doesNotMatch(renderEffect('shell', 'front'), /fill="#fff"/)
+    assert.equal((renderEffect('vine', 'back').match(/class="light-colored-particle /g) ?? []).length, 3)
+    assert.equal((renderEffect('vine', 'front').match(/class="light-colored-particle /g) ?? []).length, 2)
+    const picker = renderToStaticMarkup(React.createElement(OrnamentPositionPicker, {
+      materialIds: ids, modifierMaterialId: ids[0], liquidSnapshot: '', frame: 'classic', crystalSeed: 0,
+      runeBoard: board, onChange() {}, onDraggingChange() {},
+    }))
+    assert.match(picker, /링/)
+    assert.match(picker, /stone-light-aura/)
+    assert.doesNotMatch(picker, /ornament_butterfly\.png/)
+  } finally { await vite.close() }
+})
+
+test('crafted stones use rarity-specific formation', async () => {
+  globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} }
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { default: ItemCraftResultScreen } = await vite.ssrLoadModule('/src/components/ItemCraftResultScreen.tsx')
+    const { default: store } = await vite.ssrLoadModule('/src/lib/store.ts')
+    const { createCraftedItem } = await vite.ssrLoadModule('/src/data/itemCrafting.ts')
+    const { getCrystalShape } = await vite.ssrLoadModule('/src/data/crystal.ts')
+    const materials = ['flower', 'wind', 'star']
+    const item = { ...createCraftedItem(materials, [40, 30, 30], () => 0, 'flower'), crystalSeed: 0 }
+    store.getInitialState().craftResult = {
+      spiritId: null, craftedItemId: item.id, requestText: '', success: true, candidateSpiritIds: [],
+      materialIds: materials, resultMode: 'itemCraft', randomModifier: false,
+    }
+    for (const [rarity, duration] of [['common', 2800], ['rare', 3400], ['epic', 4000], ['legendary', 4600]]) {
+      store.getInitialState().craftedItems = { [item.id]: { ...item, rarity } }
+      const markup = renderToStaticMarkup(React.createElement(ItemCraftResultScreen))
+      assert.match(markup, new RegExp(`crystal-forming is-${rarity}`))
+      assert.match(markup, new RegExp(`--formation-duration:${duration}ms`))
+      assert.match(markup, /crystal-forming-facets/)
+      assert.doesNotMatch(markup, /crystal-forming-outline/)
+      assert.match(markup, /crystal-forming-body/)
+      assert.equal((markup.match(/class="crystal-forming-body"/g) ?? []).length, 9)
+    }
+    store.getInitialState().craftedItems = { [item.id]: { ...item, liquidSnapshot: 'data:image/png;base64,aGVsbG8=' } }
+    const markup = renderToStaticMarkup(React.createElement(ItemCraftResultScreen))
+    const [x, y] = getCrystalShape(0).inner[0]
+    assert.ok(markup.includes(`clip-path:polygon(${50 + (x - 50) * .855}% ${50 + (y - 50) * .855}%`))
+  } finally {
+    await vite.close()
+    delete globalThis.localStorage
+  }
+})
+
 test('magic stone targets and rarity boundaries use truncated tenths', async () => {
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
   try {
@@ -115,6 +708,8 @@ test('crafted rarity uses the same level-dependent goal band and persists', asyn
       assert.equal(item.rarity, rarity)
       assert.equal(item.mixTenths, mix)
       assert.equal(item.targetMixTenths, 344)
+      assert.equal(Number.isInteger(item.crystalSeed), true)
+      assert.equal(JSON.parse(saved.get('spiria.game-state.v1')).craftedItems[result.itemId].crystalSeed, item.crystalSeed)
       assert.equal(JSON.parse(saved.get('spiria.game-state.v1')).craftedItems[result.itemId].rarity, rarity)
       assert.deepEqual(ids.map(id => store.getState().inventory[id]), [0, 0, 0])
     }
@@ -160,6 +755,7 @@ test('a straight soil leader survives crafting and reload', async () => {
     try {
       const { default: reloaded } = await reloadVite.ssrLoadModule('/src/lib/store.ts')
       assert.deepEqual(reloaded.getState().craftedItems[result.itemId].runeBoard, board)
+      assert.equal(reloaded.getState().craftedItems[result.itemId].crystalSeed, store.getState().craftedItems[result.itemId].crystalSeed)
       assert.equal(reloaded.getState().buyerId, secondBuyer)
       reloaded.setState({ inventory: { wind: 1, soil: 1, star: 1 } })
       assert.equal(reloaded.getState().craftItemFromMaterials(ids, [30, 40, 30], 'data:image/png;base64,aGVsbG8=', 'soil', 300, board, 344).ok, true)
@@ -620,7 +1216,7 @@ test('craft drafts restore partial placements and atomically persist optional or
   const ids = ['flower', 'wind', 'star']
   const puzzle = craftPuzzle({ ornament: { kind: 'butterfly', position: [0, 2] }, frame: 'rounded' })
   const placements = craftPlacements({ ornament: true })
-  const draft = { materialIds: ids, ratios: [40, 30, 30], modifierId: ids[0], leaderShape: 'corner', targetTenths: 343, puzzle, placements: [] }
+  const draft = { materialIds: ids, ratios: [40, 30, 30], modifierId: ids[0], leaderShape: 'corner', targetTenths: 343, crystalSeed: 0, puzzle, placements: [] }
   let vite
   try {
     vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
@@ -666,6 +1262,7 @@ test('craft drafts restore partial placements and atomically persist optional or
     assert.deepEqual(ids.map(id => store.getState().inventory[id]), [3, 3, 3])
     assert.equal(store.getState().craftedItems[result.itemId].runeBoard.ornament, 'butterfly')
     assert.equal(store.getState().craftedItems[result.itemId].ornamentPosition, 'top')
+    assert.equal(store.getState().craftedItems[result.itemId].crystalSeed, 0)
     assert.equal(store.getState().saveCraftDraft({ ...draft, placements }).ok, true)
     const rounded = craft(board, 'rounded', 'left')
     assert.equal(rounded.ok, true)
@@ -705,7 +1302,7 @@ test('craft drafts restore partial placements and atomically persist optional or
       assert.deepEqual(getAuctionParticipants().map(person => participantMatches(item, person)),
         getAuctionParticipants().map(person => participantMatches(original, person)))
       const markup = renderToStaticMarkup(React.createElement(TradeStoneIcon, { item, className: '' }))
-      const placement = getOrnamentPlacement('butterfly', item.frame ?? 'classic', position)
+      const placement = getOrnamentPlacement('butterfly', item.frame ?? 'classic', position, item.crystalSeed)
       assert.ok(markup.includes(`left:${placement.x * 100}%`))
       assert.ok(markup.includes(`top:${placement.y * 100}%`))
     }
@@ -1015,7 +1612,7 @@ test('all material combinations resolve names and preserve crafted names in inve
     const tieResult = store.getState().craftItemFromMaterials(['star', 'soil', 'wind'], [40, 40, 20], firstSnapshot, 'soil', 354, markedBoard(['star', 'soil', 'wind'], 'soil'), 344)
     Math.random = originalRandom
     assert.equal(tieResult.ok, true)
-    assert.equal(storeTieRolls, 0, 'previously selected tie winner is not re-rolled')
+    assert.equal(storeTieRolls, 1, 'only the crystal cut is rolled, not the previously selected tie winner')
     const tieItem = store.getState().craftedItems[tieResult.itemId]
     assert.equal(tieItem.name, '묵직한 바람별흙')
     assert.equal(tieItem.modifierMaterialId, 'soil')
@@ -1119,13 +1716,12 @@ test('all material combinations resolve names and preserve crafted names in inve
     const backButton = resultMarkup.match(/<button\b[^>]*aria-label="뒤로"[^>]*>/)?.[0]
     assert.ok(backButton)
     assert.match(backButton, /disabled=""/)
-    assert.match(resultMarkup, /class="stone-color stone-base"/)
-    assert.match(resultMarkup, /class="stone-liquid h-full w-full object-fill"/)
-    assert.match(resultMarkup, /class="stone-pour-stream"/)
-    assert.match(resultMarkup, /class="stone-pour-surface"/)
-    assert.ok(resultMarkup.indexOf('stone-color stone-base') < resultMarkup.indexOf('stone-liquid h-full'))
-    assert.ok(resultMarkup.indexOf('stone-liquid h-full') < resultMarkup.indexOf('stone_frame_pearl_white.png'))
-    assert.doesNotMatch(resultMarkup, /묵직한 바람별흙|혼합률|가방에서 확인/)
+    assert.match(resultMarkup, /class="crystal-forming is-legendary"/)
+    assert.match(resultMarkup, /crystal-forming-facets/)
+    assert.match(resultMarkup, /class="crystal-stone crystal-faceted/)
+    assert.doesNotMatch(resultMarkup, /stone-pour-mold/)
+    assert.match(resultMarkup, /class="[^"]*invisible[^"]*"[^>]*>묵직한 바람별흙/)
+    assert.doesNotMatch(resultMarkup, /가방에서 확인/)
     const { default: InventoryScreen } = await reloadVite.ssrLoadModule('/src/components/InventoryScreen.tsx')
     const inventoryMarkup = renderToStaticMarkup(React.createElement(InventoryScreen))
     assert.match(inventoryMarkup, /몽환적인 꽃에테르잎/)
@@ -1337,7 +1933,7 @@ test('stir screen shows the goal band and a non-interactive mixing meter', async
     assert.match(markup, /assets\/particle\/pot_top\.png/)
     assert.match(markup, /젓개 불러오는 중/)
     assert.doesNotMatch(markup, /흙 중심|바람 중심/)
-    assert.match(markup, /틀에 붓기/)
+    assert.match(markup, /결정 만들기/)
     assert.doesNotMatch(markup, /혼합률 10% 이상 필요/)
     assert.match(markup, /role="meter"/)
     assert.match(markup, /목표 구간 28\.4%에서 40\.4%/)

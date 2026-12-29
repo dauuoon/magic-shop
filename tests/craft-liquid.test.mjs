@@ -390,26 +390,27 @@ test('four-wide puzzles require engraving and frame targets with 3/2/1-cell mate
   }
 })
 
-test('puzzle generation preserves optional reward probabilities and powder amounts', async () => {
+test('puzzle generation preserves powder probability and amounts alongside guaranteed light effects', async () => {
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
   try {
-    const { createRunePuzzle, canPlaceOpenRune, runeCells, parseRunePuzzle } = await vite.ssrLoadModule('/src/lib/runeBoard.ts')
-    const counts = [0, 0, 0, 0]
+    const { createRunePuzzle, parseRunePuzzle } = await vite.ssrLoadModule('/src/lib/runeBoard.ts')
+    let powderCount = 0
     for (let i = 0; i < 100; i++) {
       let calls = 0
       const puzzle = createRunePuzzle('corner', () => {
         calls += 1
-        return calls === 1 ? (i + .5) / 100 : ((calls * 37) % 97) / 97
+        return calls === 2 ? (i + .5) / 100 : ((calls * 37) % 97) / 97
       })
-      counts[puzzle.ornament ? puzzle.powder ? 2 : 0 : puzzle.powder ? 1 : 3]++
+      assert.ok(puzzle.ornament)
+      if (puzzle.powder) powderCount++
       assert.deepEqual(parseRunePuzzle(puzzle, 'corner'), puzzle)
     }
-    assert.deepEqual(counts, [30, 30, 30, 10])
+    assert.equal(powderCount, 60)
     for (const [roll, amount] of [[.01, 10], [.26, 30], [.51, 60], [.76, 90]]) {
-      let first = true
+      let calls = 0
       const powder = createRunePuzzle('corner', () => {
-        if (first) { first = false; return .4 }
-        return roll
+        calls++
+        return calls === 1 ? .4 : calls === 2 ? 0 : roll
       }).powder
       assert.equal(powder.amount, amount)
       assert.equal('type' in powder, false)

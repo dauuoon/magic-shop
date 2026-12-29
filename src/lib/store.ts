@@ -2,7 +2,8 @@ import { create } from 'zustand'
 import { DUNGEONS, isDungeonUnlocked } from '../data/dungeons'
 import { ITEMS, TRACE_ITEM_BY_STAGE } from '../data/items'
 import { CRAFTING_MATERIALS } from '../data/items'
-import { createCraftedItem, isStoneFrame, isValidCraftRatios, isValidLiquidSnapshot, RUNE_REROLL_UNLOCK_COST, SELECTABLE_STONE_FRAMES } from '../data/itemCrafting'
+import { createCraftedItem, isStoneFrame, isValidCraftRatios, isValidLiquidSnapshot, RUNE_REROLL_UNLOCK_COST } from '../data/itemCrafting'
+import { createCrystalSeed, isCrystalSeed } from '../data/crystal'
 import { auctionGaugeMaximum, createAuctionState, createCompletedAppraisal, getAuctionParticipants, getOwnedTradeStones, getUpcomingAuctionBid, hasPendingGuaranteedBidders, isDramaticAuctionBid, rollAuctionFinalCall, TRADE_SETTINGS, upgradeAuctionState } from '../data/trade'
 import type { AppraisalChoice, AuctionBid, AuctionFinalCallChoiceId, AuctionState, BuyerId, PersonId, StoneAppraisal } from '../data/trade'
 import { getRuneConnectionScore } from './runeConnectionScore'
@@ -512,6 +513,10 @@ const sanitizeCraftedItems = (value: unknown): Record<string, CraftedItemDef> =>
     const craftedFrame = runeBoard?.frameMark?.frame ?? item.frame
     const glowPaint = isGlowType(item.glowType)
       ? parseGlowPaint({ type: item.glowType, points: item.glowPoints ?? LEGACY_GLOW_POINTS }) : null
+    const storedRatios = item.craftRatios
+    const craftRatios: CraftRatios | undefined = Array.isArray(storedRatios) && isValidCraftRatios(storedRatios)
+      && storedRatios[craftedMaterialIds.indexOf(modifierMaterialId)] === Math.max(...storedRatios)
+      ? [storedRatios[0], storedRatios[1], storedRatios[2]] : undefined
     items[id] = {
       id,
       name: item.name,
@@ -519,6 +524,7 @@ const sanitizeCraftedItems = (value: unknown): Record<string, CraftedItemDef> =>
       ...(typeof item.icon === 'string' ? { icon: item.icon } : {}),
       craftedMaterialIds: [craftedMaterialIds[0], craftedMaterialIds[1], craftedMaterialIds[2]],
       modifierMaterialId,
+      ...(craftRatios ? { craftRatios } : {}),
       ...((item.rarity === 'common' || item.rarity === 'rare' || item.rarity === 'epic' || item.rarity === 'legendary')
         && Number.isInteger(item.mixTenths) && typeof item.mixTenths === 'number' && item.mixTenths >= 0 && item.mixTenths <= 1000
         && Number.isInteger(item.targetMixTenths) && typeof item.targetMixTenths === 'number' && item.targetMixTenths >= 0 && item.targetMixTenths <= 1000
@@ -528,6 +534,7 @@ const sanitizeCraftedItems = (value: unknown): Record<string, CraftedItemDef> =>
         ? { liquidSnapshot: item.liquidSnapshot }
         : {}),
       ...(isStoneFrame(craftedFrame) ? { frame: craftedFrame } : {}),
+      ...(isCrystalSeed(item.crystalSeed) ? { crystalSeed: item.crystalSeed } : {}),
       ...(item.connectionScore === 0 || item.connectionScore === 1 || item.connectionScore === 2 ? { connectionScore: item.connectionScore } : {}),
       ...(runeBoard ? { runeBoard } : {}),
       glowType: glowPaint?.type ?? null,
@@ -1201,11 +1208,8 @@ function rollDailyRowen(state: AppState): RowenState {
     const materialId = materials[Math.floor(Math.random() * materials.length)].itemId
     return { ...state.rowen, visits, request: null, gift: { kind: 'material', materialId, amount: 1 } }
   }
-  const materialRequest = visitType < 1 / 3
-  if (materialRequest && !materials.length) throw new Error(`로웬이 요청할 수 있는 재료가 없습니다: ${region.id}`)
-  const request = materialRequest
-    ? { regionId: region.id, materialId: materials[Math.floor(Math.random() * materials.length)].itemId, amount: ROWEN_MATERIAL_COUNT }
-    : { regionId: region.id, frame: SELECTABLE_STONE_FRAMES[Math.floor(Math.random() * SELECTABLE_STONE_FRAMES.length)] }
+  if (!materials.length) throw new Error(`로웬이 요청할 수 있는 재료가 없습니다: ${region.id}`)
+  const request = { regionId: region.id, materialId: materials[Math.floor(Math.random() * materials.length)].itemId, amount: ROWEN_MATERIAL_COUNT }
   return {
     ...state.rowen,
     visits,
@@ -2741,10 +2745,9 @@ const useAppStore = create<AppState>((set, get) => ({
     if (state.auction.active?.status === 'pending' && state.auction.active.itemId === itemId) return { ok: false, reason: 'locked' }
     if (record?.status === 'completed') return { ok: false, reason: 'alreadyAppraised' }
     if (!record || record.deadline === null) return { ok: false, reason: 'invalidPhase' }
-    if ((feature !== null && feature !== 'frame' && feature !== 'engraving' && feature !== 'ornament' && feature !== 'powder'
+    if ((feature !== null && feature !== 'ornament' && feature !== 'powder'
       && (typeof feature !== 'object' || feature.feature !== 'material' || typeof feature.materialId !== 'string'
         || !item.craftedMaterialIds.includes(feature.materialId)))
-      || (feature === 'engraving' && !item.runeBoard?.effects.length)
       || (feature === 'ornament' && !item.runeBoard?.ornament)
       || (feature === 'powder' && !item.glowType)) return { ok: false, reason: 'invalidFeature' }
     const timedOut = Date.now() >= record.deadline
@@ -2998,7 +3001,7 @@ const useAppStore = create<AppState>((set, get) => ({
     const parsedBoard = runeBoard ? parseCraftRuneBoard(runeBoard, materialIds, modifierId) : null
     if (materialIds.length !== 3 || distinctMaterials.size !== 3 || !isValidCraftRatios(ratios) || materialIds.some((id) => !CRAFTING_MATERIALS.some((material) => material.id === id))
       || !isValidLiquidSnapshot(liquidSnapshot) || !isStoneFrame(frame) || !Number.isInteger(mixTenths) || mixTenths < 0 || mixTenths > 1000 || !isMagicStoneTarget(targetTenths)
-      || (parsedBoard?.version !== 3 && parsedBoard?.version !== 4 && parsedBoard?.version !== 5 && parsedBoard?.version !== 6 && parsedBoard?.version !== 7)
+      || (parsedBoard?.version !== 3 && parsedBoard?.version !== 4 && parsedBoard?.version !== 5 && parsedBoard?.version !== 6 && parsedBoard?.version !== 7 && parsedBoard?.version !== 8)
       || (parsedBoard?.version === 7 && parsedBoard.frameMark?.frame !== frame)
       || (ornamentPosition !== undefined && (!isOrnamentPosition(ornamentPosition) || !parsedBoard?.ornament))
       || (glowPaint !== null && !parseGlowPaint(glowPaint))
@@ -3011,8 +3014,8 @@ const useAppStore = create<AppState>((set, get) => ({
     const draft = state.craftDraft
     const secondaryId = draft ? getSecondPriorityMaterialId(draft.materialIds, draft.ratios, draft.modifierId) : undefined
     if (draft && (materialIds.some((id, index) => id !== draft.materialIds[index])
-      || ratios.some((ratio, index) => ratio !== draft.ratios[index]) || targetTenths !== draft.targetTenths || draft.puzzle.frameMark?.frame !== frame
-      || JSON.stringify(parsedBoard) !== JSON.stringify(evaluateCraftBoard(draft.placements, draft.modifierId, draft.leaderShape, draft.puzzle, secondaryId))
+      || ratios.some((ratio, index) => ratio !== draft.ratios[index]) || targetTenths !== draft.targetTenths || (draft.puzzle.frameMark && draft.puzzle.frameMark.frame !== frame)
+      || JSON.stringify(parsedBoard) !== JSON.stringify(evaluateCraftBoard(draft.placements, draft.modifierId, draft.leaderShape, draft.puzzle, secondaryId, draft.selectedOrnament))
       || JSON.stringify(draft.glowPaint ?? null) !== JSON.stringify(glowPaint))) {
       return { ok: false, reason: 'invalidSelection' }
     }
@@ -3027,9 +3030,9 @@ const useAppStore = create<AppState>((set, get) => ({
     while (state.craftedItems[`${recipeItem.id}_${sequence}`] || state.inventory[`${recipeItem.id}_${sequence}`]) sequence += 1
     const targetMixTenths = targetTenths
     const rarity = getMagicStoneRarity(mixTenths, targetMixTenths, state.level)
-    const craftedItem = { ...recipeItem, id: `${recipeItem.id}_${sequence}`, liquidSnapshot, frame, mixTenths, targetMixTenths, rarity,
+    const craftedItem = { ...recipeItem, id: `${recipeItem.id}_${sequence}`, liquidSnapshot, frame, crystalSeed: draft?.crystalSeed ?? createCrystalSeed(), mixTenths, targetMixTenths, rarity,
       glowType: glowPaint?.type ?? null, ...(glowPaint ? { glowPoints: glowPaint.points } : {}),
-      connectionScore: getRuneConnectionScore(parsedBoard), ...(parsedBoard ? { runeBoard: parsedBoard } : {}), ...(ornamentPosition ? { ornamentPosition } : {}) }
+      connectionScore: getRuneConnectionScore(parsedBoard), ...(parsedBoard ? { runeBoard: parsedBoard.version === 8 && parsedBoard.ornament ? { ...parsedBoard, ornamentStyle: 'light' as const } : parsedBoard } : {}), ...(ornamentPosition ? { ornamentPosition } : {}) }
     const nextCraftedItems = { ...state.craftedItems, [craftedItem.id]: craftedItem }
     const chapterOne: ChapterOneState = state.chapterOne.phase === 'craft' && isChapterOneStone(craftedItem.craftedMaterialIds)
       ? { ...state.chapterOne, phase: 'delivery', craftedItemId: craftedItem.id }

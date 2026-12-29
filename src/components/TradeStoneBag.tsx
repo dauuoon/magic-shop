@@ -22,7 +22,7 @@ export const CHAPTER_ONE_LETTER_ID = '__chapter-one-letter__'
 
 export function TradeStoneIcon({ item, className, animateGlow = false }: { item: CraftedItemDef; className: string; animateGlow?: boolean }) {
   return <CraftedItemIcon materialIds={item.craftedMaterialIds} modifierMaterialId={item.modifierMaterialId}
-    liquidSnapshot={item.liquidSnapshot} frame={item.frame} runeBoard={item.runeBoard} glowType={item.glowType} glowPoints={item.glowPoints} animateGlow={animateGlow} ornamentPosition={item.ornamentPosition} className={className} />
+    craftRatios={item.craftRatios} liquidSnapshot={item.liquidSnapshot} crystalSeed={item.crystalSeed} frame={item.frame} runeBoard={item.runeBoard} glowType={item.glowType} glowPoints={item.glowPoints} animateGlow={animateGlow} ornamentPosition={item.ornamentPosition} className={className} />
 }
 
 export function StonePriceTag({ appraisal, inBag = false, rarity }: {

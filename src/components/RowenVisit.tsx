@@ -529,8 +529,8 @@ export default function RowenVisit({ open, setOpen, entry, hasArrivedMail, hasUn
                 text={chapterLines[Math.min(dialoguePage, chapterLines.length - 1)]}
                 leading={chapterOne.phase === 'delivery' && dialoguePage === 0 && chapterItem
                   ? <div className="rowen-dialogue-stone"><CraftedItemIcon materialIds={chapterItem.craftedMaterialIds}
-                    modifierMaterialId={chapterItem.modifierMaterialId} liquidSnapshot={chapterItem.liquidSnapshot}
-                    frame={chapterItem.frame} runeBoard={chapterItem.runeBoard} ornamentPosition={chapterItem.ornamentPosition}
+                    modifierMaterialId={chapterItem.modifierMaterialId} craftRatios={chapterItem.craftRatios} liquidSnapshot={chapterItem.liquidSnapshot}
+                    frame={chapterItem.frame} crystalSeed={chapterItem.crystalSeed} runeBoard={chapterItem.runeBoard} ornamentPosition={chapterItem.ornamentPosition}
                     glowType={chapterItem.glowType} glowPoints={chapterItem.glowPoints} className="h-full w-full" /></div>
                   : undefined} />
             </>
@@ -550,7 +550,7 @@ export default function RowenVisit({ open, setOpen, entry, hasArrivedMail, hasUn
                   aria-pressed={selectedItemId === item.id}
                   className={`flex w-full items-center gap-2 rounded-lg border px-2 py-1 text-left text-sm ${selectedItemId === item.id ? 'border-[#744522] bg-[#f7deb0]' : 'border-[#956b4a] bg-[#f2d3a8]'}`}>
                   <CraftedItemIcon materialIds={item.craftedMaterialIds} modifierMaterialId={item.modifierMaterialId} liquidSnapshot={item.liquidSnapshot}
-                    frame={item.frame} runeBoard={item.runeBoard} ornamentPosition={item.ornamentPosition} glowType={item.glowType}
+                    craftRatios={item.craftRatios} frame={item.frame} crystalSeed={item.crystalSeed} runeBoard={item.runeBoard} ornamentPosition={item.ornamentPosition} glowType={item.glowType}
                     glowPoints={item.glowPoints} className="h-8 w-8 shrink-0" />
                   <span>{item.name}<span className="block text-xs text-[#79543d]">{SPIRIT_RARITY_TOKENS[item.rarity ?? 'common'].ko}</span></span>
                 </button>) : <p className="text-sm">가방에 맞는 마법석이 없어요. 제작한 뒤 다시 찾아주세요.</p>}

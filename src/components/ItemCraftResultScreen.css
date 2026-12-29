@@ -5,6 +5,85 @@
   overflow: hidden;
 }
 
+.crystal-forming {
+  position: relative;
+  width: 196px;
+  height: 196px;
+  --formation-intensity: .5;
+}
+.crystal-forming.is-rare { --formation-intensity: .7; }
+.crystal-forming.is-epic { --formation-intensity: .85; }
+.crystal-forming.is-legendary { --formation-intensity: 1; }
+
+.crystal-forming-aura,
+.crystal-forming-flash {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.crystal-forming-aura {
+  inset: -35%;
+  width: 170%;
+  height: 170%;
+  background: radial-gradient(circle, var(--formation-color), transparent 62%);
+  filter: blur(20px);
+  animation: formation-aura var(--formation-duration) ease-in-out both;
+}
+.crystal-forming-body, .crystal-forming-facets {
+  position: absolute;
+  inset: 6px;
+  width: 184px;
+  height: 184px;
+  pointer-events: none;
+}
+.crystal-forming-body { animation: formation-facet-reveal calc(var(--formation-duration) * .28) ease-out var(--facet-delay) both; }
+.crystal-forming-facets polygon { animation: formation-facet-light calc(var(--formation-duration) * .28) ease-out var(--facet-delay) both; }
+.crystal-forming-flash {
+  inset: -25%;
+  width: 150%;
+  height: 150%;
+  opacity: 0;
+  background: radial-gradient(circle, #fff, var(--formation-color) 15%, transparent 58%);
+  animation: formation-flash var(--formation-duration) ease-out both;
+}
+@keyframes formation-aura {
+  0%, 15% { opacity: 0; }
+  50% { opacity: calc(var(--formation-intensity) * .35); }
+  90% { opacity: calc(var(--formation-intensity) * .6); }
+  100% { opacity: 0; }
+}
+@keyframes formation-facet-reveal { from { opacity: 0; } to { opacity: 1; } }
+@keyframes formation-facet-light { 0%, 100% { opacity: 0; } 45% { opacity: .6; } }
+@keyframes formation-flash {
+  0%, 82% { opacity: 0; transform: scale(.2); }
+  90% { opacity: var(--formation-intensity); transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.3); }
+}
+
+.crystal-reveal {
+  position: relative;
+  isolation: isolate;
+  background: radial-gradient(circle, rgba(201, 202, 255, .26), rgba(32, 24, 67, .18) 48%, transparent 72%);
+}
+
+.crystal-reveal::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  border-radius: 50%;
+  inset: -22%;
+  z-index: -1;
+  background: radial-gradient(circle, rgba(211, 231, 255, .3), rgba(163, 129, 233, .12) 36%, transparent 68%);
+  animation: crystal-reveal-breathe 3s ease-in-out infinite;
+}
+
+@keyframes crystal-reveal-breathe {
+  0%, 100% { opacity: .5; }
+  50% { opacity: 1; }
+}
+
 .stone-pour-mold {
   position: absolute;
   bottom: 0;
@@ -114,6 +193,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .crystal-forming-aura, .crystal-forming-facets polygon, .crystal-forming-flash { animation: none; opacity: 0; }
+  .crystal-forming-body { animation: none; opacity: 1; }
+  .crystal-reveal::before { animation: none; }
   .stone-pour-stream, .stone-pour-surface { display: none; }
   .stone-pour-fill { animation: none; }
 }

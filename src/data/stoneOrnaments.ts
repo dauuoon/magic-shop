@@ -1,4 +1,5 @@
 import type { StoneFrame } from './itemCrafting'
+import { getCrystalShape } from './crystal'
 
 // Visual centers account for the transparent padding in the PNGs.
 export const STONE_ORNAMENTS = {
@@ -9,6 +10,14 @@ export const STONE_ORNAMENTS = {
 } as const
 
 export type StoneOrnament = keyof typeof STONE_ORNAMENTS
+export const STONE_LIGHT_EFFECTS: Record<StoneOrnament, { name: string; color: string }> = {
+  butterfly: { name: '링', color: '#bd8bff' },
+  feather: { name: '빔', color: '#b28bff' },
+  shell: { name: '샤인', color: '#8de8d1' },
+  vine: { name: '스타', color: '#d38fff' },
+}
+export const getOrnamentName = (kind: StoneOrnament, light: boolean) =>
+  light ? `${STONE_LIGHT_EFFECTS[kind].name} 빛 효과` : `${STONE_ORNAMENTS[kind].name} 장식`
 export const isStoneOrnament = (value: unknown): value is StoneOrnament =>
   typeof value === 'string' && Object.prototype.hasOwnProperty.call(STONE_ORNAMENTS, value)
 
@@ -41,7 +50,12 @@ const FRAME_EDGES: Record<StoneFrame, { inset: number; angle: number }> = {
 }
 const TOP_ANGLES: Record<StoneOrnament, number> = { butterfly: 0, feather: -72, shell: -135, vine: -78 }
 
-export function getOrnamentAnchor(frame: StoneFrame, position: OrnamentPosition): Placement {
+export function getOrnamentAnchor(frame: StoneFrame, position: OrnamentPosition, crystalSeed?: number): Placement {
+  if (crystalSeed !== undefined) {
+    const outline = getCrystalShape(crystalSeed).outline
+    const index = { top: 0, right: 2, bottom: 4, left: 6 }[position]
+    return { x: outline[index][0] / 100, y: outline[index][1] / 100, angle: index * 45 }
+  }
   const { inset, angle } = FRAME_EDGES[frame]
   switch (position) {
     case 'top': return { x: .5, y: inset, angle }
@@ -51,12 +65,12 @@ export function getOrnamentAnchor(frame: StoneFrame, position: OrnamentPosition)
   }
 }
 
-export function getOrnamentPlacement(kind: StoneOrnament, frame: StoneFrame, position?: OrnamentPosition): Placement {
+export function getOrnamentPlacement(kind: StoneOrnament, frame: StoneFrame, position?: OrnamentPosition, crystalSeed?: number): Placement {
   if (!position) return LEGACY_PLACEMENTS[frame][kind]
-  const anchor = getOrnamentAnchor(frame, position)
+  const anchor = getOrnamentAnchor(frame, position, crystalSeed)
   const flipX = position === 'left'
   const angle = flipX
-    ? -(getOrnamentAnchor(frame, 'right').angle + TOP_ANGLES[kind])
+    ? -(getOrnamentAnchor(frame, 'right', crystalSeed).angle + TOP_ANGLES[kind])
     : anchor.angle + TOP_ANGLES[kind]
   const radians = angle * Math.PI / 180
   const focus = STONE_ORNAMENTS[kind].focus
@@ -70,19 +84,19 @@ export function getOrnamentPlacement(kind: StoneOrnament, frame: StoneFrame, pos
   }
 }
 
-export function findOrnamentPosition(x: number, y: number, frame: StoneFrame): OrnamentPosition | null {
+export function findOrnamentPosition(x: number, y: number, frame: StoneFrame, crystalSeed?: number): OrnamentPosition | null {
   let closest: OrnamentPosition | null = null
   let distance = .24
   for (const position of ORNAMENT_POSITIONS) {
-    const anchor = getOrnamentAnchor(frame, position)
+    const anchor = getOrnamentAnchor(frame, position, crystalSeed)
     const next = Math.hypot(x - anchor.x, y - anchor.y)
     if (next <= distance) { closest = position; distance = next }
   }
   return closest
 }
 
-export function getOrnamentFocus(kind: StoneOrnament, frame: StoneFrame, position?: OrnamentPosition): { x: number; y: number } {
-  const placement = getOrnamentPlacement(kind, frame, position)
+export function getOrnamentFocus(kind: StoneOrnament, frame: StoneFrame, position?: OrnamentPosition, crystalSeed?: number): { x: number; y: number } {
+  const placement = getOrnamentPlacement(kind, frame, position, crystalSeed)
   const radians = placement.angle * Math.PI / 180
   const focus = STONE_ORNAMENTS[kind].focus
   const dx = (focus.x - .5) * ORNAMENT_SIZE * (placement.flipX ? -1 : 1)

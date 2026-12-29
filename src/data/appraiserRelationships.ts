@@ -1,11 +1,9 @@
-import { STONE_FRAMES } from './itemCrafting'
 import type { CraftedItemDef, StoneFrame } from './itemCrafting'
 import { BUYERS, buyerFeatureMatches } from './trade'
 import type { AppraisalChoice, BidderId, BuyerId, PersonId } from './trade'
-import { RUNE_EFFECT_NAMES } from '../lib/runeBoard'
 import type { RuneEffect } from '../lib/runeBoard'
 import { CRAFTING_MATERIALS } from './items'
-import { STONE_ORNAMENTS } from './stoneOrnaments'
+import { STONE_LIGHT_EFFECTS, STONE_ORNAMENTS } from './stoneOrnaments'
 import type { StoneOrnament } from './stoneOrnaments'
 import { BIDDER_IDS, BIDDER_PROFILES, isBidderId } from './bidderProfiles'
 import { GLOW_POWDERS } from './glowPowder'
@@ -72,15 +70,10 @@ export function getPersonPreferences(person: PersonId): AppraiserPreference[] {
       if (!name) throw new Error(`Unknown preferred material: ${value}`)
       return { id: `material:${value}`, feature: 'material' as const, value, label: `${name} 재료`, detail: name }
     }),
-    { id: `frame:${preferences.preferredFrame}`, feature: 'frame' as const, value: preferences.preferredFrame,
-      label: `${STONE_FRAMES[preferences.preferredFrame].name} 틀`, detail: STONE_FRAMES[preferences.preferredFrame].name },
-    ...preferences.preferredEffects.map(value => ({
-      id: `engraving:${value}`, feature: 'engraving' as const, value,
-      label: `${RUNE_EFFECT_NAMES[value]} 각인`, detail: RUNE_EFFECT_NAMES[value],
-    })),
     ...preferences.preferredOrnaments.map(value => ({
       id: `ornament:${value}`, feature: 'ornament' as const, value,
-      label: `${STONE_ORNAMENTS[value].name} 장식`, detail: STONE_ORNAMENTS[value].name,
+      label: `${STONE_LIGHT_EFFECTS[value].name} 빛 효과 · ${STONE_ORNAMENTS[value].name} 장식`,
+      detail: `${STONE_LIGHT_EFFECTS[value].name} · ${STONE_ORNAMENTS[value].name} 장식`,
     })),
     { id: `powder:${preferences.preferredPowder}`, feature: 'powder' as const, value: preferences.preferredPowder,
       label: `${GLOW_POWDERS[preferences.preferredPowder].name} 가루`, detail: GLOW_POWDERS[preferences.preferredPowder].name },
@@ -92,7 +85,8 @@ export function getAppraiserPreferences(buyer: BuyerId): AppraiserPreference[] {
 }
 
 export function hasUnreadPreferences(record: AppraiserRelationship): boolean {
-  return record.discoveredPreferenceIds.some(id => !record.seenPreferenceIds.includes(id))
+  return record.discoveredPreferenceIds.some(id => !id.startsWith('frame:') && !id.startsWith('engraving:')
+    && !record.seenPreferenceIds.includes(id))
 }
 
 export function discoverBidderPreferences(records: AppraiserRelationships, bidder: BidderId, item: CraftedItemDef, random = Math.random) {
@@ -158,6 +152,10 @@ export function parseAppraiserRelationships(value: unknown): AppraiserRelationsh
     }
     const data = record as Record<string, unknown>
     const valid = getPersonPreferences(id).map(entry => entry.id)
+    if (id !== 'rowen') {
+      const previous = isBidderId(id) ? BIDDER_PROFILES[id] : BUYERS[id]
+      valid.push(`frame:${previous.preferredFrame}`, ...previous.preferredEffects.map(effect => `engraving:${effect}`))
+    }
     if (typeof data.affinity !== 'number' || !Number.isFinite(data.affinity)
       || data.affinity < 0 || data.affinity > Number.MAX_SAFE_INTEGER
       || !Array.isArray(data.discoveredPreferenceIds) || !Array.isArray(data.seenPreferenceIds)) {
@@ -175,22 +173,11 @@ export function parseAppraiserRelationships(value: unknown): AppraiserRelationsh
 export function getAppraiserClue(buyer: BuyerId, record: AppraiserRelationship, item?: CraftedItemDef): string {
   const familiar = getRelationshipStage(record.affinity).id !== 'firstMeeting'
   const greeting = record.stage === 'regular' ? '단골 손님, 반가워요. ' : ''
-  if (buyer === 'edwin') {
-    const preferred = STONE_FRAMES[BUYERS.edwin.preferredFrame].name
-    if (!familiar || !record.discoveredPreferenceIds.includes(`frame:${BUYERS.edwin.preferredFrame}`)) return '틀의 마감을 가까이 살펴보고 싶군요.'
-    if (!item) return `${greeting}${preferred} 틀을 좋아해요. 그런 마법석이라면 모서리를 보여주세요.`
-    return buyerFeatureMatches(item, 'frame', buyer)
-      ? `${greeting}${preferred} 틀이군요. 모서리를 가까이 보여주세요.`
-      : `${greeting}제가 좋아하는 건 ${preferred} 틀이지요. 이 마법석의 ${STONE_FRAMES[item.frame ?? 'classic'].name} 틀도 살펴봅시다.`
-  }
-  const knownEffects = BUYERS.serena.preferredEffects.filter(effect => record.discoveredPreferenceIds.includes(`engraving:${effect}`))
-  if (!familiar || !knownEffects.length) return item && !item.runeBoard?.effects.length
-    ? '이 마법석의 표면을 살펴볼까요? 저는 각인의 빛을 눈여겨봐요.'
-    : '각인의 빛을 가까이 살펴보고 싶어요.'
-  const preferred = RUNE_EFFECT_NAMES[knownEffects[0]]
-  if (!item) return `${greeting}${preferred} 각인을 좋아해요. 그런 마법석을 만나면 가운데를 보여주세요.`
-  const matchingEffect = item.runeBoard?.effects.find(effect => knownEffects.includes(effect))
-  return matchingEffect
-    ? `${greeting}${RUNE_EFFECT_NAMES[matchingEffect]} 각인이 있군요! 돋보기로 가운데를 보여주세요.`
-    : `${greeting}이 마법석에는 제가 찾는 ${preferred} 각인이 없네요. 다음에는 그 각인이 든 마법석을 보여주세요.`
+  const known = BUYERS[buyer].preferredMaterials.find(material => record.discoveredPreferenceIds.includes(`material:${material}`))
+  if (!familiar || !known) return buyer === 'edwin' ? '마법석에 담긴 재료를 자세히 살펴보겠습니다.' : '마법석에 담긴 재료를 가까이 살펴볼까요?'
+  const name = CRAFTING_MATERIALS.find(material => material.id === known)?.name ?? known
+  if (!item) return `${greeting}저는 ${name} 재료를 좋아해요.`
+  return item.craftedMaterialIds.includes(known)
+    ? `${greeting}${name} 재료가 담겼군요. 가운데를 보여주세요.`
+    : `${greeting}다음에는 ${name} 재료가 담긴 마법석도 보여주세요.`
 }

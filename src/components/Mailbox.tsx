@@ -242,7 +242,7 @@ export default function Mailbox({ onClose, onOpenRowen }: { onClose: () => void;
               aria-label={`${item.name} 선택`} aria-pressed={gift === item.id}
               onClick={() => { setGift(item.id); closeGiftPicker() }}>
               <CraftedItemIcon materialIds={item.craftedMaterialIds} modifierMaterialId={item.modifierMaterialId}
-                liquidSnapshot={item.liquidSnapshot} frame={item.frame} runeBoard={item.runeBoard}
+                craftRatios={item.craftRatios} liquidSnapshot={item.liquidSnapshot} crystalSeed={item.crystalSeed} frame={item.frame} runeBoard={item.runeBoard}
                 ornamentPosition={item.ornamentPosition} glowType={item.glowType} glowPoints={item.glowPoints}
                 className="mail-gift-item-icon" />
               <span>{item.name}</span>
@@ -296,7 +296,7 @@ export default function Mailbox({ onClose, onOpenRowen }: { onClose: () => void;
                 aria-label={selectedGift ? `선물 변경: ${selectedGift.name}` : '마법석 선물 선택'}
                 onClick={() => setGiftOpen(true)}>
                 {selectedGift ? <CraftedItemIcon materialIds={selectedGift.craftedMaterialIds} modifierMaterialId={selectedGift.modifierMaterialId}
-                  liquidSnapshot={selectedGift.liquidSnapshot} frame={selectedGift.frame} runeBoard={selectedGift.runeBoard}
+                  craftRatios={selectedGift.craftRatios} liquidSnapshot={selectedGift.liquidSnapshot} crystalSeed={selectedGift.crystalSeed} frame={selectedGift.frame} runeBoard={selectedGift.runeBoard}
                   ornamentPosition={selectedGift.ornamentPosition} glowType={selectedGift.glowType} glowPoints={selectedGift.glowPoints}
                   className="mail-gift-selected" /> : <span aria-hidden="true">+</span>}
               </button>

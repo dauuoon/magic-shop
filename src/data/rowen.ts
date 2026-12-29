@@ -81,7 +81,9 @@ export function parseRowenState(value: unknown, legacySeenAffinity = 0): RowenSt
     const candidate = raw.request as Record<string, unknown>
     if (typeof candidate.regionId === 'string' && REGIONS.some(region => region.id === candidate.regionId)) {
       if (isStoneFrame(candidate.frame)) {
-        request = { regionId: candidate.regionId, frame: candidate.frame === 'circle' ? 'classic' : candidate.frame }
+        const region = REGIONS.find(entry => entry.id === candidate.regionId)
+        const material = region?.dropTable.find(drop => drop.weight >= 10 && CRAFTING_MATERIALS.some(item => item.id === drop.itemId))
+        if (material) request = { regionId: candidate.regionId, materialId: material.itemId, amount: ROWEN_MATERIAL_COUNT }
       } else if (typeof candidate.materialId === 'string' && CRAFTING_MATERIALS.some(item => item.id === candidate.materialId)
         && typeof candidate.amount === 'number' && Number.isSafeInteger(candidate.amount) && candidate.amount > 0) {
         request = { regionId: candidate.regionId, materialId: candidate.materialId, amount: candidate.amount }

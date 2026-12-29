@@ -10,7 +10,7 @@ import type { SpiritRarity } from '../types/game'
 import { TRACE_ITEM_BY_STAGE } from '../data/items'
 import { isCraftedItem, STONE_FRAMES } from '../data/itemCrafting'
 import { GLOW_POWDERS } from '../data/glowPowder'
-import { STONE_ORNAMENTS } from '../data/stoneOrnaments'
+import { getOrnamentName } from '../data/stoneOrnaments'
 import { getAppraisalBonusLabel } from '../data/trade'
 import CraftedItemIcon from './CraftedItemIcon'
 import GoldAmount from './GoldAmount'
@@ -269,7 +269,9 @@ export default function InventoryScreen() {
                       <CraftedItemIcon
                         materialIds={it.craftedMaterialIds}
                         modifierMaterialId={it.modifierMaterialId}
+                        craftRatios={it.craftRatios}
                         liquidSnapshot={it.liquidSnapshot}
+                        crystalSeed={it.crystalSeed}
                         frame={it.frame}
                         ornamentPosition={it.ornamentPosition}
                         runeBoard={it.runeBoard}
@@ -368,7 +370,9 @@ export default function InventoryScreen() {
                   <CraftedItemIcon
                     materialIds={selectedItem.craftedMaterialIds}
                     modifierMaterialId={selectedItem.modifierMaterialId}
+                    craftRatios={selectedItem.craftRatios}
                     liquidSnapshot={selectedItem.liquidSnapshot}
+                    crystalSeed={selectedItem.crystalSeed}
                     frame={selectedItem.frame}
                     ornamentPosition={selectedItem.ornamentPosition}
                     runeBoard={selectedItem.runeBoard}
@@ -398,10 +402,10 @@ export default function InventoryScreen() {
                       {SPIRIT_RARITY_TOKENS[selectedRarity].ko}
                     </span>
                     {isCraftedItem(selectedItem) && selectedItem.liquidSnapshot && <>
-                      <span className="px-2 py-0.5 rounded-full border border-white/20 bg-white/10 text-white/80">{STONE_FRAMES[selectedItem.frame ?? 'classic'].name}</span>
-                      {selectedItem.runeBoard && <span className="px-2 py-0.5 rounded-full border border-white/20 bg-white/10 text-white/80">{formatRuneEffects(selectedItem.runeBoard)}</span>}
+                      {selectedItem.crystalSeed === undefined && <span className="px-2 py-0.5 rounded-full border border-white/20 bg-white/10 text-white/80">{STONE_FRAMES[selectedItem.frame ?? 'classic'].name}</span>}
+                      {selectedItem.crystalSeed === undefined && selectedItem.runeBoard && <span className="px-2 py-0.5 rounded-full border border-white/20 bg-white/10 text-white/80">{formatRuneEffects(selectedItem.runeBoard)}</span>}
                       {selectedItem.glowType && <span className="px-2 py-0.5 rounded-full border border-white/20 bg-white/10 text-white/80">{GLOW_POWDERS[selectedItem.glowType].name} 가루</span>}
-                      {selectedItem.runeBoard?.ornament && <span className="px-2 py-0.5 rounded-full border border-white/20 bg-white/10 text-white/80">{STONE_ORNAMENTS[selectedItem.runeBoard.ornament].name} 장식</span>}
+                      {selectedItem.runeBoard?.ornament && <span className="px-2 py-0.5 rounded-full border border-white/20 bg-white/10 text-white/80">{getOrnamentName(selectedItem.runeBoard.ornament, selectedItem.runeBoard.ornamentStyle === 'light')}</span>}
                     </>}
                   </div>
                   <p className="mt-3 whitespace-pre-line text-[13px] leading-relaxed text-white/80">

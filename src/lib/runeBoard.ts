@@ -2,7 +2,7 @@ import { isStoneOrnament } from '../data/stoneOrnaments'
 import type { StoneOrnament } from '../data/stoneOrnaments'
 import { isGlowType } from '../data/glowPowder'
 import type { GlowType } from '../data/glowPowder'
-import { isStoneFrame, SELECTABLE_STONE_FRAMES } from '../data/itemCrafting'
+import { isStoneFrame } from '../data/itemCrafting'
 import type { StoneFrame } from '../data/itemCrafting'
 
 export type RunePoint = [number, number]
@@ -14,9 +14,9 @@ export type RuneLeaderShape = 'corner' | 'line'
 export type RuneOrnamentMark = { position: RunePoint; kind: StoneOrnament }
 export type RuneFrameMark = { position: RunePoint; frame: StoneFrame }
 export type RunePowderMark = { position: RunePoint; amount: 10 | 30 | 60 | 90; type?: GlowType }
-export type RuneBoard = { size: number; placements: RunePlacement[]; effects: RuneEffect[]; paths: RunePath[]; version?: 2 | 3 | 4 | 5 | 6 | 7; leaderId?: string; leaderShape?: RuneLeaderShape; secondaryId?: string; mark?: RuneMark; frameMark?: RuneFrameMark; openCells?: RunePoint[]; ornamentMark?: RuneOrnamentMark | null; ornament?: StoneOrnament; powderMark?: RunePowderMark | null; powderAmount?: RunePowderMark['amount'] }
-export type RunePuzzle = { size: 3 | 4; openCells: RunePoint[]; marks: [RuneMark]; frameMark?: RuneFrameMark; ornament: RuneOrnamentMark | null; powder?: RunePowderMark | null }
-export const RUNE_PUZZLE_SETTINGS = { ornamentOnly: .3, powderOnly: .3, both: .3, rotationNeededAmongBoth: .3, blockedCellCost: 30 } as const
+export type RuneBoard = { size: number; placements: RunePlacement[]; effects: RuneEffect[]; paths: RunePath[]; version?: 2 | 3 | 4 | 5 | 6 | 7 | 8; leaderId?: string; leaderShape?: RuneLeaderShape; secondaryId?: string; mark?: RuneMark; frameMark?: RuneFrameMark; openCells?: RunePoint[]; ornamentMark?: RuneOrnamentMark | null; ornamentExtraMark?: RuneOrnamentMark; ornament?: StoneOrnament; ornamentStyle?: 'light'; powderMark?: RunePowderMark | null; powderAmount?: RunePowderMark['amount'] }
+export type RunePuzzle = { size: 3 | 4; openCells: RunePoint[]; marks: [] | [RuneMark]; frameMark?: RuneFrameMark; ornament: RuneOrnamentMark | null; ornamentExtra?: RuneOrnamentMark; powder?: RunePowderMark | null }
+export const RUNE_PUZZLE_SETTINGS = { twoEffects: .2, powder: .6, rotationNeededAmongBoth: .3, blockedCellCost: 30 } as const
 export const RUNE_EFFECT_NAMES: Record<RuneEffect, string> = { glow: '광채', ward: '보호', stable: '안정' }
 export function formatRuneEffects(board: RuneBoard): string {
   return [...board.effects.map(effect => RUNE_EFFECT_NAMES[effect]), ...(board.paths.length ? ['공명'] : [])].join(' · ') || '발현된 효과 없음'
@@ -42,7 +42,7 @@ const LEADER_SHAPES: Record<RuneLeaderShape, RunePoint[]> = {
   line: [[0, 0], [1, 0], [2, 0]],
 }
 export const getBoardLeaderShape = (board: RuneBoard): RuneLeaderShape | undefined =>
-  board.version === 4 || board.version === 5 || board.version === 6 || board.version === 7 ? board.leaderShape : board.leaderId ? 'corner' : undefined
+  board.version === 4 || board.version === 5 || board.version === 6 || board.version === 7 || board.version === 8 ? board.leaderShape : board.leaderId ? 'corner' : undefined
 
 const SECONDARY_SHAPE: RunePoint[] = [[0, 0], [1, 0]]
 
@@ -140,15 +140,11 @@ function findPuzzleLayout(leaderShape: RuneLeaderShape, random: () => number, ro
 }
 
 export function createRunePuzzle(leaderShape: RuneLeaderShape, random = Math.random): RunePuzzle {
-  const roll = random()
-  const powderStart = RUNE_PUZZLE_SETTINGS.ornamentOnly
-  const bothStart = powderStart + RUNE_PUZZLE_SETTINGS.powderOnly
-  const basicStart = bothStart + RUNE_PUZZLE_SETTINGS.both
-  const decorated = roll < powderStart || (roll >= bothStart && roll < basicStart)
-  const powdered = roll >= powderStart && roll < basicStart
+  const twoEffects = random() < RUNE_PUZZLE_SETTINGS.twoEffects
+  const powdered = random() < RUNE_PUZZLE_SETTINGS.powder
   const size = 4
   const points = Array.from({ length: size * size }, (_, index): RunePoint => [index % size, Math.floor(index / size)])
-  const requireRotation = decorated && powdered && random() < RUNE_PUZZLE_SETTINGS.rotationNeededAmongBoth
+  const requireRotation = powdered && random() < RUNE_PUZZLE_SETTINGS.rotationNeededAmongBoth
   const layout = findPuzzleLayout(leaderShape, random, requireRotation)
     ?? findPuzzleLayout(leaderShape, random, false)
   if (!layout) throw new Error('세공판 배치를 생성하지 못했습니다.')
@@ -159,25 +155,20 @@ export function createRunePuzzle(leaderShape: RuneLeaderShape, random = Math.ran
     .map(other => [point, other] as [RunePoint, RunePoint]))
   const extras = pick(extraPairs, random)
   const openCells = [...used, ...extras]
-  const targets = runeCells(layout.leader, 'leader', leaderShape, 'secondary')
-  const markPosition = pick(targets, random)
-  const framePosition = pick(targets.filter(point => !same(point, markPosition)), random)
-  const ornamentPosition = decorated ? powdered ? extras[0] : pick(extras, random) : undefined
-  const powderPosition = powdered
-    ? decorated ? extras[1] : pick(extras, random)
-    : undefined
-  const ornament: RuneOrnamentMark | null = decorated ? {
-    kind: pick(['butterfly', 'feather', 'shell', 'vine'] as const, random),
-    position: ornamentPosition!,
-  } : null
-  const effects: RuneEffect[] = ['glow', 'ward', 'stable']
-  const mark = { position: markPosition, effect: pick(effects, random) }
+  const kinds = ['butterfly', 'feather', 'shell', 'vine'] as const
+  const kind = pick(kinds, random)
+  const ornamentPosition = twoEffects ? pick(used, random) : powdered ? extras[0] : pick(extras, random)
+  const ornament: RuneOrnamentMark = { kind, position: ornamentPosition }
+  const ornamentExtra: RuneOrnamentMark | undefined = twoEffects ? {
+    kind: pick(kinds.filter(candidate => candidate !== kind), random),
+    position: pick(used.filter(point => !same(point, ornamentPosition)), random),
+  } : undefined
+  const powderPosition = powdered ? twoEffects ? pick(extras, random) : extras[1] : undefined
   const powder: RunePowderMark | null = powdered ? {
     position: powderPosition!,
     amount: pick([10, 30, 60, 90] as const, random),
   } : null
-  const frameMark: RuneFrameMark = { position: framePosition, frame: pick(SELECTABLE_STONE_FRAMES, random) }
-  return { size, openCells, marks: [mark], frameMark, ornament, powder }
+  return { size, openCells, marks: [], ornament, ...(ornamentExtra ? { ornamentExtra } : {}), powder }
 }
 
 const isPoint = (value: unknown, size: number): value is RunePoint =>
@@ -208,22 +199,25 @@ function hasPuzzleSolution(openCells: readonly RunePoint[], size: number, leader
 export function parseRunePuzzle(value: unknown, leaderShape: RuneLeaderShape): RunePuzzle | null {
   if (!value || typeof value !== 'object' || !('size' in value) || (value.size !== 3 && value.size !== 4)
     || !('openCells' in value) || !Array.isArray(value.openCells) || value.openCells.length < 6 || value.openCells.length > value.size ** 2
-    || !('marks' in value) || !Array.isArray(value.marks) || value.marks.length !== 1) return null
+    || !('marks' in value) || !Array.isArray(value.marks) || value.marks.length > 1) return null
   const size = value.size
   if (!value.openCells.every((point: unknown) => isPoint(point, size))
     || new Set(value.openCells.map((point: RunePoint) => point.join(','))).size !== value.openCells.length) return null
   const openCells: RunePoint[] = value.openCells.map((point: RunePoint) => [...point])
   const raw: unknown = value.marks[0]
-  if (!raw || typeof raw !== 'object' || !('position' in raw) || !isPoint(raw.position, size) || !('effect' in raw)
-    || (raw.effect !== 'glow' && raw.effect !== 'ward' && raw.effect !== 'stable')) return null
-  const mark: RuneMark = { position: [...raw.position], effect: raw.effect }
-  if (!openCells.some(point => same(point, mark.position))) return null
+  let mark: RuneMark | undefined
+  if (value.marks.length) {
+    if (!raw || typeof raw !== 'object' || !('position' in raw) || !isPoint(raw.position, size) || !('effect' in raw)
+      || (raw.effect !== 'glow' && raw.effect !== 'ward' && raw.effect !== 'stable')) return null
+    mark = { position: [...raw.position], effect: raw.effect }
+    if (!openCells.some(point => same(point, mark!.position))) return null
+  }
   let frameMark: RuneFrameMark | undefined
   if ('frameMark' in value) {
     const candidate = value.frameMark
     if (!candidate || typeof candidate !== 'object' || !('position' in candidate) || !isPoint(candidate.position, size)
       || !('frame' in candidate) || !isStoneFrame(candidate.frame)
-      || same(mark.position, candidate.position)) return null
+      || Boolean(mark && same(mark.position, candidate.position))) return null
     frameMark = { position: [...candidate.position], frame: candidate.frame }
     if (!openCells.some(point => same(point, frameMark!.position))) return null
   }
@@ -232,11 +226,22 @@ export function parseRunePuzzle(value: unknown, leaderShape: RuneLeaderShape): R
   if (value.ornament !== null) {
     const candidate = value.ornament
     if (size !== 4 || !candidate || typeof candidate !== 'object' || !('kind' in candidate) || !isStoneOrnament(candidate.kind)
-      || !('position' in candidate) || !isPoint(candidate.position, size) || same(mark.position, candidate.position)
+      || !('position' in candidate) || !isPoint(candidate.position, size) || Boolean(mark && same(mark.position, candidate.position))
       || Boolean(frameMark && same(frameMark.position, candidate.position))) return null
     ornament = { kind: candidate.kind, position: [...candidate.position] }
     const position = ornament.position
     if (!openCells.some(point => same(point, position))) return null
+  }
+  let ornamentExtra: RuneOrnamentMark | undefined
+  if ('ornamentExtra' in value && value.ornamentExtra !== undefined) {
+    const candidate = value.ornamentExtra
+    if (!ornament || size !== 4 || !candidate || typeof candidate !== 'object'
+      || !('kind' in candidate) || !isStoneOrnament(candidate.kind) || candidate.kind === ornament.kind
+      || !('position' in candidate) || !isPoint(candidate.position, size)) return null
+    const position = candidate.position
+    if (!openCells.some(point => same(point, position)) || same(position, ornament.position)
+      || Boolean(mark && same(mark.position, position)) || Boolean(frameMark && same(frameMark.position, position))) return null
+    ornamentExtra = { kind: candidate.kind, position: [...position] }
   }
   let powder: RunePowderMark | null = null
   if ('powder' in value && value.powder != null) {
@@ -245,31 +250,33 @@ export function parseRunePuzzle(value: unknown, leaderShape: RuneLeaderShape): R
       || !('amount' in candidate) || (candidate.amount !== 10 && candidate.amount !== 30 && candidate.amount !== 60 && candidate.amount !== 90)) return null
     const position = candidate.position
     if (!openCells.some(point => same(point, position))
-      || same(position, mark.position) || Boolean(frameMark && same(position, frameMark.position))
-      || Boolean(ornament && same(position, ornament.position))) return null
+      || Boolean(mark && same(position, mark.position)) || Boolean(frameMark && same(position, frameMark.position))
+      || Boolean(ornament && same(position, ornament.position))
+      || Boolean(ornamentExtra && same(position, ornamentExtra.position))) return null
     const type = 'type' in candidate ? candidate.type : undefined
     if (type !== undefined && !isGlowType(type)) return null
     powder = { position: [...position], amount: candidate.amount, ...(type !== undefined ? { type } : {}) }
   }
-  const optionalPosition = ornament?.position
-  const solvable = frameMark
+  const optionalPosition = ornamentExtra ? undefined : ornament?.position
+  const solvable = frameMark && mark
     ? size === 4 && openCells.length >= 8 && hasPuzzleSolution(openCells, size, leaderShape, mark, frameMark)
     : openCells.some(anchor => [0, 1, 2, 3].some(turns => {
       const piece = { materialId: 'leader', anchor, turns }
       return canPlaceOpenRune(piece, [], 'leader', leaderShape, openCells, size)
         && (!optionalPosition || !runeCells(piece, 'leader', leaderShape).some(point => same(point, optionalPosition)))
     }))
-  return solvable ? { size, openCells, marks: [mark], ...(frameMark ? { frameMark } : {}), ornament, ...('powder' in value ? { powder } : {}) } : null
+  return solvable ? { size, openCells, marks: mark ? [mark] : [], ...(frameMark ? { frameMark } : {}), ornament,
+    ...(ornamentExtra ? { ornamentExtra } : {}), ...('powder' in value ? { powder } : {}) } : null
 }
 
 export function upgradeRunePuzzle(value: unknown, leaderShape: RuneLeaderShape, fallbackFrame: StoneFrame = 'classic'): RunePuzzle | null {
   const puzzle = parseRunePuzzle(value, leaderShape)
   if (!puzzle) return null
+  if (!puzzle.marks.length) return puzzle
   if (puzzle.frameMark) return puzzle
   if (!isStoneFrame(fallbackFrame)) return null
   if (puzzle.size !== 4) {
-    const replacement = createRunePuzzle(leaderShape, () => 0)
-    return { ...replacement, frameMark: { ...replacement.frameMark!, frame: fallbackFrame } }
+    return createRunePuzzle(leaderShape, () => 0)
   }
   const mark = puzzle.marks[0]
   const excluded = [mark.position, ...(puzzle.ornament ? [puzzle.ornament.position] : []),
@@ -313,9 +320,25 @@ export function coversRunePoint(placements: RunePlacement[], leaderId: string, l
   return placements.some(piece => runeCells(piece, leaderId, leaderShape, secondaryId).some(point => same(point, position)))
 }
 
-export function evaluateCraftBoard(placements: RunePlacement[], leaderId: string, leaderShape: RuneLeaderShape, puzzle: RunePuzzle, secondaryId?: string): RuneBoard {
+export function getCoveredOrnaments(placements: RunePlacement[], leaderId: string, leaderShape: RuneLeaderShape, puzzle: RunePuzzle, secondaryId?: string): RuneOrnamentMark[] {
+  return [puzzle.ornament, puzzle.ornamentExtra].filter((mark): mark is RuneOrnamentMark =>
+    Boolean(mark && coversRunePoint(placements, leaderId, leaderShape, mark.position, secondaryId)))
+}
+
+export function evaluateCraftBoard(placements: RunePlacement[], leaderId: string, leaderShape: RuneLeaderShape, puzzle: RunePuzzle, secondaryId?: string, selectedOrnament?: StoneOrnament): RuneBoard {
   const mark = puzzle.marks[0]
   const ornament = puzzle.ornament
+  const covered = getCoveredOrnaments(placements, leaderId, leaderShape, puzzle, secondaryId)
+  const chosen = covered.length === 1 ? covered[0].kind : covered.find(entry => entry.kind === selectedOrnament)?.kind
+  if (!mark && secondaryId) return {
+    version: 8, size: puzzle.size, leaderId, leaderShape, secondaryId, openCells: puzzle.openCells,
+    ornamentMark: ornament, placements, effects: [], paths: [],
+    ...(puzzle.ornamentExtra ? { ornamentExtraMark: puzzle.ornamentExtra } : {}),
+    ...(chosen ? { ornament: chosen } : {}),
+    ...('powder' in puzzle ? { powderMark: puzzle.powder ?? null } : {}),
+    ...(puzzle.powder && coversRunePoint(placements, leaderId, leaderShape, puzzle.powder.position, secondaryId) ? { powderAmount: puzzle.powder.amount } : {}),
+  }
+  if (!mark) throw new Error('재료 블록 정보가 올바르지 않습니다.')
   const version = puzzle.frameMark && secondaryId ? 7 : 6
   return {
     version, size: puzzle.size, leaderId, leaderShape, ...(version === 7 ? { secondaryId, frameMark: puzzle.frameMark } : {}), openCells: puzzle.openCells, mark,
@@ -391,6 +414,30 @@ export function evaluateSocketBoard(placements: RunePlacement[], leaderId: strin
 export function parseCraftRuneBoard(value: unknown, materialIds: readonly string[], modifierId?: string): RuneBoard | null {
   if (!value || typeof value !== 'object' || !('placements' in value) || !Array.isArray(value.placements) || value.placements.length !== 3) return null
   const version = 'version' in value ? value.version : undefined
+  if (version === 8) {
+    if (!('leaderId' in value) || typeof value.leaderId !== 'string' || !materialIds.includes(value.leaderId)
+      || (modifierId !== undefined && value.leaderId !== modifierId)
+      || !('secondaryId' in value) || typeof value.secondaryId !== 'string' || !materialIds.includes(value.secondaryId)
+      || value.secondaryId === value.leaderId
+      || !('leaderShape' in value) || (value.leaderShape !== 'corner' && value.leaderShape !== 'line')) return null
+    const puzzle = parseRunePuzzle({
+      size: 'size' in value ? value.size : undefined, openCells: 'openCells' in value ? value.openCells : undefined,
+      marks: [], ornament: 'ornamentMark' in value ? value.ornamentMark : undefined,
+      ...('ornamentExtraMark' in value ? { ornamentExtra: value.ornamentExtraMark } : {}),
+      ...('powderMark' in value ? { powder: value.powderMark } : {}),
+    }, value.leaderShape)
+    if (!puzzle) return null
+    const placements = parsePuzzlePlacements(value.placements, materialIds, value.leaderId, value.leaderShape, puzzle, value.secondaryId)
+    if (!placements || placements.length !== 3) return null
+    const selected = 'ornament' in value && isStoneOrnament(value.ornament) ? value.ornament : undefined
+    const covered = getCoveredOrnaments(placements, value.leaderId, value.leaderShape, puzzle, value.secondaryId)
+    if (puzzle.ornamentExtra && ((covered.length === 2 && !selected)
+      || (selected && !covered.some(mark => mark.kind === selected))
+      || ('ornament' in value && !selected))) return null
+    const board = evaluateCraftBoard(placements, value.leaderId, value.leaderShape, puzzle, value.secondaryId, selected)
+    return 'ornamentStyle' in value && value.ornamentStyle === 'light' && board.ornament
+      ? { ...board, ornamentStyle: 'light' } : board
+  }
   if (version === 7) {
     if (!('leaderId' in value) || typeof value.leaderId !== 'string' || !materialIds.includes(value.leaderId)
       || (modifierId !== undefined && value.leaderId !== modifierId)

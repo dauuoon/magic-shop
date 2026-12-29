@@ -176,6 +176,14 @@ body:has(.craft-stir-screen) .dev-remote-editor {
 }
 .rune-ornament img { width: 70%; height: 70%; object-fit: contain; filter: brightness(0) invert(1); opacity: .3; pointer-events: none; }
 .rune-ornament.is-covered img { opacity: 1; }
+.rune-ornament-light { width: 55%; height: 55%; color: #e6d9ff; opacity: .5; filter: drop-shadow(0 0 3px #e6d9ff); }
+.rune-ornament.is-covered .rune-ornament-light { opacity: 1; }
+.rune-light-choice { display: flex; flex-direction: column; align-items: center; gap: 5px; margin: 4px 0; color: #f2dfc0; font-size: 12px; }
+.rune-light-choice > div { display: flex; justify-content: center; gap: 8px; }
+.rune-light-choice button { display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; border: 1px solid #d5b6dd88; border-radius: 8px; background: #30213d; color: #eee1fa; }
+.rune-light-choice button[aria-pressed="true"] { border-color: #ffe4ad; background: #694d70; box-shadow: 0 0 8px #d5a5ed66; }
+.rune-light-choice button:focus-visible { outline: 3px solid #ffe4ad; outline-offset: 2px; }
+.rune-light-choice svg { width: 22px; height: 22px; }
 .rune-ornament.is-blooming { animation: rune-ornament-bloom 650ms ease-out; }
 .rune-powder { position: absolute; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; width: var(--rune-cell); height: var(--rune-cell); pointer-events: none; opacity: .5; color: #e2d4ff; font-size: 11px; font-weight: 700; text-shadow: 0 1px 3px #24152e; }
 .rune-powder.is-covered { opacity: 1; color: #fff; }

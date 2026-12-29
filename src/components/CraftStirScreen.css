@@ -83,7 +83,7 @@
 }
 
 .stone-powder-help { margin: 4px 0 0; color: #ead4ea; font-size: 12px; }
-.stone-powder-preview { position: relative; margin-bottom: 4px; }
+.stone-powder-preview { position: relative; width: min(39vw, 21vh, 170px); margin-bottom: 4px; }
 .stone-powder-surface { position: absolute; inset: 0; z-index: 4; touch-action: none; }
 .stone-powder-surface.is-paintable { cursor: none; }
 .stone-powder-brush { position: absolute; z-index: 5; width: 20px; height: 20px; border: 1.5px solid; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; box-shadow: 0 0 3px #24152e; }

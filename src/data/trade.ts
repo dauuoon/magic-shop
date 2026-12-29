@@ -3,7 +3,7 @@ import type { RuneEffect } from '../lib/runeBoard'
 import type { SpiritRarity } from '../types/game'
 import { SPIRIT_RARITY_TOKENS } from './rarity'
 import { STONE_FRAMES } from './itemCrafting'
-import { STONE_ORNAMENTS } from './stoneOrnaments'
+import { getOrnamentName } from './stoneOrnaments'
 import type { StoneOrnament } from './stoneOrnaments'
 import { RUNE_EFFECT_NAMES } from '../lib/runeBoard'
 import { CRAFTING_MATERIALS } from './items'
@@ -42,11 +42,11 @@ export const TRADE_SETTINGS = {
   dramaticBidAppraisalRatio: .2,
   gaugeMultiplier: 1.62,
   participants: [
-    { id: 'heart', name: '미라', preference: '육각형 틀 수집', kind: 'frame', value: 'classic', baseMultiplier: 0.9, bonusMultiplier: 0.4, portrait: 'mira.png', line: '육각형 틀은 제 컬렉션에 꼭 필요해요.' },
-    { id: 'glow', name: '룬', preference: '광채 각인 선호', kind: 'effect', value: 'glow', baseMultiplier: 0.9, bonusMultiplier: 0.4, portrait: 'lune.png', line: '저 광채 각인, 가까이서 보고 싶군요.' },
+    { id: 'heart', name: '미라', preference: '꽃 재료 선호', kind: 'material', value: 'flower', baseMultiplier: 0.9, bonusMultiplier: 0.4, portrait: 'mira.png', line: '꽃이 담긴 마법석이 마음에 들어요.' },
+    { id: 'glow', name: '룬', preference: '빛 재료 선호', kind: 'material', value: 'light', baseMultiplier: 0.9, bonusMultiplier: 0.4, portrait: 'lune.png', line: '빛이 담긴 마법석을 보고 싶군요.' },
     { id: 'epic', name: '오렌', preference: '에픽 이상 선호', kind: 'rarity', value: 'epic', baseMultiplier: 0.9, bonusMultiplier: 0.4, portrait: 'oren.png', line: '이 정도 등급이면 소장할 만하군요.' },
-    { id: 'ward', name: '세나', preference: '보호 각인 선호', kind: 'effect', value: 'ward', baseMultiplier: 0.93, bonusMultiplier: 0.4, portrait: 'sena.png', line: '오래 쓸 보호 각인을 찾고 있었어요.' },
-    { id: 'square', name: '라비', preference: '사각형 틀 수집', kind: 'frame', value: 'rounded', baseMultiplier: 0.97, bonusMultiplier: 0.4, portrait: 'ravi.png', line: '사각형 틀이라면 한 번 더 부르죠.' },
+    { id: 'ward', name: '세나', preference: '잎 재료 선호', kind: 'material', value: 'leaf', baseMultiplier: 0.93, bonusMultiplier: 0.4, portrait: 'sena.png', line: '잎이 담긴 마법석을 찾고 있었어요.' },
+    { id: 'square', name: '라비', preference: '흙 재료 선호', kind: 'material', value: 'soil', baseMultiplier: 0.97, bonusMultiplier: 0.4, portrait: 'ravi.png', line: '흙이 담긴 마법석이라면 한 번 더 부르죠.' },
     { id: 'magic', name: '비올라', preference: '마법 재료 선호', kind: 'material', value: 'magic', baseMultiplier: 1.07, bonusMultiplier: 0.4, portrait: 'viola.png', line: '마법 재료가 든 마법석은 멀리서도 알아봐요.' },
     { id: 'kian', name: '키안', preference: '바람 재료 선호', kind: 'material', value: 'wind', baseMultiplier: 0.9, bonusMultiplier: 0.4, portrait: 'kian.png', line: '바람이 깃든 마법석이라면 놓칠 수 없죠.' },
     { id: 'silas', name: '사일러스', preference: '별 재료 선호', kind: 'material', value: 'star', baseMultiplier: 0.9, bonusMultiplier: 0.4, portrait: 'silas.png', line: '별빛이 담긴 마법석은 오래 두고 감상하고 싶군요.' },
@@ -196,8 +196,7 @@ export function buyerFeatureMatches(item: CraftedItemDef, feature: AppraisalChoi
   const preferences = BUYERS[buyer]
   if (typeof feature === 'object') return item.craftedMaterialIds.includes(feature.materialId)
     && preferences.preferredMaterials.some(id => id === feature.materialId)
-  if (feature === 'frame') return (item.frame ?? 'classic') === preferences.preferredFrame
-  if (feature === 'engraving') return item.runeBoard?.effects.some(effect => preferences.preferredEffects.includes(effect)) ?? false
+  if (feature === 'frame' || feature === 'engraving') return false
   if (feature === 'powder') return item.glowType === preferences.preferredPowder
   return item.runeBoard?.ornament ? preferences.preferredOrnaments.includes(item.runeBoard.ornament) : false
 }
@@ -214,14 +213,12 @@ export function getAppraisalBonusLabel(item: CraftedItemDef, appraisal: StoneApp
     const effect = item.runeBoard?.effects.find(value => BUYERS[appraisal.buyerId].preferredEffects.includes(value))
     return effect ? `${RUNE_EFFECT_NAMES[effect]} 각인 감정 보너스` : '각인 감정 보너스'
   }
-  return item.runeBoard?.ornament ? `${STONE_ORNAMENTS[item.runeBoard.ornament].name} 장식 감정 보너스` : '장식 감정 보너스'
+  return item.runeBoard?.ornament ? `${getOrnamentName(item.runeBoard.ornament, item.runeBoard.ornamentStyle === 'light')} 감정 보너스` : '장식 감정 보너스'
 }
 
 export function getBidderPreferenceMatchCount(item: CraftedItemDef, bidderId: BidderId): number {
   const profile = BIDDER_PROFILES[bidderId]
   return Number(item.craftedMaterialIds.some(id => profile.preferredMaterials.some(preferred => preferred === id)))
-    + Number((item.frame ?? 'classic') === profile.preferredFrame)
-    + Number(item.runeBoard?.effects.some(effect => profile.preferredEffects.some(preferred => preferred === effect)) ?? false)
     + Number(item.runeBoard?.ornament ? profile.preferredOrnaments.some(preferred => preferred === item.runeBoard?.ornament) : false)
     + Number(item.glowType === profile.preferredPowder)
 }
@@ -244,19 +241,14 @@ export function getAuctionBidderSpeech(item: CraftedItemDef, bidderId: BidderId,
     const material = CRAFTING_MATERIALS.find(entry => entry.id === id)
     if (material && profile.preferredMaterials.some(preferred => preferred === id)) matches.push(`${material.name} 재료`)
   }
-  const frame = item.frame ?? 'classic'
-  if (frame === profile.preferredFrame) matches.push(`${STONE_FRAMES[frame].name} 틀`)
-  for (const effect of item.runeBoard?.effects ?? []) {
-    if (profile.preferredEffects.some(preferred => preferred === effect)) matches.push(`${RUNE_EFFECT_NAMES[effect]} 각인`)
-  }
   const ornament = item.runeBoard?.ornament
-  if (ornament && profile.preferredOrnaments.some(preferred => preferred === ornament)) matches.push(`${STONE_ORNAMENTS[ornament].name} 장식`)
+  if (ornament && profile.preferredOrnaments.some(preferred => preferred === ornament)) matches.push(getOrnamentName(ornament, item.runeBoard?.ornamentStyle === 'light'))
   if (item.glowType && item.glowType === profile.preferredPowder) matches.push(`${GLOW_POWDERS[item.glowType].name} 가루`)
   const index = Math.max(0, Math.floor(bidIndex))
   const voice = BIDDER_AUCTION_LINES[bidderId]
   if (matches.length) return voice.matched[Math.floor(index / matches.length) % voice.matched.length](matches[index % matches.length])
   const material = CRAFTING_MATERIALS.find(entry => entry.id === item.craftedMaterialIds[0])
-  const details = [`${STONE_FRAMES[frame].name} 틀`, ...(material ? [`${material.name} 재료`] : [])]
+  const details = material ? [`${material.name} 재료`] : ['마법석']
   return voice.other(details[index % details.length])
 }
 

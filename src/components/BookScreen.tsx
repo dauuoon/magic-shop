@@ -20,7 +20,8 @@ export default function BookScreen() {
     { label: '입찰자', people: BIDDER_IDS },
     { label: '기타', people: OTHER_PERSON_IDS },
   ] as const
-  const preferenceCount = PERSON_IDS.reduce((count, id) => count + relationships[id].discoveredPreferenceIds.length, 0)
+  const preferenceCount = PERSON_IDS.reduce((count, id) => count + getPersonPreferences(id)
+    .filter(preference => relationships[id].discoveredPreferenceIds.includes(preference.id)).length, 0)
   const preferenceTotal = PERSON_IDS.reduce((count, id) => count + getPersonPreferences(id).length, 0)
 
   useLayoutEffect(() => {
