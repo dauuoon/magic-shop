@@ -43,7 +43,7 @@ export function startAwakeningSound(startImmediately = false) {
       revealed = true
       if (chargeTimer !== undefined) window.clearTimeout(chargeTimer)
       audio.pause()
-      audio.src = `${import.meta.env.BASE_URL}assets/sound/craft_success.mp3`
+      audio.src = `${import.meta.env.BASE_URL}assets/sound/gem_com.mp3`
       audio.load()
       fallback = window.setTimeout(finishSuccess, 8000)
       void audio.play().catch((error: unknown) => {
