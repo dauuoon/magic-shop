@@ -174,7 +174,11 @@ export default function BgmPlayer({ enabled }: { enabled: boolean }) {
   }, [enabled, temporarilyPaused, ambience])
 
   useEffect(() => {
-    const pause = () => setTemporarilyPaused(true)
+    const pause = () => {
+      musicRef.current?.pause()
+      ambienceRef.current?.pause()
+      setTemporarilyPaused(true)
+    }
     const resume = () => setTemporarilyPaused(false)
     window.addEventListener('spiria:pause-bgm-temp', pause)
     window.addEventListener('spiria:resume-bgm-temp', resume)

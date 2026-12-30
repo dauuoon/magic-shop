@@ -16,6 +16,7 @@ import { getGoalApproachStrength, getRibbonReflections, getStirReflectionStrengt
 import { getRippleFrame } from '../lib/craftRipple'
 import type { CraftRipple } from '../lib/craftRipple'
 import { getStirrerQuadrant, STIRRER_IMAGES } from '../lib/craftStirrer'
+import { startAwakeningSound } from '../lib/awakeningSound'
 import type { StirrerQuadrant } from '../lib/craftStirrer'
 import TopBar from './TopBar'
 import CraftActionButton from './CraftActionButton'
@@ -94,9 +95,12 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
   const movementVersionRef = useRef(0)
   const steppedMovementVersionRef = useRef(0)
   const pendingStepTimeRef = useRef(0)
+  const bubblingSoundRef = useRef<HTMLAudioElement | null>(null)
   const stirringSoundRef = useRef<HTMLAudioElement | null>(null)
+  const stirringAudioActiveRef = useRef(!initialCrystalReveal)
   const goalSoundRef = useRef<HTMLAudioElement | null>(null)
   const goalSoundStartedAtRef = useRef<number | null>(null)
+  const awakeningSoundRef = useRef<ReturnType<typeof startAwakeningSound> | null>(null)
   const audioContextRef = useRef<AudioContext | null>(null)
   const audioSourceRef = useRef<AudioBufferSourceNode | null>(null)
   const audioGainRef = useRef<GainNode | null>(null)
@@ -134,13 +138,15 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
     const audio = new Audio(`${import.meta.env.BASE_URL}assets/sound/bubbling.mp3`)
     audio.loop = true
     audio.volume = 0.32
+    bubblingSoundRef.current = audio
     let active = true
     let starting = false
     const retry = () => {
-      if (starting) return
+      if (starting || !stirringAudioActiveRef.current) return
       starting = true
       void audio.play().then(() => {
-        if (active) window.removeEventListener('pointerdown', retry)
+        if (active && stirringAudioActiveRef.current) window.removeEventListener('pointerdown', retry)
+        else audio.pause()
       }).catch((error: unknown) => {
         if (active) console.warn('솥 소리를 재생하지 못했습니다.', error)
       }).finally(() => { starting = false })
@@ -149,6 +155,7 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
     retry()
     return () => {
       active = false
+      bubblingSoundRef.current = null
       window.removeEventListener('pointerdown', retry)
       audio.pause()
       audio.src = ''
@@ -444,6 +451,7 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
   }, [targetTenths, overlayOpen])
 
   useEffect(() => () => {
+    awakeningSoundRef.current?.dispose()
     const source = audioSourceRef.current
     if (source) {
       try {
@@ -495,7 +503,7 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
     }
   }
 
-  const stopSound = () => {
+  const stopSound = (immediate = false) => {
     const source = audioSourceRef.current
     const gain = audioGainRef.current
     const audioContext = audioContextRef.current
@@ -503,7 +511,7 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
     gain.gain.cancelScheduledValues(audioContext.currentTime)
     gain.gain.setTargetAtTime(0, audioContext.currentTime, 0.025)
     try {
-      source.stop(audioContext.currentTime + 0.12)
+      source.stop(audioContext.currentTime + (immediate ? 0 : 0.12))
     } catch {
       // The sound may already be stopping after pointer cancellation.
     }
@@ -511,6 +519,18 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
     audioGainRef.current = null
     audioFilterRef.current = null
   }
+
+  const stopStirringAudio = () => {
+    stirringAudioActiveRef.current = false
+    bubblingSoundRef.current?.pause()
+    stirringSoundRef.current?.pause()
+    goalSoundRef.current?.pause()
+    stopSound(true)
+  }
+
+  useEffect(() => {
+    if (overlayOpen) stopStirringAudio()
+  }, [overlayOpen])
 
   const addRipple = (x: number, y: number, strength: number) => {
     motionRef.current.ripples.push({ x, y, age: 0, strength })
@@ -534,7 +554,11 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
         audio.currentTime = 0
         audio.volume = 0.6
         goalSoundStartedAtRef.current = performance.now()
-        void audio.play().catch((error: unknown) => console.warn('목표 구간 효과음을 재생하지 못했습니다.', error))
+        void audio.play().then(() => {
+          if (!stirringAudioActiveRef.current || goalSoundRef.current !== audio) audio.pause()
+        }).catch((error: unknown) => {
+          if (stirringAudioActiveRef.current) console.warn('목표 구간 효과음을 재생하지 못했습니다.', error)
+        })
       }
     }
     wasInGoalRef.current = inGoal
@@ -544,7 +568,7 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
   }
 
   const onPointerDown = (event: PointerEvent<HTMLCanvasElement>) => {
-    if (imagesStatus !== 'ready' || pointerRef.current || (event.pointerType === 'mouse' && event.button !== 0)) return
+    if (overlayOpen || imagesStatus !== 'ready' || pointerRef.current || (event.pointerType === 'mouse' && event.button !== 0)) return
     const rect = event.currentTarget.getBoundingClientRect()
     const x = event.clientX - rect.left
     const y = event.clientY - rect.top
@@ -567,7 +591,7 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
 
   const onPointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
     const pointer = pointerRef.current
-    if (!pointer || pointer.id !== event.pointerId) return
+    if (overlayOpen || !pointer || pointer.id !== event.pointerId) return
     const rect = event.currentTarget.getBoundingClientRect()
     const centerX = rect.width / 2
     const centerY = rect.height / 2
@@ -617,7 +641,11 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
         if (audio.paused) {
           audio.currentTime = 0
           audio.volume = 0.12 + stirSpeedRef.current * 0.24
-          void audio.play().catch((error: unknown) => console.warn('젓기 효과음을 재생하지 못했습니다.', error))
+          void audio.play().then(() => {
+            if (!stirringAudioActiveRef.current || stirringSoundRef.current !== audio) audio.pause()
+          }).catch((error: unknown) => {
+            if (stirringAudioActiveRef.current) console.warn('젓기 효과음을 재생하지 못했습니다.', error)
+          })
         }
       }
       if (!audioSourceRef.current) startSound()
@@ -722,7 +750,8 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
         : '마법석의 제작 정보를 확인하지 못했습니다. 세공판을 확인한 뒤 다시 시도해 주세요.')
       return
     }
-    stopSound()
+    stopStirringAudio()
+    awakeningSoundRef.current = startAwakeningSound(true)
     setRevealSnapshot(snapshot)
   }
 
@@ -818,6 +847,7 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
           crystalSeed={crystalSeed} frame={frame} name={confirmedName ?? preview?.candidateNames[0] ?? '마법석'}
           rarity={revealSnapshot.rarity ?? getMagicStoneRarity(revealSnapshot.mixTenths, targetTenths, level)}
           initiallyRevealed={false}
+          audioPlayback={awakeningSoundRef.current ?? undefined}
           mixTenths={revealSnapshot.mixTenths} targetTenths={targetTenths} onContinue={continueAfterReveal}
           previewRuneBoard={customizationStarted ? runeBoard : undefined}
           previewPaint={customizationStarted ? glowPaint : null} ornamentPosition={ornamentPosition}

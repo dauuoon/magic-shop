@@ -4,13 +4,13 @@
   right: 5%;
   bottom: max(20px, env(safe-area-inset-bottom));
   left: 5%;
-  width: fit-content;
-  max-width: 90%;
+  width: 90%;
+  max-width: 380px;
   margin: 0 auto;
   padding: 10px 14px;
   border-radius: 12px;
-  background: #d7ad59;
-  color: #382312;
+  background: rgba(0, 0, 0, .8);
+  color: #fff;
   font-size: 13px;
   line-height: 1.5;
   text-align: center;

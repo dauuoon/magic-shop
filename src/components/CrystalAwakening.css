@@ -208,6 +208,15 @@
   animation-delay: var(--energy-delay);
 }
 
+.crystal-awakening-rarity-hint {
+  position: absolute;
+  inset: -20%;
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(circle, var(--awakening-color), transparent 65%);
+  animation: awakening-rarity-hint var(--awakening-duration) linear both;
+}
+
 .crystal-awakening-stone {
   width: min(70vw, 260px);
   height: min(70vw, 260px);
@@ -244,8 +253,8 @@
 }
 
 .crystal-awakening-action {
-  width: 100%;
-  max-width: 340px;
+  width: calc((100% + 48px) * .9);
+  max-width: 380px;
   min-height: 54px;
   margin-top: 36px;
   border: 1px solid var(--awakening-border-color);
@@ -305,6 +314,14 @@
   0%, 30% { opacity: 0; }
   75% { opacity: .5; }
   100% { opacity: 1; }
+}
+
+@keyframes awakening-rarity-hint {
+  0%, 70%, 81%, 90% { opacity: 0; }
+  76% { opacity: .16; }
+  86% { opacity: .24; }
+  95% { opacity: .32; }
+  100% { opacity: .12; }
 }
 
 @keyframes awakening-energy-turn {

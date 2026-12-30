@@ -10,13 +10,14 @@ type Props = {
   title?: string
   hideResources?: boolean
   backDisabled?: boolean
+  backAutoFocus?: boolean
   backImage?: string
   coinGain?: CoinGainAnimation | null
   coinTargetRef?: Ref<HTMLImageElement>
   secondaryResource?: ReactNode
 }
 
-export default function TopBar({ onBack, title, hideResources = false, backDisabled = false, backImage = 'assets/particle/back.png', coinGain = null, coinTargetRef, secondaryResource }: Props) {
+export default function TopBar({ onBack, title, hideResources = false, backDisabled = false, backAutoFocus = false, backImage = 'assets/particle/back.png', coinGain = null, coinTargetRef, secondaryResource }: Props) {
   const setScreen = useAppStore((s) => s.setScreen)
   const mana = useAppStore((s) => s.mana)
   const coins = useAppStore((s) => s.coins)
@@ -31,6 +32,7 @@ export default function TopBar({ onBack, title, hideResources = false, backDisab
       <div className="flex items-center gap-3">
         <motion.button
           type="button"
+          autoFocus={backAutoFocus}
           disabled={backDisabled}
           whileTap={backDisabled ? undefined : { scale: 0.95 }}
           onClick={handleBack}

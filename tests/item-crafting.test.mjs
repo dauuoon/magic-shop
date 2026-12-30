@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { createServer } from 'vite'
 import React from 'react'
@@ -32,6 +33,98 @@ const markedBoard = (ids, leaderId, effect = 'glow') => ({
     ...ids.filter(id => id !== leaderId).map((materialId, index) => ({ materialId, anchor: [2, index], turns: 0 })),
   ], effects: [], paths: [],
 })
+
+test('confirmed CSV names are order-independent and persist through result and bag detail', async () => {
+  const saved = new Map()
+  const previousStorage = globalThis.localStorage
+  globalThis.localStorage = {
+    getItem: key => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, String(value)),
+    removeItem: key => saved.delete(key),
+  }
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const craft = await vite.ssrLoadModule('/src/data/itemCrafting.ts')
+    const { CRAFTING_MATERIALS } = await vite.ssrLoadModule('/src/data/items.ts')
+    const { default: store } = await vite.ssrLoadModule('/src/lib/store.ts')
+    const byName = new Map(CRAFTING_MATERIALS.map(material => [material.name, material.id]))
+    const modifiers = {
+      flower: '향기로운', leaf: '싱그러운', soil: '단단한', water: '투명한',
+      fire: '뜨거운', wind: '시원한', star: '빛나는', moon: '은은한',
+      light: '타오르는', magic: '신비로운', ether: '몽환적인', gem: '고귀한',
+    }
+    const csv = await readFile(new URL('../src/data/gem-names-confirmed.csv', import.meta.url), 'utf8')
+    const rows = csv.replace(/^\uFEFF/, '').trimEnd().split(/\r?\n/).slice(1)
+    assert.equal(rows.length, 220)
+    const seen = new Set()
+    const names = new Set()
+    for (const row of rows) {
+      const [, combination, , name] = row.split(',')
+      const ids = combination.split(' + ').map(material => byName.get(material))
+      assert.equal(ids.length, 3)
+      assert.ok(ids.every(Boolean))
+      const key = [...ids].sort().join('|')
+      assert.ok(!seen.has(key), `duplicate combination: ${combination}`)
+      seen.add(key)
+      names.add(name)
+      for (const first of ids) {
+        const [second, third] = ids.filter(id => id !== first)
+        for (const ordered of [[first, second, third], [first, third, second]]) {
+          const preview = craft.getCraftNamePreview(ordered, [40, 30, 30])
+          assert.equal(preview.baseName, name)
+          assert.deepEqual(preview.candidateNames, [`${modifiers[first]} ${name}`])
+          assert.equal(craft.createCraftedItem(ordered, [40, 30, 30]).name, `${modifiers[first]} ${name}`)
+        }
+      }
+    }
+    assert.ok(names.size < rows.length, 'duplicate names in the CSV must remain valid')
+    const ids = ['gem', 'ether', 'light']
+    assert.equal(craft.createCraftedItem(ids, [30, 40, 30]).name, '몽환적인 여명석')
+    const tiedIds = ['star', 'soil', 'wind']
+    const tiedRatios = [40, 40, 20]
+    assert.equal(craft.createCraftedItem(tiedIds, tiedRatios, () => 0).name, '빛나는 별모래석')
+    assert.equal(craft.createCraftedItem(tiedIds, tiedRatios, () => 0.99).name, '단단한 별모래석')
+    const preview = craft.createCraftedItem(tiedIds, tiedRatios, () => 0.99)
+    store.setState({ inventory: Object.fromEntries(tiedIds.map(id => [id, 1])), level: 10 })
+    const result = store.getState().craftItemFromMaterials(tiedIds, tiedRatios, 'data:image/png;base64,aGVsbG8=', preview.modifierMaterialId, 354, markedBoard(tiedIds, preview.modifierMaterialId), 344)
+    assert.equal(result.ok, true)
+    assert.equal(store.getState().craftedItems[result.itemId].name, preview.name)
+    assert.deepEqual(tiedIds.map(id => store.getState().inventory[id]), [0, 0, 0])
+    assert.equal(JSON.parse(saved.get('spiria.game-state.v1')).craftedItems[result.itemId].name, preview.name)
+    const stored = JSON.parse(saved.get('spiria.game-state.v1'))
+    const legacyId = 'crafted_star_soil_wind_soil_99'
+    stored.craftedItems[legacyId] = { ...stored.craftedItems[result.itemId], id: legacyId, name: '묵직한 바람별흙' }
+    stored.inventory[legacyId] = 1
+    saved.set('spiria.game-state.v1', JSON.stringify(stored))
+
+    const reloadVite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+    try {
+      const { default: reloadedStore } = await reloadVite.ssrLoadModule('/src/lib/store.ts')
+      const state = reloadedStore.getInitialState()
+      assert.equal(state.craftedItems[result.itemId].name, preview.name)
+      assert.equal(state.craftedItems[legacyId].name, '묵직한 바람별흙')
+      state.craftResult = {
+        spiritId: null, craftedItemId: result.itemId, requestText: '', success: true,
+        candidateSpiritIds: [], materialIds: tiedIds, resultMode: 'itemCraft', randomModifier: true,
+      }
+      const { default: Result } = await reloadVite.ssrLoadModule('/src/components/ItemCraftResultScreen.tsx')
+      assert.ok(renderToStaticMarkup(React.createElement(Result)).includes(preview.name))
+      state.bagSelectedItemId = result.itemId
+      const { default: Bag } = await reloadVite.ssrLoadModule('/src/components/InventoryScreen.tsx')
+      const bagMarkup = renderToStaticMarkup(React.createElement(Bag))
+      assert.ok(bagMarkup.includes(`${preview.name} 자세히 보기`))
+      assert.ok(bagMarkup.includes(`id="bag-detail-name"`))
+      assert.ok(bagMarkup.includes(`${preview.name} (1)`))
+    } finally {
+      await reloadVite.close()
+    }
+  } finally {
+    await vite.close()
+    if (previousStorage === undefined) delete globalThis.localStorage
+    else globalThis.localStorage = previousStorage
+  }
+})
+
 const craftPuzzle = ({ ornament = null, powder = null, frame = 'classic' } = {}) => ({
   size: 4,
   openCells: [[0, 0], [0, 1], [1, 1], [2, 0], [3, 0], [3, 1], [0, 2], [1, 2]],
@@ -57,6 +150,7 @@ test('awakening starts immediately and shows the completed stone details after r
     }
     const sealed = renderToStaticMarkup(React.createElement(CrystalAwakening, { ...props, initiallyRevealed: false }))
     assert.match(sealed, /is-shaking/)
+    assert.match(sealed, /crystal-awakening-rarity-hint/)
     assert.match(sealed, /연출 건너뛰기/)
     assert.doesNotMatch(sealed, /마법석 깨우기|crafted-item-icon|data:image\/png|향기로운 꽃바람별|레어/)
     const revealed = renderToStaticMarkup(React.createElement(CrystalAwakening, { ...props, initiallyRevealed: true }))
@@ -77,6 +171,75 @@ test('awakening starts immediately and shows the completed stone details after r
     assert.match(editing, /향기로운 꽃바람별/)
     assert.doesNotMatch(editing, /crystal-awakening-stage|마법석 완성하기|레어| · 꽃 · 바람 · 별|혼합률|목표|aria-label="코인"|aria-label="마나"/)
   } finally { await vite.close() }
+})
+
+test('awakening sounds pause and resume BGM around one ordered reveal', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  const previousWindow = globalThis.window
+  const previousAudio = globalThis.Audio
+  const events = []
+  const timers = new Map()
+  let nextTimer = 0
+  const sounds = []
+  globalThis.window = {
+    dispatchEvent: event => events.push(event.type),
+    setTimeout: fn => { timers.set(++nextTimer, fn); return nextTimer },
+    clearTimeout: id => timers.delete(id),
+  }
+  globalThis.Audio = class extends EventTarget {
+    constructor(src) { super(); this.src = src; this.plays = []; this.pauses = 0; sounds.push(this) }
+    play() { this.plays.push(this.src); return Promise.resolve() }
+    pause() { this.pauses++ }
+    removeAttribute() {}
+    load() {}
+  }
+  try {
+    const { startAwakeningSound } = await vite.ssrLoadModule('/src/lib/awakeningSound.ts')
+    const playback = startAwakeningSound()
+    assert.deepEqual(events, ['spiria:pause-bgm-temp'])
+    assert.match(sounds[0].src, /twinkle2\.mp3$/)
+    timers.get(1)()
+    assert.equal(sounds[0].plays.length, 1)
+    playback.reveal()
+    playback.reveal()
+    await Promise.resolve()
+    assert.equal(sounds[0].plays.length, 2)
+    assert.match(sounds[0].plays[0], /twinkle2\.mp3$/)
+    assert.match(sounds[0].plays[1], /craft_success\.mp3$/)
+    assert.ok(sounds[0].pauses > 0)
+    assert.deepEqual(events, ['spiria:pause-bgm-temp'])
+    sounds[0].dispatchEvent(new Event('ended'))
+    assert.deepEqual(events, ['spiria:pause-bgm-temp'])
+    playback.finishAnimation()
+    assert.deepEqual(events, ['spiria:pause-bgm-temp', 'spiria:resume-bgm-temp'])
+    playback.dispose()
+    assert.equal(events.length, 2)
+
+    const skipped = startAwakeningSound()
+    skipped.reveal()
+    assert.equal(sounds[1].plays.length, 1)
+    assert.match(sounds[1].plays[0], /craft_success\.mp3$/)
+    skipped.dispose()
+    assert.equal(events.at(-1), 'spiria:resume-bgm-temp')
+
+    const cancelled = startAwakeningSound(true)
+    assert.match(sounds[2].plays[0], /twinkle2\.mp3$/)
+    cancelled.dispose()
+    assert.equal(events.at(-1), 'spiria:resume-bgm-temp')
+
+    const failed = startAwakeningSound()
+    sounds[3].play = () => Promise.reject(new Error('Playback blocked'))
+    failed.reveal()
+    await Promise.resolve()
+    assert.equal(events.at(-1), 'spiria:pause-bgm-temp')
+    failed.finishAnimation()
+    assert.equal(events.at(-1), 'spiria:resume-bgm-temp')
+    failed.dispose()
+  } finally {
+    globalThis.window = previousWindow
+    globalThis.Audio = previousAudio
+    await vite.close()
+  }
 })
 
 test('awakening snapshot survives reload and is committed once with the same crystal and decorations', async () => {
@@ -1849,27 +2012,27 @@ test('all material combinations resolve names and preserve crafted names in inve
     }
 
     const starSoilWind = craft.getCraftNamePreview(['star', 'soil', 'wind'], [45, 35, 20])
-    assert.deepEqual(starSoilWind, { baseName: '바람별흙', candidateNames: ['빛나는 바람별흙'] })
+    assert.deepEqual(starSoilWind, { baseName: '별모래석', candidateNames: ['빛나는 별모래석'] })
     const tiedPreview = craft.getCraftNamePreview(['star', 'soil', 'wind'], [40, 40, 20])
     assert.deepEqual(tiedPreview, {
-      baseName: '바람별흙',
-      candidateNames: ['빛나는 바람별흙', '묵직한 바람별흙'],
+      baseName: '별모래석',
+      candidateNames: ['빛나는 별모래석', '단단한 별모래석'],
     })
     let tieRolls = 0
     assert.equal(craft.createCraftedItem(['star', 'soil', 'wind'], [40, 40, 20], () => {
       tieRolls += 1
       return 0.1
-    }).name, '빛나는 바람별흙')
+    }).name, '빛나는 별모래석')
     assert.equal(tieRolls, 1)
-    assert.equal(craft.createCraftedItem(['star', 'soil', 'wind'], [40, 40, 20], () => 0.9).name, '묵직한 바람별흙')
+    assert.equal(craft.createCraftedItem(['star', 'soil', 'wind'], [40, 40, 20], () => 0.9).name, '단단한 별모래석')
     assert.equal(craft.createCraftedItem(['star', 'soil', 'wind'], [45, 35, 20], () => {
       throw new Error('A unique leader should not roll')
-    }).name, '빛나는 바람별흙')
+    }).name, '빛나는 별모래석')
     const reversedPreview = craft.getCraftNamePreview(['wind', 'soil', 'star'], [20, 40, 40])
     assert.deepEqual(reversedPreview, tiedPreview)
     assert.deepEqual(craft.getCraftNamePreview(['flower', 'leaf', 'ether'], [30, 30, 40]), {
-      baseName: '꽃에테르잎',
-      candidateNames: ['몽환적인 꽃에테르잎'],
+      baseName: '꽃그늘석',
+      candidateNames: ['몽환적인 꽃그늘석'],
     })
 
     const inventoryWithMaterials = Object.fromEntries(materialIds.map((id) => [id, 1]))
@@ -1885,7 +2048,7 @@ test('all material combinations resolve names and preserve crafted names in inve
     assert.equal(tieResult.ok, true)
     assert.equal(storeTieRolls, 1, 'only the crystal cut is rolled, not the previously selected tie winner')
     const tieItem = store.getState().craftedItems[tieResult.itemId]
-    assert.equal(tieItem.name, '묵직한 바람별흙')
+    assert.equal(tieItem.name, '단단한 별모래석')
     assert.equal(tieItem.modifierMaterialId, 'soil')
     assert.deepEqual(tieItem.craftedMaterialIds, ['star', 'soil', 'wind'])
     assert.equal(tieItem.liquidSnapshot, firstSnapshot)
@@ -1902,7 +2065,7 @@ test('all material combinations resolve names and preserve crafted names in inve
     const comboResult = store.getState().craftItemFromMaterials(['flower', 'leaf', 'ether'], [30, 30, 40], secondSnapshot, 'ether', 349, markedBoard(['flower', 'leaf', 'ether'], 'ether'), 318)
     assert.equal(comboResult.ok, true)
     const comboItem = store.getState().craftedItems[comboResult.itemId]
-    assert.equal(comboItem.name, '몽환적인 꽃에테르잎')
+    assert.equal(comboItem.name, '몽환적인 꽃그늘석')
     assert.equal(comboItem.modifierMaterialId, 'ether')
     assert.equal(comboItem.rarity, 'rare')
     assert.equal(store.getState().inventory[comboResult.itemId], 1)
@@ -1960,7 +2123,7 @@ test('all material combinations resolve names and preserve crafted names in inve
       .filter(item => reloadedStore.getState().inventory[item.id] > 0)
       .map(item => item.name)
       .sort()
-    assert.deepEqual(persistedNames, ['몽환적인 꽃에테르잎', '묵직한 바람별흙', '빛나는 바람별흙', '빛나는 바람별흙'])
+    assert.deepEqual(persistedNames, ['단단한 별모래석', '몽환적인 꽃그늘석', '빛나는 별모래석', '빛나는 별모래석'])
     assert.equal(Object.values(reloadedStore.getState().craftedItems).filter(item => item.liquidSnapshot === firstSnapshot).length, 2)
     assert.deepEqual(Object.values(reloadedStore.getState().craftedItems).find(item => item.runeBoard)?.runeBoard.effects, ['glow'])
     assert.equal(Object.values(reloadedStore.getState().craftedItems).filter(item => item.liquidSnapshot === secondSnapshot).length, 2)
@@ -1991,16 +2154,16 @@ test('all material combinations resolve names and preserve crafted names in inve
     assert.match(resultMarkup, /crystal-forming-facets/)
     assert.match(resultMarkup, /class="crystal-stone crystal-faceted/)
     assert.doesNotMatch(resultMarkup, /stone-pour-mold/)
-    assert.match(resultMarkup, /class="[^"]*invisible[^"]*"[^>]*>묵직한 바람별흙/)
+    assert.match(resultMarkup, /class="[^"]*invisible[^"]*"[^>]*>단단한 별모래석/)
     assert.doesNotMatch(resultMarkup, /가방에서 확인/)
     const { default: InventoryScreen } = await reloadVite.ssrLoadModule('/src/components/InventoryScreen.tsx')
     const inventoryMarkup = renderToStaticMarkup(React.createElement(InventoryScreen))
-    assert.match(inventoryMarkup, /몽환적인 꽃에테르잎/)
+    assert.match(inventoryMarkup, /몽환적인 꽃그늘석/)
     assert.match(inventoryMarkup, /data-effect="glow"/)
-    assert.match(inventoryMarkup, /style="color:#5FBFFF">몽환적인 꽃에테르잎<\/span>/)
-    assert.match(inventoryMarkup, /style="color:#F2CB52">묵직한 바람별흙<\/span>/)
-    assert.match(inventoryMarkup, /style="color:#A894FF">빛나는 바람별흙<\/span>/)
-    assert.match(inventoryMarkup, /style="color:#C2C7D1">빛나는 바람별흙<\/span>/)
+    assert.match(inventoryMarkup, /style="color:#5FBFFF">몽환적인 꽃그늘석<\/span>/)
+    assert.match(inventoryMarkup, /style="color:#F2CB52">단단한 별모래석<\/span>/)
+    assert.match(inventoryMarkup, /style="color:#A894FF">빛나는 별모래석<\/span>/)
+    assert.match(inventoryMarkup, /style="color:#C2C7D1">빛나는 별모래석<\/span>/)
     for (const rarity of ['common', 'rare', 'epic', 'lehendary']) {
       assert.ok(inventoryMarkup.includes(`item_${rarity}_bg.png`))
     }

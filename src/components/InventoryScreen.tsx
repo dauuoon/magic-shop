@@ -1,7 +1,7 @@
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
-import { ITEMS } from '../data/items'
+import { CRAFTING_MATERIALS, ITEMS } from '../data/items'
 import { isCraftedItem, STONE_FRAMES } from '../data/itemCrafting'
 import { GLOW_POWDERS } from '../data/glowPowder'
 import { getOrnamentName } from '../data/stoneOrnaments'
@@ -49,12 +49,16 @@ export default function InventoryScreen() {
   const selected = stones.find(item => item.id === selectedId)
   const rarity = selected?.rarity ?? 'common'
   const appraisal = selected ? stoneAppraisals[selected.id] : undefined
+  const materialNames = selected?.craftedMaterialIds
+    .map(id => CRAFTING_MATERIALS.find(material => material.id === id)?.name)
+    .filter((name): name is string => Boolean(name)) ?? []
 
   useEffect(() => { acknowledge() }, [acknowledge])
 
   const closeDetail = () => {
     if (!selectedId) return
     playBagSound('lower')
+    detailDrag.current = null
     tilt.current = { x: 0, y: 0 }
     setSelectedId(null)
   }
@@ -108,38 +112,50 @@ export default function InventoryScreen() {
         {selected && <motion.div className="bag-detail" role="dialog" aria-modal="true" aria-labelledby="bag-detail-name"
           initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reducedMotion ? 0 : .2 }}
           onKeyDown={event => { if (event.key === 'Escape') closeDetail() }}>
-          <button type="button" className="bag-detail-backdrop" onClick={closeDetail} aria-label="상세 닫기" />
-          <button type="button" className="bag-detail-close" onClick={closeDetail} aria-label="닫기" autoFocus>×</button>
-          <div className="bag-detail-top">
-            <motion.div layoutId={`bag-stone-${selected.id}`} className="bag-detail-lift"
-              transition={reducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 280, damping: 27 }}>
-              <div ref={detailArt} className="bag-detail-art bag-light-controlled" role="img"
-                aria-label={`${selected.name} 확대 보기. 드래그하거나 방향키로 기울이기`} tabIndex={0} data-suppress-tap-sfx="true"
-                onPointerDown={tiltStart} onPointerMove={tiltMove} onPointerUp={tiltEnd} onPointerCancel={tiltEnd}
-                onLostPointerCapture={tiltEnd} onKeyDown={tiltKey}>
-                <BagStoneArt item={selected} />
+          <img className="bag-detail-background" src={`${import.meta.env.BASE_URL}assets/background/make2_back.png`} alt="" draggable={false} />
+          <div className="bag-detail-background-shade" aria-hidden="true" />
+          <TopBar title="마법석 상세" onBack={closeDetail} backAutoFocus />
+          <div className="bag-detail-content" onClick={event => { if (event.target === event.currentTarget) closeDetail() }}>
+            <div className="bag-detail-layout" onClick={event => { if (event.target === event.currentTarget) closeDetail() }}>
+              <div className="bag-detail-top">
+                <motion.div layoutId={`bag-stone-${selected.id}`} className="bag-detail-lift"
+                  transition={reducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 280, damping: 27 }}>
+                  <div ref={detailArt} className="bag-detail-art bag-light-controlled" role="img"
+                    aria-label={`${selected.name} 확대 보기. 드래그하거나 방향키로 기울이기`} tabIndex={0} data-suppress-tap-sfx="true"
+                    onPointerDown={tiltStart} onPointerMove={tiltMove} onPointerUp={tiltEnd} onPointerCancel={tiltEnd}
+                    onLostPointerCapture={tiltEnd} onKeyDown={tiltKey}>
+                    <BagStoneArt item={selected} />
+                  </div>
+                </motion.div>
+                <p>드래그하여 마법석을 기울여 보세요</p>
               </div>
-            </motion.div>
-            <p>드래그하여 마법석을 기울여 보세요</p>
-          </div>
-          <div className="bag-detail-sheet">
-            <h1 id="bag-detail-name" className={INVENTORY_RARITY_UI[rarity].titleClass}>{selected.name} ({inventory[selected.id]})</h1>
-            <div className="bag-detail-tags">
-              <span className={INVENTORY_RARITY_UI[rarity].badgeClass}>{SPIRIT_RARITY_TOKENS[rarity].ko}</span>
-              {appraisal?.status === 'completed' && <span>감정 완료</span>}
-              {selected.crystalSeed === undefined && <span>{STONE_FRAMES[selected.frame ?? 'classic'].name}</span>}
-              {selected.crystalSeed === undefined && selected.runeBoard && <span>{formatRuneEffects(selected.runeBoard)}</span>}
-              {selected.glowType && <span>{GLOW_POWDERS[selected.glowType].name} 가루</span>}
-              {selected.runeBoard?.ornament && <span>{getOrnamentName(selected.runeBoard.ornament, selected.runeBoard.ornamentStyle === 'light')}</span>}
-            </div>
-            {appraisal?.status === 'completed' && <p className="bag-detail-appraisal">
-              감정가 <GoldAmount amount={appraisal.finalPrice} />{appraisal.bonusFeature && <> · {getAppraisalBonusLabel(selected, appraisal)} <GoldAmount amount={appraisal.bonusAmount} prefix="+" /></>}
-            </p>}
-            <div className="bag-detail-actions">
-              <button type="button" disabled={!unlocks.sale} onClick={() => openTrade('sale', 'bag', selected.id)}>
-                {appraisal?.status === 'completed' ? '감정 가격표 확인' : '감정하기'}
-              </button>
-              <button type="button" disabled={!unlocks.auction} onClick={() => openTrade('auction', 'bag', selected.id)}>경매 출품</button>
+              <div className="bag-detail-sheet">
+                <h1 id="bag-detail-name" className={INVENTORY_RARITY_UI[rarity].titleClass}>{selected.name} ({inventory[selected.id]})</h1>
+                <p className="bag-detail-materials">
+                  <span style={{ color: SPIRIT_RARITY_TOKENS[rarity].mainColor }}>{SPIRIT_RARITY_TOKENS[rarity].ko}</span>
+                  {materialNames.length > 0 && ` · ${materialNames.join(' · ')}`}
+                </p>
+                {selected.mixTenths !== undefined && selected.targetMixTenths !== undefined && <p className="bag-detail-mix">
+                  혼합률 {(selected.mixTenths / 10).toFixed(1)}% · 목표 {(selected.targetMixTenths / 10).toFixed(1)}%
+                </p>}
+                <div className="bag-detail-tags">
+                  {appraisal?.status === 'completed' && <span>감정 완료</span>}
+                  {selected.crystalSeed === undefined && <span>{STONE_FRAMES[selected.frame ?? 'classic'].name}</span>}
+                  {selected.crystalSeed === undefined && selected.runeBoard && <span>{formatRuneEffects(selected.runeBoard)}</span>}
+                  {selected.glowType && <span>{GLOW_POWDERS[selected.glowType].name} 가루</span>}
+                  {selected.runeBoard?.ornament && <span>{getOrnamentName(selected.runeBoard.ornament, selected.runeBoard.ornamentStyle === 'light')}</span>}
+                </div>
+                {appraisal?.status === 'completed' && <p className="bag-detail-appraisal">
+                  감정가 <GoldAmount amount={appraisal.finalPrice} />{appraisal.bonusFeature && <> · {getAppraisalBonusLabel(selected, appraisal)} <GoldAmount amount={appraisal.bonusAmount} prefix="+" /></>}
+                </p>}
+                <div className="bag-detail-actions">
+                  <button type="button" disabled={!unlocks.sale} onClick={() => openTrade('sale', 'bag', selected.id)}
+                    style={{ backgroundColor: SPIRIT_RARITY_TOKENS[rarity].mainColor, borderColor: SPIRIT_RARITY_TOKENS[rarity].borderColor }}>
+                    {appraisal?.status === 'completed' ? '감정 가격표 확인' : '감정하기'}
+                  </button>
+                  <button type="button" disabled={!unlocks.auction} onClick={() => openTrade('auction', 'bag', selected.id)}>경매 출품</button>
+                </div>
+              </div>
             </div>
           </div>
         </motion.div>}

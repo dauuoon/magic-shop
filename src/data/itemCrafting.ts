@@ -1,4 +1,5 @@
 import { CRAFTING_MATERIALS } from './items'
+import confirmedGemNames from './gem-names-confirmed.csv?raw'
 import type { ItemDef, SpiritRarity } from '../types/game'
 import type { RuneBoard } from '../lib/runeBoard'
 import type { OrnamentPosition } from './stoneOrnaments'
@@ -25,9 +26,9 @@ export function isValidLiquidSnapshot(value: unknown): value is string {
 const MATERIAL_MODIFIERS: Record<string, string> = {
   flower: '향기로운',
   leaf: '싱그러운',
-  soil: '묵직한',
+  soil: '단단한',
   water: '투명한',
-  fire: '열정적인',
+  fire: '뜨거운',
   wind: '시원한',
   star: '빛나는',
   moon: '은은한',
@@ -94,6 +95,35 @@ const getOrderedMaterials = (materialIds: string[]) => materialIds
   }))
   .sort((left, right) => (left.material?.name ?? '').localeCompare(right.material?.name ?? '', 'ko'))
 
+const getCombinationKey = (ids: string[]) => [...ids].sort().join('|')
+
+const GEM_NAMES = (() => {
+  const materialsByName = new Map(CRAFTING_MATERIALS.map((material) => [material.name, material.id]))
+  const lines = confirmedGemNames.replace(/^\uFEFF/, '').trimEnd().split(/\r?\n/)
+  if (lines[0] !== '번호,재료 조합,초안,편집 이름,상태') {
+    throw new Error('마법석 이름 데이터의 열 형식이 올바르지 않습니다.')
+  }
+  const names = new Map<string, string>()
+  for (const [index, line] of lines.slice(1).entries()) {
+    const columns = line.split(',')
+    const materialNames = columns[1]?.split(' + ')
+    const ids = materialNames?.map((name) => materialsByName.get(name))
+      .filter((id): id is string => id !== undefined)
+    const name = columns[3]?.trim()
+    if (columns.length !== 5 || materialNames?.length !== 3 || !ids || ids.length !== 3 || new Set(ids).size !== 3 || !name) {
+      throw new Error(`마법석 이름 데이터 ${index + 2}행이 올바르지 않습니다.`)
+    }
+    const key = getCombinationKey(ids)
+    if (names.has(key)) throw new Error(`중복된 마법석 재료 조합: ${columns[1]}`)
+    names.set(key, name)
+  }
+  const count = CRAFTING_MATERIALS.length
+  if (names.size !== count * (count - 1) * (count - 2) / 6) {
+    throw new Error('마법석 이름 데이터에 누락된 재료 조합이 있습니다.')
+  }
+  return names
+})()
+
 export function getCraftNamePreview(materialIds: string[], ratios: CraftRatios): CraftNamePreview | null {
   if (materialIds.length !== 3 || new Set(materialIds).size !== 3 || !isValidCraftRatios(ratios)) return null
 
@@ -109,7 +139,8 @@ export function getCraftNamePreview(materialIds: string[], ratios: CraftRatios):
     const rightName = right.material?.name ?? ''
     return leftName.localeCompare(rightName, 'ko')
   })
-  const baseName = byName.map((entry) => entry.material?.name ?? '').join('')
+  const baseName = GEM_NAMES.get(getCombinationKey(materialIds))
+  if (!baseName) throw new Error(`마법석 이름을 찾을 수 없는 재료 조합: ${materialIds.join(', ')}`)
   const maxRatio = Math.max(...ratios)
   const candidateNames = byName
     .filter((entry) => entry.ratio === maxRatio)

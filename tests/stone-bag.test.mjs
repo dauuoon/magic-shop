@@ -173,6 +173,7 @@ test('inventory displays only owned stones and provides another page for additio
       const id = `stone_${i}`
       return [id, { id, name: `돌 ${i}`, category: '기타', craftedMaterialIds: ['flower', 'wind', 'star'],
         modifierMaterialId: 'flower', liquidSnapshot: 'data:image/png;base64,aGVsbG8=', crystalSeed: 4294967300 + i,
+        rarity: 'rare', mixTenths: 423, targetMixTenths: 450,
         glowType: 'silver', runeBoard: { size: 4, placements: [], effects: [], paths: [], ornament: 'butterfly', ornamentStyle: 'light' } }]
     }))
     state.inventory = { flower: 42, forest_trace: 5, ...Object.fromEntries(Object.keys(state.craftedItems).map(id => [id, 1])), stone_0: 2 }
@@ -190,6 +191,14 @@ test('inventory displays only owned stones and provides another page for additio
     assert.doesNotMatch(html, /crystal-faceted is-animated/)
     state.bagSelectedItemId = 'stone_0'
     const detail = renderToStaticMarkup(React.createElement(InventoryScreen))
+    assert.match(detail, /make2_back\.png/)
+    assert.match(detail, /마법석 상세/)
+    assert.match(detail, /돌 0 \(2\)/)
+    assert.match(detail, /레어<\/span> · 꽃 · 바람 · 별/)
+    assert.match(detail, /혼합률 42\.3% · 목표 45\.0%/)
+    assert.match(detail, /드래그하여 마법석을 기울여 보세요/)
+    assert.match(detail, /감정하기/)
+    assert.match(detail, /경매 출품/)
     assert.match(detail, /stone-light-aura.*is-animated/)
     assert.match(detail, /stone-glitter/)
     assert.match(detail, /crystal-faceted is-animated/)

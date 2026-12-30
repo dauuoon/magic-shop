@@ -8,6 +8,7 @@ import type { SpiritRarity } from '../types/game'
 import type { RuneBoard } from '../lib/runeBoard'
 import type { GlowPaint } from '../data/glowPowder'
 import type { OrnamentPosition } from '../data/stoneOrnaments'
+import { startAwakeningSound } from '../lib/awakeningSound'
 import CraftedItemIcon from './CraftedItemIcon'
 import TopBar from './TopBar'
 import './CrystalAwakening.css'
@@ -28,16 +29,17 @@ type Props = {
   previewRuneBoard?: RuneBoard
   previewPaint?: GlowPaint | null
   ornamentPosition?: OrnamentPosition
+  audioPlayback?: ReturnType<typeof startAwakeningSound>
   onContinue: () => void
 }
 
 type Phase = 'shaking' | 'burst' | 'revealed'
 const CHARGE_DURATION = 3600
 
-export default function CrystalAwakening({ materialIds, ratios, modifierMaterialId, liquidSnapshot, crystalSeed, frame, rarity = 'common', name, initiallyRevealed, mixTenths, targetTenths, customization, previewRuneBoard, previewPaint, ornamentPosition, onContinue }: Props) {
+export default function CrystalAwakening({ materialIds, ratios, modifierMaterialId, liquidSnapshot, crystalSeed, frame, rarity = 'common', name, initiallyRevealed, mixTenths, targetTenths, customization, previewRuneBoard, previewPaint, ornamentPosition, audioPlayback, onContinue }: Props) {
   const reducedMotion = useReducedMotion()
   const [phase, setPhase] = useState<Phase>(initiallyRevealed || reducedMotion ? 'revealed' : 'shaking')
-  const sounds = useRef<HTMLAudioElement[]>([])
+  const sound = useRef<ReturnType<typeof startAwakeningSound> | null>(null)
   const color = SPIRIT_RARITY_TOKENS[rarity].mainColor
   const materialNames = materialIds.map(id => CRAFTING_MATERIALS.find(material => material.id === id)?.name)
     .filter((material): material is string => Boolean(material))
@@ -49,24 +51,29 @@ export default function CrystalAwakening({ materialIds, ratios, modifierMaterial
   }, [phase])
 
   useEffect(() => {
-    if (phase !== 'burst') return
-    for (const [file, volume] of [['thud.mp3', .6], ['shine_0.mp3', .8]] as const) {
-      const audio = new Audio(`${import.meta.env.BASE_URL}assets/sound/${file}`)
-      audio.volume = volume
-      sounds.current.push(audio)
-      void audio.play().catch((error: unknown) => console.warn('마법석 공개 효과음을 재생하지 못했습니다.', error))
+    if (initiallyRevealed) return
+    const playback = audioPlayback ?? startAwakeningSound()
+    sound.current = playback
+    return () => {
+      sound.current = null
+      if (!audioPlayback) playback.dispose()
     }
+  }, [audioPlayback, initiallyRevealed])
+
+  useEffect(() => {
+    if (phase === 'shaking' || initiallyRevealed) return
+    const timer = window.setTimeout(() => {
+      sound.current?.reveal()
+      if (phase === 'revealed') sound.current?.finishAnimation()
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [phase, initiallyRevealed])
+
+  useEffect(() => {
+    if (phase !== 'burst') return
     const timer = window.setTimeout(() => setPhase('revealed'), 650)
     return () => window.clearTimeout(timer)
   }, [phase])
-
-  useEffect(() => () => {
-    for (const audio of sounds.current) {
-      audio.pause()
-      audio.removeAttribute('src')
-      audio.load()
-    }
-  }, [])
 
   const visible = phase === 'burst' || phase === 'revealed'
   const editing = phase === 'revealed' && Boolean(customization)
@@ -94,6 +101,7 @@ export default function CrystalAwakening({ materialIds, ratios, modifierMaterial
               '--energy-distance': `${160 + (index % 3) * 55}px`,
             } as CSSProperties} />)}
           </div>}
+          {phase === 'shaking' && <div className="crystal-awakening-rarity-hint" aria-hidden="true" />}
           {!visible && <div className="crystal-awakening-seal" aria-hidden="true">
             <span className="crystal-awakening-core" aria-hidden="true" />
           </div>}
@@ -108,7 +116,7 @@ export default function CrystalAwakening({ materialIds, ratios, modifierMaterial
             {Array.from({ length: 8 }, (_, index) => <i key={index} style={{ '--ray-angle': `${index * 45}deg` } as CSSProperties} />)}
           </div>}
         </div>}
-        {phase === 'shaking' && <button type="button" className="crystal-awakening-skip" onClick={() => setPhase('revealed')} autoFocus>연출 건너뛰기</button>}
+        {phase === 'shaking' && <button type="button" className="crystal-awakening-skip" onClick={() => { sound.current?.reveal(); setPhase('revealed') }} autoFocus>연출 건너뛰기</button>}
         {phase === 'burst' && <div className="crystal-awakening-action crystal-awakening-action-placeholder" aria-hidden="true" />}
         {phase === 'revealed' && !editing && <button type="button" className="crystal-awakening-action" onClick={onContinue} autoFocus>
           마법석 완성하기
