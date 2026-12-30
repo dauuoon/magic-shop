@@ -11,7 +11,8 @@ export default function PreferenceDiscoveryToast({ notice }: { notice: Preferenc
   useEffect(() => {
     if (!notice) return
     setVisible(true)
-    const timer = window.setTimeout(() => setVisible(false), 10_000)
+    void new Audio(`${import.meta.env.BASE_URL}assets/sound/find.mp3`).play().catch(() => {})
+    const timer = window.setTimeout(() => setVisible(false), 4_000)
     return () => window.clearTimeout(timer)
   }, [notice])
 

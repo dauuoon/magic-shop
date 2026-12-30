@@ -28,6 +28,7 @@ import ChapterOneScene from './ChapterOneScene'
 import DialogueSound from './DialogueSound'
 import type { ChapterOneSceneFrame } from './ChapterOneScene'
 import './AppraiserIdleSprite.css'
+import './StoneLanding.css'
 import './SaleScreen.css'
 
 const asset = (path: string) => `${import.meta.env.BASE_URL}${path}`
@@ -64,7 +65,7 @@ export function getInspectedFeature(x: number, y: number, _hasEngraving: boolean
 
 function resultReaction(record: Extract<StoneAppraisal, { status: 'completed' }>): Reaction {
   return record.outcome === 'matched'
-    ? { expression: 'accepted', speech: '찾던 특징이군요! 감정 보너스를 가격표에 더했어요.', tone: 'positive' }
+    ? { expression: 'accepted', speech: '제가 찾던 특징이군요! 감정 보너스를 가격표에 더했어요.', tone: 'positive' }
     : { expression: 'rejected', speech: record.outcome === 'timeout'
       ? '시간이 끝났어요. 기본가로 가격표를 붙일게요.'
       : record.buyerId === 'serena' ? '이번에는 제가 찾던 특징이 아니네요. 기본가로 마칠게요.'

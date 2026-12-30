@@ -17,7 +17,7 @@ export const STONE_LIGHT_EFFECTS: Record<StoneOrnament, { name: string; color: s
   vine: { name: '스타', color: '#d38fff' },
 }
 export const getOrnamentName = (kind: StoneOrnament, light: boolean) =>
-  light ? `${STONE_LIGHT_EFFECTS[kind].name} 빛 효과` : `${STONE_ORNAMENTS[kind].name} 장식`
+  light ? `${STONE_LIGHT_EFFECTS[kind].name} 효과` : `${STONE_ORNAMENTS[kind].name} 장식`
 export const isStoneOrnament = (value: unknown): value is StoneOrnament =>
   typeof value === 'string' && Object.prototype.hasOwnProperty.call(STONE_ORNAMENTS, value)
 

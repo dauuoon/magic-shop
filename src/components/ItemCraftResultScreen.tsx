@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import useAppStore from '../lib/store'
@@ -13,6 +13,8 @@ import { SPIRIT_RARITY_TOKENS } from '../data/rarity'
 import CraftedItemIcon from './CraftedItemIcon'
 import TopBar from './TopBar'
 import { formatRuneEffects } from '../lib/runeBoard'
+import { playStoneDropSound } from '../lib/stoneDropSound'
+import './StoneLanding.css'
 import './ItemCraftResultScreen.css'
 
 const FORMATION_DURATION: Record<SpiritRarity, number> = {
@@ -68,6 +70,7 @@ export default function ItemCraftResultScreen() {
   const confirmDayResult = useAppStore(state => state.confirmDayResult)
   const [dayError, setDayError] = useState('')
   const [isRevealed, setIsRevealed] = useState(Boolean(craftResult?.crystalRevealed))
+  const landingSoundPlayed = useRef(false)
   const reducedMotion = useReducedMotion()
   const item = [...ITEMS, ...Object.values(craftedItems)].find((entry) => entry.id === craftResult?.craftedItemId)
   const isCrystal = Boolean(item && isCraftedItem(item) && item.crystalSeed !== undefined)
@@ -113,6 +116,12 @@ export default function ItemCraftResultScreen() {
       audio.load()
     }
   }, [craftResult?.crystalRevealed, revealDelay])
+
+  useEffect(() => {
+    if (!isRevealed || !item || !isCraftedItem(item) || landingSoundPlayed.current) return
+    landingSoundPlayed.current = true
+    playStoneDropSound()
+  }, [isRevealed, item])
 
   const navigate = (screen: 'craft' | 'sale' | 'main') => {
     if (!isRevealed) return
@@ -174,7 +183,7 @@ export default function ItemCraftResultScreen() {
               animate={{ opacity: 1, scale: 1, y: 0 }}
               transition={reducedMotion ? { duration: 0 } : isCrystal
                 ? { duration: .18 } : { type: 'spring', stiffness: 220, damping: 18 }}
-              className={`flex ${isCrystal && isRevealed ? 'h-[220px] w-[220px]' : 'h-[196px] w-[196px]'} items-center justify-center rounded-full ${isCrystal
+              className={`flex ${isCrystal && isRevealed ? 'h-[min(70vw,220px,42vh)] w-[min(70vw,220px,42vh)]' : 'h-[196px] w-[196px]'} items-center justify-center rounded-full ${isCrystal
                 ? isRevealed ? 'crystal-reveal' : 'relative'
                 : 'border border-[#f2d18a]/30 bg-[radial-gradient(circle,rgba(242,209,138,0.22),rgba(10,12,30,0.45)_68%)] shadow-[0_0_48px_rgba(242,209,138,0.18)]'}`}
             >
@@ -185,7 +194,7 @@ export default function ItemCraftResultScreen() {
                 </div>
               ) : isCraftedItem(item) ? (
                 <>
-                  <CraftedItemIcon
+                  <div className="sale-stone-landing flex items-center justify-center"><CraftedItemIcon
                     materialIds={item.craftedMaterialIds}
                     modifierMaterialId={item.modifierMaterialId}
                     craftRatios={item.craftRatios}
@@ -198,15 +207,17 @@ export default function ItemCraftResultScreen() {
                     glowPoints={item.glowPoints}
                     animateGlow
                     animateReveal
-                    className={isCrystal ? 'h-[210px] w-[210px]' : 'h-[144px] w-[144px]'}
-                  />
+                    className={isCrystal ? 'h-full w-full' : 'h-[144px] w-[144px]'}
+                  /></div>
                 </>
               ) : (
                 <img src={a(item.icon ?? 'assets/item/it/it_star.png')} alt={item.name} className="h-[132px] w-[132px] object-contain" draggable={false} />
               )}
             </motion.div>
             <h1 className={`mt-7 text-[28px] font-bold tracking-wide text-[#f5dfb6] ${!isRevealed ? 'invisible' : ''}`}
-              style={isCraftedItem(item) ? { color: SPIRIT_RARITY_TOKENS[item.rarity ?? 'common'].mainColor } : undefined}>{item.name}</h1>
+              style={isCraftedItem(item) ? { color: SPIRIT_RARITY_TOKENS[item.rarity ?? 'common'].mainColor } : undefined}>
+              {isCraftedItem(item) && !item.rarity ? `[${SPIRIT_RARITY_TOKENS.common.ko}] ` : null}{item.name}
+            </h1>
             <p className={`mt-2 text-[14px] text-white/55 ${!isRevealed ? 'invisible' : ''}`}>
               {isCraftedItem(item) && item.rarity && <span style={{ color: SPIRIT_RARITY_TOKENS[item.rarity].mainColor }}>{SPIRIT_RARITY_TOKENS[item.rarity].ko}</span>}
               {isCraftedItem(item) && item.rarity && materialNames?.length ? ' · ' : null}{materialNames?.join(' · ')}

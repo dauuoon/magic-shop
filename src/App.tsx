@@ -1,10 +1,12 @@
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import type { ReactNode } from 'react'
+import { AnimatePresence, MotionConfig, motion, useIsPresent } from 'framer-motion'
 import LoadingScreen from './components/LoadingScreen'
 import MainScreen from './components/MainScreen'
 import DevRemote from './components/DevRemote'
 import BgmPlayer from './components/BgmPlayer'
 import TapSfx from './components/TapSfx'
+import { getAudioSettings, subscribeAudioSettings, updateAudioSettings } from './lib/audioSettings'
 import TicketRewardPopup from './components/TicketRewardPopup'
 import useAppStore from './lib/store'
 import { LEVEL_COLORS } from './data/levels'
@@ -64,19 +66,16 @@ export default function App() {
   const [visibleScreen, setVisibleScreen] = useState(screen)
   const [transitionScreen, setTransitionScreen] = useState(screen)
   const [bagTransition, setBagTransition] = useState(false)
+  const [bagEntry, setBagEntry] = useState(0)
   if (screen !== transitionScreen) {
     setTransitionScreen(screen)
     if (screen === 'bag' || transitionScreen === 'bag') setBagTransition(true)
+    if (screen === 'bag') setBagEntry(entry => entry + 1)
   }
   const [dayOverlay, setDayOverlay] = useState<number | null>(null)
   const [closingDayOverlay, setClosingDayOverlay] = useState(false)
   const [showTutorial, setShowTutorial] = useState(!tutorialCompleted)
-  const [bgmEnabled, setBgmEnabled] = useState(() => {
-    try { return localStorage.getItem('spiria.bgm-enabled.v1') !== 'false' } catch (error) {
-      console.error('배경음 설정을 읽지 못했습니다.', error)
-      return true
-    }
-  })
+  const bgmEnabled = !useSyncExternalStore(subscribeAudioSettings, getAudioSettings, getAudioSettings).music.muted
   const [gameSceneScale, setGameSceneScale] = useState(1)
   const [deviceViewportWidth, setDeviceViewportWidth] = useState(() => window.innerWidth)
   const [deviceViewportHeight, setDeviceViewportHeight] = useState(() => window.visualViewport?.height ?? window.innerHeight)
@@ -105,12 +104,6 @@ export default function App() {
   useEffect(() => {
     ensureGameDay()
   }, [ensureGameDay])
-
-  useEffect(() => {
-    try { localStorage.setItem('spiria.bgm-enabled.v1', String(bgmEnabled)) } catch (error) {
-      console.error('배경음 설정을 저장하지 못했습니다.', error)
-    }
-  }, [bgmEnabled])
 
   useEffect(() => {
     if (dayTransition === null || ticketReward || showLevelUpPopup) return
@@ -232,13 +225,8 @@ export default function App() {
         <div ref={viewportRef} data-viewport-simulation={viewportPresetId} className="max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-16px)] overflow-hidden relative touch-manipulation" style={{ width: viewportFrameWidth, height: viewportFrameHeight, backgroundColor: viewportPresetId === 'current' ? undefined : 'rgba(29, 24, 42, 0.96)', outline: viewportPresetId === 'current' ? undefined : '1px solid rgba(220, 202, 255, 0.5)', outlineOffset: '-1px' }}>
           <AnimatePresence mode={screen === 'bag' || bagTransition ? 'sync' : 'wait'} initial={false}
             onExitComplete={() => setBagTransition(false)}>
-            <motion.div
-              key={screen}
-              className="absolute inset-0"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.35, ease: 'easeInOut' }}
+            <ScreenTransition
+              key={screen === 'bag' ? `bag-${bagEntry}` : screen}
               onAnimationComplete={() => {
                 if (useAppStore.getState().screen === screen) setVisibleScreen(screen)
               }}
@@ -256,7 +244,7 @@ export default function App() {
                   </SceneViewportWidthContext.Provider>
                 </SceneDesignWidthContext.Provider>
               </div>
-            </motion.div>
+            </ScreenTransition>
           </AnimatePresence>
 
           {/* Tutorial overlay inside viewport so overflow-hidden clips the spotlight */}
@@ -272,7 +260,7 @@ export default function App() {
           )}
         </div>
 
-        {import.meta.env.DEV && <DevRemote screen={screen} onSelect={setScreen} bgmEnabled={bgmEnabled} onToggleBgm={() => setBgmEnabled(enabled => !enabled)} viewportPresetId={viewportPresetId} onViewportPresetChange={setViewportPresetId} />}
+        {import.meta.env.DEV && <DevRemote screen={screen} onSelect={setScreen} bgmEnabled={bgmEnabled} onToggleBgm={() => updateAudioSettings('music', { muted: bgmEnabled })} viewportPresetId={viewportPresetId} onViewportPresetChange={setViewportPresetId} />}
 
         {/* Background music player */}
         <BgmPlayer enabled={bgmEnabled} />
@@ -325,6 +313,19 @@ export default function App() {
       </div>
     </MotionConfig>
   )
+}
+
+function ScreenTransition({ children, onAnimationComplete }: { children: ReactNode; onAnimationComplete: () => void }) {
+  const isPresent = useIsPresent()
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => { if (ref.current) ref.current.inert = !isPresent }, [isPresent])
+  return <motion.div className="absolute inset-0" ref={ref}
+    aria-hidden={!isPresent || undefined} data-screen-exiting={!isPresent || undefined}
+    style={{ pointerEvents: isPresent ? 'auto' : 'none' }}
+    initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+    transition={{ duration: 0.35, ease: 'easeInOut' }} onAnimationComplete={onAnimationComplete}>
+    <AnimatePresence>{children}</AnimatePresence>
+  </motion.div>
 }
 
 function AppScreenContent({ screen, backgroundOverride }: { screen: GameScreen; backgroundOverride?: string }) {

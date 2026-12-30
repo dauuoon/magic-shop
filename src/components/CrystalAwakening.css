@@ -63,11 +63,17 @@
   color: #ffb9b9;
 }
 
+.crystal-awakening.is-revealed .is-editing .frame-picker-content .stone-powder-help,
+.crystal-awakening.is-revealed .is-editing .frame-picker-content .ornament-position-status {
+  color: #f0d7bf;
+  opacity: .5;
+}
+
 .crystal-awakening.is-burst .crystal-awakening-stage,
 .crystal-awakening.is-revealed .crystal-awakening-stage {
   order: -1;
-  width: min(70vw, 260px);
-  height: min(70vw, 260px);
+  width: min(70vw, 220px, 42vh);
+  height: min(70vw, 220px, 42vh);
   flex-shrink: 0;
   margin: 0 0 28px;
 }
@@ -165,10 +171,7 @@
   position: absolute;
   inset: 0;
   clip-path: polygon(50% 0, 83% 18%, 100% 48%, 77% 85%, 50% 100%, 20% 84%, 0 48%, 16% 18%);
-  background:
-    linear-gradient(142deg, transparent 43%, #ffffff4d 44%, transparent 46%),
-    linear-gradient(30deg, transparent 47%, #ffffff38 48%, transparent 50%),
-    radial-gradient(ellipse at 35% 22%, #f8f6ff, #8b849a 23%, #40394c 58%, #1b1725 85%);
+  background: radial-gradient(ellipse at 35% 22%, #f8f6ff, #8b849a 23%, #40394c 58%, #1b1725 85%);
 }
 
 .crystal-awakening-core::after {
@@ -218,9 +221,12 @@
 }
 
 .crystal-awakening-stone {
-  width: min(70vw, 260px);
-  height: min(70vw, 260px);
+  width: 100%;
+  height: 100%;
 }
+
+.crystal-awakening-stone .faceted-face-reflections,
+.crystal-awakening-stone .faceted-gloss { filter: none; }
 
 .crystal-awakening.is-burst .crystal-awakening-stone {
   animation: awakening-appear 400ms ease-out both;

@@ -112,6 +112,8 @@ html, body, #root {
   overscroll-behavior: none;
 }
 
+[data-screen-exiting] * { pointer-events: none !important; }
+
 .scene-native-screen-root [class~="overflow-y-auto"],
 .scene-native-screen-root [class~="overflow-auto"],
 .scene-native-screen-root [class~="overflow-scroll"] {

@@ -6,7 +6,6 @@ import { isCraftedItem, STONE_FRAMES } from '../data/itemCrafting'
 import { GLOW_POWDERS } from '../data/glowPowder'
 import { getOrnamentName } from '../data/stoneOrnaments'
 import { getStoryUnlocks } from '../data/chapterTwo'
-import { getAppraisalBonusLabel } from '../data/trade'
 import { INVENTORY_RARITY_UI, SPIRIT_RARITY_TOKENS } from '../data/rarity'
 import { formatRuneEffects } from '../lib/runeBoard'
 import useAppStore from '../lib/store'
@@ -14,8 +13,6 @@ import TopBar from './TopBar'
 import GoldAmount from './GoldAmount'
 import StoneBagSurface, { BagStoneArt, playBagSound, setStoneTilt } from './StoneBagSurface'
 import './InventoryScreen.css'
-
-const PAGE_SIZE = 12
 
 export default function InventoryScreen() {
   const inventory = useAppStore(s => s.inventory)
@@ -37,15 +34,11 @@ export default function InventoryScreen() {
   const stoneCount = stones.reduce((total, item) => total + inventory[item.id], 0)
   const [selectedId, setSelectedId] = useState<string | null>(() =>
     stones.some(item => item.id === bagSelectedItemId) ? bagSelectedItemId : null)
-  const [page, setPage] = useState(() => Math.max(0, Math.floor(stones.findIndex(item => item.id === bagSelectedItemId) / PAGE_SIZE)))
   const [saveError, setSaveError] = useState(false)
   const reducedMotion = useReducedMotion()
   const detailArt = useRef<HTMLDivElement>(null)
   const detailDrag = useRef<{ pointerId: number; x: number; y: number; tiltX: number; tiltY: number } | null>(null)
   const tilt = useRef({ x: 0, y: 0 })
-  const pageCount = Math.max(1, Math.ceil(stones.length / PAGE_SIZE))
-  const currentPage = Math.min(page, pageCount - 1)
-  const pageItems = stones.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE)
   const selected = stones.find(item => item.id === selectedId)
   const rarity = selected?.rarity ?? 'common'
   const appraisal = selected ? stoneAppraisals[selected.id] : undefined
@@ -98,14 +91,9 @@ export default function InventoryScreen() {
       <div aria-hidden={Boolean(selected) || undefined} ref={node => { if (node) node.inert = Boolean(selected) }}>
         <TopBar title="마법석 가방" />
         <p className="stone-bag-count">마법석 {stoneCount}개</p>
-        {pageItems.length > 0 ? <StoneBagSurface key={pageItems.map(item => item.id).join('|')} items={pageItems}
+        {stones.length > 0 ? <StoneBagSurface key={stones.map(item => item.id).join('|')} items={stones}
           layout={layout} counts={inventory} selectedId={selected?.id ?? null} onSelect={setSelectedId} onSaveError={setSaveError} /> :
           <p className="stone-bag-empty">아직 마법석이 없어요.<br />공방에서 첫 마법석을 만들어 보세요.</p>}
-        {pageCount > 1 && <nav className="stone-bag-pages" aria-label="마법석 가방 페이지">
-          <button type="button" aria-label="이전 페이지" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>‹</button>
-          <span>{currentPage + 1} / {pageCount}</span>
-          <button type="button" aria-label="다음 페이지" disabled={currentPage === pageCount - 1} onClick={() => setPage(currentPage + 1)}>›</button>
-        </nav>}
         {saveError && <p className="stone-bag-error" role="alert">배치를 저장하지 못했어요. 저장 공간을 확인해 주세요.</p>}
       </div>
       <AnimatePresence>
@@ -124,35 +112,34 @@ export default function InventoryScreen() {
                     aria-label={`${selected.name} 확대 보기. 드래그하거나 방향키로 기울이기`} tabIndex={0} data-suppress-tap-sfx="true"
                     onPointerDown={tiltStart} onPointerMove={tiltMove} onPointerUp={tiltEnd} onPointerCancel={tiltEnd}
                     onLostPointerCapture={tiltEnd} onKeyDown={tiltKey}>
-                    <BagStoneArt item={selected} />
+                    <BagStoneArt item={selected} rock />
                   </div>
                 </motion.div>
                 <p>드래그하여 마법석을 기울여 보세요</p>
               </div>
               <div className="bag-detail-sheet">
-                <h1 id="bag-detail-name" className={INVENTORY_RARITY_UI[rarity].titleClass}>{selected.name} ({inventory[selected.id]})</h1>
+                <h1 id="bag-detail-name" className={INVENTORY_RARITY_UI[rarity].titleClass}>{selected.name}</h1>
+                {inventory[selected.id] > 1 && <p className="bag-detail-quantity">보유 ×{inventory[selected.id]}</p>}
                 <p className="bag-detail-materials">
-                  <span style={{ color: SPIRIT_RARITY_TOKENS[rarity].mainColor }}>{SPIRIT_RARITY_TOKENS[rarity].ko}</span>
+                  <span className="bag-detail-rarity" style={{ color: SPIRIT_RARITY_TOKENS[rarity].mainColor }}>{SPIRIT_RARITY_TOKENS[rarity].ko}</span>
                   {materialNames.length > 0 && ` · ${materialNames.join(' · ')}`}
                 </p>
-                {selected.mixTenths !== undefined && selected.targetMixTenths !== undefined && <p className="bag-detail-mix">
-                  혼합률 {(selected.mixTenths / 10).toFixed(1)}% · 목표 {(selected.targetMixTenths / 10).toFixed(1)}%
-                </p>}
                 <div className="bag-detail-tags">
-                  {appraisal?.status === 'completed' && <span>감정 완료</span>}
                   {selected.crystalSeed === undefined && <span>{STONE_FRAMES[selected.frame ?? 'classic'].name}</span>}
                   {selected.crystalSeed === undefined && selected.runeBoard && <span>{formatRuneEffects(selected.runeBoard)}</span>}
                   {selected.glowType && <span>{GLOW_POWDERS[selected.glowType].name} 가루</span>}
                   {selected.runeBoard?.ornament && <span>{getOrnamentName(selected.runeBoard.ornament, selected.runeBoard.ornamentStyle === 'light')}</span>}
                 </div>
-                {appraisal?.status === 'completed' && <p className="bag-detail-appraisal">
-                  감정가 <GoldAmount amount={appraisal.finalPrice} />{appraisal.bonusFeature && <> · {getAppraisalBonusLabel(selected, appraisal)} <GoldAmount amount={appraisal.bonusAmount} prefix="+" /></>}
-                </p>}
                 <div className="bag-detail-actions">
-                  <button type="button" disabled={!unlocks.sale} onClick={() => openTrade('sale', 'bag', selected.id)}
-                    style={{ backgroundColor: SPIRIT_RARITY_TOKENS[rarity].mainColor, borderColor: SPIRIT_RARITY_TOKENS[rarity].borderColor }}>
-                    {appraisal?.status === 'completed' ? '감정 가격표 확인' : '감정하기'}
-                  </button>
+                  <div className="bag-detail-primary">
+                    <button type="button" disabled={!unlocks.sale} onClick={() => openTrade('sale', 'bag', selected.id)}
+                      style={{ backgroundColor: SPIRIT_RARITY_TOKENS[rarity].mainColor, borderColor: SPIRIT_RARITY_TOKENS[rarity].borderColor }}>
+                      {appraisal?.status === 'completed' ? '감정 가격표 확인' : '감정하기'}
+                    </button>
+                    {appraisal?.status === 'completed' && <p className="bag-detail-appraisal">
+                      감정가 <GoldAmount amount={appraisal.finalPrice} />{appraisal.bonusFeature && ` (+${appraisal.bonusAmount.toLocaleString()})`}
+                    </p>}
+                  </div>
                   <button type="button" disabled={!unlocks.auction} onClick={() => openTrade('auction', 'bag', selected.id)}>경매 출품</button>
                 </div>
               </div>

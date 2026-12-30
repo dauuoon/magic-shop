@@ -43,9 +43,13 @@ test('stone contacts sound once until separation and glancing impacts cause rota
     const b = { id: 'b', x: .45, y: .5, angle: 0, order: 1, vx: 0, vy: 0, spin: 0 }
     const contacts = new Set()
     const impacts = []
-    const step = () => stepBagBodies([a, b], bounds, 0, 'a', contacts, impact => impacts.push(impact))
+    const step = () => stepBagBodies([a, b], bounds, 0, 'a', contacts, (impact, pair, point) => impacts.push({ impact, pair, point }))
     step()
     assert.equal(impacts.length, 1)
+    assert.ok(impacts[0].impact > 0)
+    assert.equal(impacts[0].pair, '["a","b"]')
+    assert.ok(Number.isFinite(impacts[0].point.x))
+    assert.ok(Number.isFinite(impacts[0].point.y))
     assert.notEqual(b.spin, 0)
     const angle = b.angle
     a.vx = a.vy = b.vx = b.vy = 0
@@ -81,6 +85,26 @@ test('a fast drag pushes stones along its path instead of passing through them',
   } finally { await vite.close() }
 })
 
+test('smaller collision bounds permit visible overlap while keeping stones inside the bag', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { stepBagBodies, clampBagBody } = await vite.ssrLoadModule('/src/lib/stoneBagPhysics.ts')
+    const bounds = { width: 300, height: 500, radius: 20, edgeRadius: 37 }
+    const a = { id: 'a', x: .3, y: .5, angle: 0, order: 0, vx: 0, vy: 0, spin: 0 }
+    const b = { id: 'b', x: .47, y: .5, angle: 0, order: 1, vx: 0, vy: 0, spin: 0 }
+    stepBagBodies([a, b], bounds, 0)
+    assert.equal(a.x, .3)
+    assert.equal(b.x, .47)
+    b.x = .42
+    a.vx = 100
+    stepBagBodies([a, b], bounds, 0)
+    assert.ok(b.vx > 0)
+    a.x = 0
+    clampBagBody(a, bounds)
+    assert.equal(a.x, 37 / 300)
+  } finally { await vite.close() }
+})
+
 test('enlarged stones can be settled within the bag without deep overlap', async () => {
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
   try {
@@ -101,10 +125,10 @@ test('enlarged stones can be settled within the bag without deep overlap', async
   } finally { await vite.close() }
 })
 
-test('stone bag plays the collision sound and randomly chooses one detail sound', async () => {
+test('stone bag sound effects keep playing when only the music is muted', async () => {
   const played = []
   const random = Math.random
-  globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
+  globalThis.localStorage = { getItem: () => 'false', setItem: () => {}, removeItem: () => {} }
   globalThis.Audio = class {
     constructor(src) { this.src = src }
     play() { played.push(this.src); return Promise.resolve() }
@@ -112,12 +136,13 @@ test('stone bag plays the collision sound and randomly chooses one detail sound'
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
   try {
     const { playBagSound } = await vite.ssrLoadModule('/src/components/StoneBagSurface.tsx')
+    playBagSound('fall')
     playBagSound('collision', .5)
     Math.random = () => .1
     playBagSound('detail')
     Math.random = () => .9
     playBagSound('detail')
-    assert.deepEqual(played.map(src => src.split('/').pop()), ['magicstone_drop.mp3', 'twinkle.mp3', 'twinkle2.mp3'])
+    assert.deepEqual(played.map(src => src.split('/').pop()), ['magicstone_drop.mp3', 'magicstone_drop.mp3', 'twinkle.mp3', 'twinkle2.mp3'])
   } finally {
     Math.random = random
     delete globalThis.Audio
@@ -157,7 +182,7 @@ test('stone bag layout persists independently and rejects invalid positions with
   }
 })
 
-test('inventory displays only owned stones and provides another page for additional stones', async () => {
+test('inventory displays every owned stone together in one bag', async () => {
   const saved = new Map()
   globalThis.localStorage = {
     getItem: key => saved.get(key) ?? null,
@@ -183,8 +208,8 @@ test('inventory displays only owned stones and provides another page for additio
     assert.match(html, /back_bag\.png/)
     assert.match(html, /마법석 15개/)
     assert.match(html, /×2/)
-    assert.equal((html.match(/자세히 보기/g) ?? []).length, 12)
-    assert.match(html, /다음 페이지/)
+    assert.equal((html.match(/자세히 보기/g) ?? []).length, 14)
+    assert.doesNotMatch(html, /다음 페이지/)
     assert.doesNotMatch(html, />재료\(|>기타\(|it_flower\.png|forest_trace/)
     assert.doesNotMatch(html, /stone-light-aura/)
     assert.match(html, /stone-glitter/)
@@ -193,15 +218,23 @@ test('inventory displays only owned stones and provides another page for additio
     const detail = renderToStaticMarkup(React.createElement(InventoryScreen))
     assert.match(detail, /make2_back\.png/)
     assert.match(detail, /마법석 상세/)
-    assert.match(detail, /돌 0 \(2\)/)
+    assert.match(detail, /<h1[^>]*>돌 0<\/h1>/)
+    assert.match(detail, /보유 ×2/)
     assert.match(detail, /레어<\/span> · 꽃 · 바람 · 별/)
-    assert.match(detail, /혼합률 42\.3% · 목표 45\.0%/)
+    assert.doesNotMatch(detail, /혼합률|목표 45\.0%/)
     assert.match(detail, /드래그하여 마법석을 기울여 보세요/)
     assert.match(detail, /감정하기/)
     assert.match(detail, /경매 출품/)
     assert.match(detail, /stone-light-aura.*is-animated/)
     assert.match(detail, /stone-glitter/)
     assert.match(detail, /crystal-faceted is-animated/)
+    state.stoneAppraisals = { stone_0: { status: 'completed', finalPrice: 115, bonusFeature: 'material', bonusAmount: 15 } }
+    const appraised = renderToStaticMarkup(React.createElement(InventoryScreen))
+    const appraisal = appraised.match(/<p class="bag-detail-appraisal">.*?<\/p>/)?.[0]
+    assert.ok(appraisal)
+    assert.match(appraisal, /115<\/span><\/span> \(\+15\)/)
+    assert.equal((appraisal.match(/money\.png/g) ?? []).length, 1)
+    assert.doesNotMatch(appraisal, /감정 보너스/)
   } finally {
     await vite.close()
     delete globalThis.localStorage

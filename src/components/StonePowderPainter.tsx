@@ -152,7 +152,7 @@ export default function StonePowderPainter({ materialIds, modifierMaterialId, cr
   }
 
   return <>
-    <p className="stone-powder-help">{limit ? '가루를 고른 뒤 점선 안쪽을 문질러 반짝이를 발라 주세요.' : '획득한 가루가 없어요. 가루 없이 계속할 수 있어요.'}</p>
+    <p className="stone-powder-help">{limit ? '가루를 고른 뒤 점선 안쪽에 드래그하여 가루를 발라 주세요.' : '획득한 가루가 없어요. 가루 없이 계속할 수 있어요.'}</p>
     <div ref={previewRef} className="frame-picker-preview stone-powder-preview">
       <CraftedItemIcon materialIds={materialIds} modifierMaterialId={modifierMaterialId} craftRatios={craftRatios} liquidSnapshot={liquidSnapshot}
         runeBoard={runeBoard ? { ...runeBoard, ornament: undefined } : undefined} glowType={working?.type} glowPoints={working?.points} animateGlow showPaintGuide frame={frame} crystalSeed={crystalSeed} className="h-full w-full" />
@@ -162,17 +162,9 @@ export default function StonePowderPainter({ materialIds, modifierMaterialId, cr
       {brush && selected && <span aria-hidden="true" className="stone-powder-brush"
         style={{ left: brush.x, top: brush.y, borderColor: GLOW_POWDERS[selected].color }} />}
     </div>
-    <div className="stone-powder-choices" aria-label="반짝이 가루">
-      {(Object.keys(GLOW_POWDERS) as GlowType[]).map(type => <button key={type} type="button" className="stone-powder-choice"
-        disabled={!limit} aria-pressed={selected === type} aria-label={`${GLOW_POWDERS[type].name} 가루`}
-        onClick={() => setSelected(type)}>
-        <StoneGlitter type={type} points={SAMPLE_POINTS} animated sample />
-        {GLOW_POWDERS[type].name}
-      </button>)}
-    </div>
     <div className="stone-powder-amount">
       <div className="stone-powder-meter-wrap">
-        <span>남은 가루 {remaining}% / 획득 {powderLimit}%</span>
+        <span>남은 가루 {remaining}%</span>
         <div className="stone-powder-meter" role="meter" aria-label="남은 가루" aria-valuemin={0} aria-valuemax={100} aria-valuenow={remaining}>
           <span style={{ width: `${remaining}%` }} />
         </div>
@@ -183,6 +175,14 @@ export default function StonePowderPainter({ materialIds, modifierMaterialId, cr
           <path d="m8 10 8 7M7.5 20.5H21" />
         </svg>
       </button>
+    </div>
+    <div className="stone-powder-choices" aria-label="반짝이 가루">
+      {(Object.keys(GLOW_POWDERS) as GlowType[]).map(type => <button key={type} type="button" className="stone-powder-choice"
+        disabled={!limit} aria-pressed={selected === type} aria-label={`${GLOW_POWDERS[type].name} 가루`}
+        onClick={() => setSelected(type)}>
+        <StoneGlitter type={type} points={SAMPLE_POINTS} animated sample />
+        {GLOW_POWDERS[type].name}
+      </button>)}
     </div>
     {message && <p className="stone-powder-message" role="alert">{message}</p>}
   </>

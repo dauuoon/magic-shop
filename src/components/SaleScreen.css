@@ -247,11 +247,14 @@
   width: min(30%, 132px);
   aspect-ratio: 1;
   transform: translate(-50%, -50%);
-  transition: transform .32s ease;
-  filter: drop-shadow(0 9px 5px #0e0618aa);
+  transition: transform .32s ease, width .32s ease;
 }
+/* 그림자를 컨테이너에 주면 WebKit이 바깥의 단서 버튼을 잘라내 안 보입니다. */
+.sale-placed-stone > .sale-stone-landing { filter: drop-shadow(0 9px 5px #0e0618aa); }
 .sale-placed-stone:not(.sale-placed-letter) { width: min(33%, 145px); }
 .sale-placed-stone.is-inspecting { z-index: 20; transform: translate(-50%, -50%) scale(1.5); }
+/* 마법석은 scale로 늘리면 가장자리가 계단처럼 번지므로 실제 크기를 키웁니다. */
+.sale-placed-stone:not(.sale-placed-letter).is-inspecting { width: min(49.5%, 217px); transform: translate(-50%, -50%); }
 .sale-letter-image { width: 100%; height: 100%; object-fit: contain; }
 .sale-letter-person-portrait {
   display: inline-block;
@@ -331,66 +334,65 @@
 
 .sale-feature-choices {
   position: absolute;
-  bottom: calc(100% + 6px);
+  bottom: calc(100% + 9px);
   left: 50%;
   display: flex;
   width: max-content;
   max-width: 180%;
   align-items: center;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
   transform: translateX(-50%);
 }
 .sale-feature-choice {
   display: inline-flex;
-  min-width: 32px;
-  min-height: 32px;
+  min-width: 44px;
+  min-height: 44px;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  padding: 3px 7px;
-  border: 1px solid #cba471aa;
-  border-radius: 5px;
-  color: #fff0ce;
-  background: #34202bdd;
-  font-size: 10px;
+  gap: 5px;
+  padding: 5px 11px;
+  border: 0;
+  border-radius: 8px;
+  color: #2b1a14;
+  background: #fff;
+  box-shadow: 0 3px 10px #10081799;
+  font-size: 14px;
+  font-weight: 700;
   white-space: nowrap;
   pointer-events: auto;
 }
-.sale-primary-choices, .sale-material-choices { display: flex; max-width: 100%; justify-content: center; flex-wrap: wrap; gap: 4px; }
-.sale-material-choice { padding: 3px 6px; }
-.sale-material-choice img { width: 15px; height: 15px; object-fit: contain; }
-.sale-feature-choice .sale-feature-icon { width: 17px; height: 17px; }
-.sale-powder-icon { font-size: 15px; line-height: 1; text-shadow: 0 0 5px currentColor; }
+.sale-primary-choices, .sale-material-choices { display: flex; max-width: 100%; justify-content: center; flex-wrap: wrap; gap: 6px; }
+.sale-material-choice { padding: 5px 9px; }
+.sale-material-choice img { width: 22px; height: 22px; object-fit: contain; }
+.sale-feature-choice .sale-feature-icon { width: 24px; height: 24px; border-radius: 50%; background: #2a1d3a; }
+.sale-powder-icon { font-size: 21px; line-height: 1; text-shadow: 0 0 2px #000a; }
 .sale-feature-choice .sale-feature-icon img, .sale-feature-choice .sale-feature-icon svg { width: 100%; height: 100%; object-fit: contain; }
 .sale-feature-glow {
   position: absolute;
   inset: 4%;
   z-index: 2;
-  border: 2px solid #fff4bf;
-  border-radius: 22%;
-  box-shadow: 0 0 18px #ffdf97, inset 0 0 14px #fff3bb;
+  overflow: hidden;
+  background: radial-gradient(ellipse, #ffffff60 0%, #ffffff24 35%, transparent 72%);
+  mask-image: radial-gradient(ellipse, #000 10%, transparent 70%);
+  -webkit-mask-image: radial-gradient(ellipse, #000 10%, transparent 70%);
   animation: sale-feature-flash .8s ease-out both;
   pointer-events: none;
 }
-.sale-feature-glow.is-engraving { inset: 28%; border-radius: 50%; }
+.sale-feature-glow::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, transparent 38%, #ffffffa0 50%, transparent 62%);
+  animation: sale-feature-scan .8s ease-out both;
+}
+.sale-feature-glow.is-engraving { inset: 28%; }
 .sale-feature-choice:focus-visible { outline: 2px solid #fff1ba; }
 @keyframes sale-feature-flash {
-  from { opacity: 1; transform: scale(.95); }
-  to { opacity: 0; transform: scale(1.15); }
+  0%, 100% { opacity: 0; }
+  20%, 55% { opacity: 1; }
 }
-.sale-stone-landing {
-  width: 100%;
-  height: 100%;
-  animation: sale-stone-land 520ms ease-out both;
-}
-@keyframes sale-stone-land {
-  0% { transform: translateY(-18px) rotate(-8deg); }
-  38% { transform: translateY(2px) rotate(5deg); }
-  56% { transform: translateY(-4px) rotate(-4deg); }
-  75% { transform: translateY(1px) rotate(2deg); }
-  100% { transform: translateY(0) rotate(0); }
-}
+@keyframes sale-feature-scan { from { transform: translateY(-70%); } to { transform: translateY(70%); } }
 .trade-stone-target {
   position: absolute;
   top: 59%;
@@ -444,7 +446,7 @@
   pointer-events: auto;
 }
 
-.sale-screen .sale-offer { top: calc(36% + 15px); }
+.sale-screen .sale-offer { top: calc(36% + 20px); }
 .sale-screen .sale-offer.is-choosing { visibility: hidden; }
 
 .sale-stone-info {
@@ -629,6 +631,7 @@
   .sale-magnifier:not(:disabled):not(.is-inspecting) img,
   .sale-appraiser.is-serena.is-idle .sale-appraiser-portrait,
   .sale-appraiser.is-edwin.is-idle .sale-appraiser-portrait { animation: none; }
+  .sale-feature-glow { display: none; }
   .sale-magnifier, .sale-stone-landing, .sale-placed-stone { transition: none; }
   .sale-speech-character { opacity: 1; }
 }
@@ -776,7 +779,7 @@
 }
 
 .sale-appraisal-controls p { margin: 0; line-height: 1.5; }
-.sale-appraisal-result.is-matched { color: #e3f3cc; }
+.sale-appraisal-result.is-matched { color: rgba(255, 255, 255, .5); }
 .sale-time-label { display: flex; justify-content: space-between; gap: 4px; font-size: 11px; }
 .sale-time-gauge { height: 10px; overflow: hidden; border: 1px solid #ba965f; border-radius: 999px; background: #23162c; }
 .sale-time-gauge span { display: block; height: 100%; background: linear-gradient(90deg, #9c79ab, #ffe1a1); }

@@ -1,0 +1,94 @@
+.game-settings-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, .6);
+}
+
+.game-settings-panel {
+  width: min(100%, 368px);
+  padding: 22px 20px 20px;
+  border-radius: 16px;
+  background: #1d1326f2;
+  color: #f5e1bd;
+}
+
+.game-settings-panel h2 {
+  margin-bottom: 18px;
+  text-align: center;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.game-settings-channel { margin-bottom: 18px; }
+
+.game-settings-heading {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 15px;
+}
+
+.game-settings-heading output { color: #f5e1bd99; font-size: 13px; }
+
+.game-settings-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.game-settings-controls button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #ffffff14;
+}
+
+.game-settings-controls button[aria-pressed='true'] { color: #f5e1bd66; }
+
+.game-settings-controls input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  appearance: none;
+  background: transparent;
+  touch-action: none;
+}
+
+.game-settings-controls input::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(to right, #d9ae62 var(--fill), #ffffff24 var(--fill));
+}
+
+.game-settings-controls input::-webkit-slider-thumb {
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  margin-top: -8px;
+  border-radius: 50%;
+  background: #f8e3b5;
+}
+
+.game-settings-controls input::-moz-range-track { height: 6px; border-radius: 3px; background: #ffffff24; }
+.game-settings-controls input::-moz-range-progress { height: 6px; border-radius: 3px; background: #d9ae62; }
+.game-settings-controls input::-moz-range-thumb { width: 22px; height: 22px; border: 0; border-radius: 50%; background: #f8e3b5; }
+
+.game-settings-close {
+  display: block;
+  width: min(100%, 328px);
+  margin: 4px auto 0;
+  padding: 10px;
+  border-radius: 8px;
+  background: linear-gradient(#926a3c, #654220);
+  color: #fff0cc;
+  font-size: 15px;
+  font-weight: 700;
+}

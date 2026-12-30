@@ -20,6 +20,7 @@ import { playCoinSound } from '../lib/coinSound'
 import { playMailboxSound } from '../lib/mailboxSound'
 import Mailbox from './Mailbox'
 import PersonGiftVisit from './PersonGiftVisit'
+import GameSettingsPopup from './GameSettingsPopup'
 import './MainScreen.css'
 
 function playVisitBell() {
@@ -74,6 +75,7 @@ export default function MainScreen() {
   const sceneDesignWidth = useSceneDesignWidth()
   const isCompactViewport = viewportWidth <= 360
   const [menuOpen, setMenuOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [rowenVisitOpen, setRowenVisitOpen] = useState(false)
   const [rowenEntry, setRowenEntry] = useState<'menu' | 'event' | 'chapter'>('menu')
   const [chapterOneError, setChapterOneError] = useState('')
@@ -383,6 +385,16 @@ export default function MainScreen() {
                 type="button"
                 onClick={() => {
                   setMenuOpen(false)
+                  setSettingsOpen(true)
+                }}
+                className="w-full text-center px-3 py-2 text-[14px] text-[#cfd3db] hover:bg-white/10"
+              >
+                게임설정
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false)
                   setScreen('license')
                 }}
                 className="w-full text-center px-3 py-2 text-[14px] text-[#cfd3db] hover:bg-white/10"
@@ -426,6 +438,8 @@ export default function MainScreen() {
           )}
         </div>
       </div>
+
+      {settingsOpen && createPortal(<GameSettingsPopup onClose={() => setSettingsOpen(false)} />, document.body)}
 
       {/* dim overlay for readability */}
       <div className="absolute inset-0 bg-black/20" />

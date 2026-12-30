@@ -385,7 +385,7 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, secon
                 }
                 return (
                   <button key={`${x},${y}`} type="button" data-rune-cell data-x={x} data-y={y} data-suppress-tap-sfx="true" disabled={blocked && !onRemoveBlockedCell}
-                    aria-label={`${y + 1}행 ${x + 1}열${blocked ? ` 막힌 칸${onRemoveBlockedCell ? ` 제거 ${RUNE_PUZZLE_SETTINGS.blockedCellCost}골드` : ''}` : piece ? ` ${nameOf(piece.materialId)}` : ' 빈칸'}${ornaments.filter(mark => same(point, mark.position)).map(mark => ` ${STONE_LIGHT_EFFECTS[mark.kind].name} 빛 효과`).join('')}${powder && same(point, powder.position) ? ` 가루 ${powder.amount}%` : ''}`}
+                    aria-label={`${y + 1}행 ${x + 1}열${blocked ? ` 막힌 칸${onRemoveBlockedCell ? ` 제거 ${RUNE_PUZZLE_SETTINGS.blockedCellCost}골드` : ''}` : piece ? ` ${nameOf(piece.materialId)}` : ' 빈칸'}${ornaments.filter(mark => same(point, mark.position)).map(mark => ` ${STONE_LIGHT_EFFECTS[mark.kind].name} 효과`).join('')}${powder && same(point, powder.position) ? ` 가루 ${powder.amount}%` : ''}`}
                     {...pointerHandlers(onTap, piece?.materialId, piece?.turns, piece ? [x - piece.anchor[0], y - piece.anchor[1]] : undefined)}
                     className={`rune-socket ${blocked ? 'is-blocked' : ''} ${blockedSelection && same(point, blockedSelection) ? 'is-removal-selected' : ''} ${highlighted && valid ? 'is-preview' : ''}`}
                     style={{ gridColumn: x + 1, gridRow: y + 1 }}>
@@ -424,7 +424,7 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, secon
                 left: `calc(${connections.light.position[0]} * (var(--rune-cell) + var(--rune-gap)))`,
                 top: `calc(${connections.light.position[1]} * (var(--rune-cell) + var(--rune-gap)))`,
               }}><StoneLightSymbol kind={connections.light.kind} className="rune-ornament-light" /></span>}
-              {connections?.powder && <span className="rune-powder rune-connection-marker is-covered" aria-hidden style={{
+              {connections?.powder && <span key={`${connections.powder.position.join('-')}-${connections.powder.amount}`} className="rune-powder rune-connection-marker is-covered" aria-hidden style={{
                 left: `calc(${connections.powder.position[0]} * (var(--rune-cell) + var(--rune-gap)))`,
                 top: `calc(${connections.powder.position[1]} * (var(--rune-cell) + var(--rune-gap)))`,
               }}>✦<span>{connections.powder.amount}%</span></span>}
@@ -513,11 +513,11 @@ export default function RuneBoardScreen({ materialIds, ratios, modifierId, secon
           <div className="rune-message" role="status">
             <div className="rune-status-line">
               {connections ? <>효과: {connections.light ? STONE_LIGHT_EFFECTS[connections.light.kind].name : '없음'}
-                {' · '}가루: {connections.powder ? `${connections.powder.amount}%` : '없음'} · 연결 ({getRuneConnectionScore(board)}점)</> : <>효과: {ornaments.length
+                {' · '}가루: {connections.powder ? `${connections.powder.amount}%` : '없음'} · 연결: {getRuneConnectionScore(board)}점</> : <>효과: {ornaments.length
                 ? ornaments.map((mark, index) => <span key={mark.kind}>{index > 0 && ' · '}<strong>{STONE_LIGHT_EFFECTS[mark.kind].name}</strong> {coveredOrnaments.some(entry => entry.kind === mark.kind) ? '획득' : '미획득'}</span>)
                 : '빛 효과 없음'}, {powder
                 ? <><strong>가루 {powder.amount}%</strong> {powderCovered ? '획득' : '미획득'}</>
-                : '가루 없음'} · 연결 ({getRuneConnectionScore(board)}점)</>}
+                : '가루 없음'} · 연결: {getRuneConnectionScore(board)}점</>}
             </div>
             {message && <div>{message}</div>}
           </div>

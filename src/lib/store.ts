@@ -47,7 +47,7 @@ import type { RowenState } from '../data/rowen'
 import { addCalendarDays, createLetterReply, isDay, localDay, MAIL_AFFINITY, MAIL_MAX_LENGTH, MAIL_POSTAGE, mailSendBlock, parseLetterMaterialRequest, parseMailbox, rollLetterMaterialRequest, rollPersonGift } from '../data/mail'
 import type { Mailbox } from '../data/mail'
 import { PERSON_IDS } from '../data/appraiserRelationships'
-import { getBarterProposal, getBarterSelectionValue, parseBarterState, pickBarterOffer } from '../data/barter'
+import { getBarterProposal, getBarterSelectionValue, parseBarterState, pickBarterOffer, rollBarterFavorable } from '../data/barter'
 import type { BarterState } from '../data/barter'
 import { initialGameDay, isExplorationResult, nextGameDay, parseGameDay } from '../data/gameDay'
 import type { ExplorationResult, GameDay, PendingDayResult } from '../data/gameDay'
@@ -403,7 +403,6 @@ type AppState = {
   startStoneAppraisalClock: (itemId: string) => TradeActionResult
   completeStoneAppraisal: (itemId: string, feature: AppraisalChoice | null) => TradeActionResult
   tradeItemId: string | null
-  tradeOrigin: 'main' | 'bag'
   bagSelectedItemId: string | null
   openTrade: (mode: 'sale' | 'auction', origin: 'main' | 'bag', itemId?: string) => void
   setTradeItemId: (id: string | null) => void
@@ -1232,7 +1231,7 @@ function advanceDay(state: AppState) {
     ? { ...state.chapterOne, phase: 'intro' as const, waitUntilDay: null }
     : state.chapterOne
   const barter: BarterState = {
-    day: gameDay.date, offer: pickBarterOffer(), completed: false,
+    day: gameDay.date, offer: pickBarterOffer(), completed: false, favorable: rollBarterFavorable(),
     refreshTickets: state.barter?.refreshTickets ?? 0,
   }
   const rowen = rollDailyRowen(state)
@@ -1341,7 +1340,7 @@ const useAppStore = create<AppState>((set, get) => ({
         candidateSpiritIds: [], materialIds: pending.materialIds, resultMode: 'itemCraft' },
       screen: 'craftResult',
     })
-    else set({ screen: pending.kind === 'appraisal' ? 'sale' : 'auction', tradeItemId: pending.itemId, tradeOrigin: 'main' })
+    else set({ screen: pending.kind === 'appraisal' ? 'sale' : 'auction', tradeItemId: pending.itemId })
     return true
   },
   completeExploration: (stage, result, hidden) => {
@@ -2291,7 +2290,7 @@ const useAppStore = create<AppState>((set, get) => ({
     const today = state.gameDay.date
     if (state.barter?.day === today) return { ok: true }
     const barter: BarterState = {
-      day: today, offer: pickBarterOffer(), completed: false,
+      day: today, offer: pickBarterOffer(), completed: false, favorable: rollBarterFavorable(),
       refreshTickets: state.barter?.refreshTickets ?? 0,
     }
     try { saveTradeState({ ...state, barter }, state.auction) } catch (error) {
@@ -2311,7 +2310,7 @@ const useAppStore = create<AppState>((set, get) => ({
     if (current.completed) return { ok: false, reason: 'completed' }
     const total = getBarterSelectionValue(selection, state.inventory, state.craftedItems, state.stoneAppraisals, state.auction)
     if (total === null) return { ok: false, reason: 'invalid' }
-    const randomProposal = getBarterProposal(current.offer, total, selection)
+    const randomProposal = getBarterProposal(current.offer, total, selection, current.favorable)
     const proposal = randomProposal?.id === offerId ? randomProposal : null
     if (!proposal) return { ok: false, reason: randomProposal ? 'changed' : 'insufficient' }
     const inventory = { ...state.inventory }
@@ -2568,7 +2567,6 @@ const useAppStore = create<AppState>((set, get) => ({
       rowenNoticePending: false,
       screen: 'loading',
       tradeItemId: null,
-      tradeOrigin: 'main',
       bagSelectedItemId: null,
       auction: fresh.auction ?? createAuctionState(),
       ticketRewardQueue: [],
@@ -2807,7 +2805,6 @@ const useAppStore = create<AppState>((set, get) => ({
     return discovered.discoveries.length ? { ok: true, discoveries: discovered.discoveries } : { ok: true }
   },
   tradeItemId: null,
-  tradeOrigin: 'main',
   bagSelectedItemId: null,
   openTrade: (mode, origin, itemId) => set(state => {
     const unlocks = getStoryUnlocks(state.chapterOne.phase, state.chapterTwo, state.progressionEnabled, state.gameDay.day, state.chapterThree)
@@ -2815,10 +2812,10 @@ const useAppStore = create<AppState>((set, get) => ({
       console.warn('아직 열리지 않은 거래 화면입니다.', mode)
       return state
     }
-    return { screen: mode, tradeOrigin: origin, tradeItemId: itemId ?? null, bagSelectedItemId: origin === 'bag' ? itemId ?? null : null }
+    return { screen: mode, tradeItemId: itemId ?? null, bagSelectedItemId: origin === 'bag' ? itemId ?? null : null }
   }),
   setTradeItemId: (id) => set({ tradeItemId: id }),
-  returnFromTrade: () => set(state => ({ screen: state.tradeOrigin === 'bag' ? 'bag' : 'main', bagSelectedItemId: state.tradeOrigin === 'bag' ? state.bagSelectedItemId : null })),
+  returnFromTrade: () => set({ screen: 'main', bagSelectedItemId: null }),
   auction: persistedGameState?.auction ?? createAuctionState(),
   ticketRewardQueue: [],
   announceTicketReward: (count, title) => set(state => ({ ticketRewardQueue: [...state.ticketRewardQueue, ticketReward(count, title)] })),

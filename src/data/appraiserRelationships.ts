@@ -72,7 +72,7 @@ export function getPersonPreferences(person: PersonId): AppraiserPreference[] {
     }),
     ...preferences.preferredOrnaments.map(value => ({
       id: `ornament:${value}`, feature: 'ornament' as const, value,
-      label: `${STONE_LIGHT_EFFECTS[value].name} 빛 효과 · ${STONE_ORNAMENTS[value].name} 장식`,
+      label: `${STONE_LIGHT_EFFECTS[value].name} 효과 · ${STONE_ORNAMENTS[value].name} 장식`,
       detail: `${STONE_LIGHT_EFFECTS[value].name} · ${STONE_ORNAMENTS[value].name} 장식`,
     })),
     { id: `powder:${preferences.preferredPowder}`, feature: 'powder' as const, value: preferences.preferredPowder,

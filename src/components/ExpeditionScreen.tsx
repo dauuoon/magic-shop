@@ -209,7 +209,7 @@ export default function ExpeditionScreen() {
           type="button"
           aria-label="3단계"
           className="absolute left-[6%] top-[56%] w-[56%] max-w-none cursor-pointer"
-          style={{ x: isViewportHeight800 ? 146 : 200, y: isViewportHeight800 ? -74 : -95 }}
+          style={{ x: isViewportHeight800 ? 131 : 185, y: isViewportHeight800 ? -74 : -95 }}
           data-suppress-tap-sfx="true"
           onClick={() => {
             requestEnter(3, 'map3')
@@ -237,7 +237,7 @@ export default function ExpeditionScreen() {
           type="button"
           aria-label="4단계"
           className="absolute right-[6%] top-[55%] w-[56%] max-w-none cursor-pointer"
-          style={{ x: -180, y: -75 }}
+          style={{ x: -180, y: -90 }}
           data-suppress-tap-sfx="true"
           onClick={() => {
             requestEnter(4, 'map4')

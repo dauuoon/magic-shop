@@ -114,7 +114,7 @@ test('confirmed CSV names are order-independent and persist through result and b
       const bagMarkup = renderToStaticMarkup(React.createElement(Bag))
       assert.ok(bagMarkup.includes(`${preview.name} 자세히 보기`))
       assert.ok(bagMarkup.includes(`id="bag-detail-name"`))
-      assert.ok(bagMarkup.includes(`${preview.name} (1)`))
+      assert.ok(bagMarkup.includes(`>${preview.name}</h1>`))
     } finally {
       await reloadVite.close()
     }
@@ -123,6 +123,92 @@ test('confirmed CSV names are order-independent and persist through result and b
     if (previousStorage === undefined) delete globalThis.localStorage
     else globalThis.localStorage = previousStorage
   }
+})
+
+test('same-named crafted stones retain separate IDs and display quantity outside the name', async () => {
+  const saved = new Map()
+  const previousStorage = globalThis.localStorage
+  globalThis.localStorage = {
+    getItem: key => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, String(value)),
+    removeItem: key => saved.delete(key),
+  }
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { default: store } = await vite.ssrLoadModule('/src/lib/store.ts')
+    const materialIds = ['gem', 'ether', 'light']
+    const ratios = [40, 30, 30]
+    const snapshot = 'data:image/png;base64,aGVsbG8='
+    store.setState({
+      craftedItems: {},
+      inventory: Object.fromEntries(materialIds.map(id => [id, 2])),
+      gameDay: { ...store.getState().gameDay, activities: 0, pending: null },
+    })
+    const craft = () => store.getState().craftItemFromMaterials(
+      materialIds, ratios, snapshot, 'gem', 354, markedBoard(materialIds, 'gem'), 344,
+    )
+    const first = craft()
+    const second = craft()
+    assert.equal(first.ok, true)
+    assert.equal(second.ok, true)
+    assert.notEqual(first.itemId, second.itemId)
+    const firstStone = store.getState().craftedItems[first.itemId]
+    const secondStone = store.getState().craftedItems[second.itemId]
+    assert.equal(firstStone.name, secondStone.name)
+    assert.equal(store.getState().inventory[first.itemId], 1)
+    assert.equal(store.getState().inventory[second.itemId], 1)
+    assert.deepEqual(materialIds.map(id => store.getState().inventory[id]), [0, 0, 0])
+
+    const savedState = JSON.parse(saved.get('spiria.game-state.v1'))
+    assert.ok(savedState.craftedItems[first.itemId])
+    assert.ok(savedState.craftedItems[second.itemId])
+    assert.equal(savedState.inventory[first.itemId], 1)
+    assert.equal(savedState.inventory[second.itemId], 1)
+
+    const reloadVite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+    try {
+      const { default: reloadedStore } = await reloadVite.ssrLoadModule('/src/lib/store.ts')
+      const { default: Bag } = await reloadVite.ssrLoadModule('/src/components/InventoryScreen.tsx')
+      for (const id of [first.itemId, second.itemId]) {
+        assert.equal(reloadedStore.getState().craftedItems[id].name, firstStone.name)
+        assert.equal(reloadedStore.getState().inventory[id], 1)
+        reloadedStore.getInitialState().bagSelectedItemId = id
+        const markup = renderToStaticMarkup(React.createElement(Bag))
+        assert.match(markup, new RegExp(`id="bag-detail-name"[^>]*>${firstStone.name}</h1>`))
+        assert.doesNotMatch(markup, new RegExp(`id="bag-detail-name"[^>]*>${firstStone.name} \\(1\\)</h1>`))
+      }
+    } finally {
+      await reloadVite.close()
+    }
+  } finally {
+    await vite.close()
+    if (previousStorage === undefined) delete globalThis.localStorage
+    else globalThis.localStorage = previousStorage
+  }
+})
+
+test('bag crystal rendering keeps the full sparkle field for details and reduces it for the bag', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { default: FacetedCrystalStone } = await vite.ssrLoadModule('/src/components/FacetedCrystalStone.tsx')
+    const { default: CraftedItemIcon } = await vite.ssrLoadModule('/src/components/CraftedItemIcon.tsx')
+    const props = { seed: 4294967300, materialIds: ['gem', 'ether', 'light'], modifierMaterialId: 'gem',
+      craftRatios: [40, 30, 30], id: 'performance-test', animated: false }
+    const full = renderToStaticMarkup(React.createElement(FacetedCrystalStone, props))
+    const bag = renderToStaticMarkup(React.createElement(FacetedCrystalStone, { ...props, simplifySparkles: true }))
+    assert.equal((full.match(/class="faceted-sparkles faceted-sparkles-/g) ?? []).length, 9)
+    assert.equal((bag.match(/class="faceted-sparkles faceted-sparkles-/g) ?? []).length, 3)
+    assert.equal((full.match(/class="faceted-speck"/g) ?? []).length, 117)
+    assert.equal((bag.match(/class="faceted-speck"/g) ?? []).length, 39)
+    const plainStone = renderToStaticMarkup(React.createElement(CraftedItemIcon, {
+      materialIds: props.materialIds, modifierMaterialId: props.modifierMaterialId, crystalSeed: props.seed, simplifyFacets: true,
+    }))
+    assert.match(plainStone, /class="stone-basic-sheen"/)
+    const movingStone = renderToStaticMarkup(React.createElement(CraftedItemIcon, {
+      materialIds: props.materialIds, modifierMaterialId: props.modifierMaterialId, crystalSeed: props.seed, animateGlow: true,
+    }))
+    assert.match(movingStone, /class="stone-basic-sheen is-rocking"/)
+  } finally { await vite.close() }
 })
 
 const craftPuzzle = ({ ornament = null, powder = null, frame = 'classic' } = {}) => ({
@@ -168,8 +254,29 @@ test('awakening starts immediately and shows the completed stone details after r
     }))
     assert.match(editing, /crystal-awakening-content is-editing/)
     assert.match(editing, /가루 바르기/)
-    assert.match(editing, /향기로운 꽃바람별/)
-    assert.doesNotMatch(editing, /crystal-awakening-stage|마법석 완성하기|레어| · 꽃 · 바람 · 별|혼합률|목표|aria-label="코인"|aria-label="마나"/)
+    assert.match(editing, /\[레어\] 향기로운 꽃바람별/)
+    assert.doesNotMatch(editing, /crystal-awakening-stage|마법석 완성하기| · 꽃 · 바람 · 별|혼합률|목표|aria-label="코인"|aria-label="마나"/)
+  } finally { await vite.close() }
+})
+
+test('powder and light customization show concise guidance and remaining powder', async () => {
+  const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  try {
+    const { default: Painter } = await vite.ssrLoadModule('/src/components/StonePowderPainter.tsx')
+    const { default: Picker } = await vite.ssrLoadModule('/src/components/OrnamentPositionPicker.tsx')
+    const props = { materialIds: ['flower', 'wind', 'star'], modifierMaterialId: 'flower',
+      liquidSnapshot: 'data:image/png;base64,aGVsbG8=', frame: 'classic', crystalSeed: 4294967300,
+      onDraggingChange() {} }
+    const powder = renderToStaticMarkup(React.createElement(Painter, { ...props, capacity: 30, paint: null, onChange: () => true }))
+    assert.match(powder, /가루를 고른 뒤 점선 안쪽에 드래그하여 가루를 발라 주세요\./)
+    assert.match(powder, /남은 가루 30%/)
+    assert.doesNotMatch(powder, /획득 30%/)
+    assert.ok(powder.indexOf('stone-powder-amount') < powder.indexOf('stone-powder-choices'))
+    const light = renderToStaticMarkup(React.createElement(Picker, {
+      ...props, runeBoard: { effects: [], ornament: 'vine' }, position: 'left', onChange() {},
+    }))
+    assert.doesNotMatch(light, /빛 효과의 위치를 선택해 주세요/)
+    assert.match(light, /왼쪽 선택/)
   } finally { await vite.close() }
 })
 
@@ -898,9 +1005,9 @@ test('new light effects retain their appearance and preferences while legacy orn
     assert.equal(getAppraisal(lightItem), getAppraisal(legacyItem))
     assert.equal(buyerFeatureMatches(lightItem, 'ornament', 'serena'), buyerFeatureMatches(legacyItem, 'ornament', 'serena'))
     const appraisal = { status: 'completed', buyerId: 'serena', bonusFeature: 'ornament' }
-    assert.match(getAppraisalBonusLabel(lightItem, appraisal), /링 빛 효과/)
+    assert.match(getAppraisalBonusLabel(lightItem, appraisal), /링 효과/)
     assert.match(getAppraisalBonusLabel(legacyItem, appraisal), /은빛 나비 장식/)
-    assert.match(getAuctionBidderSpeech(lightItem, 'heart', 2), /링 빛 효과/)
+    assert.match(getAuctionBidderSpeech(lightItem, 'heart', 2), /링 효과/)
     assert.match(getAuctionBidderSpeech(legacyItem, 'heart', 2), /은빛 나비 장식/)
     const renderIcon = item => renderToStaticMarkup(React.createElement(CraftedItemIcon, {
       materialIds: ids, modifierMaterialId: ids[0], crystalSeed: 0, runeBoard: item.runeBoard, ornamentPosition: item.ornamentPosition,
@@ -972,8 +1079,8 @@ test('new light effects retain their appearance and preferences while legacy orn
     assert.doesNotMatch(ringFront, /stroke=/)
     assert.equal((renderEffect('feather', 'back').match(/class="light-reflected-ray /g) ?? []).length, 5)
     assert.doesNotMatch(renderEffect('shell', 'front'), /fill="#fff"/)
-    assert.equal((renderEffect('vine', 'back').match(/class="light-colored-particle /g) ?? []).length, 3)
-    assert.equal((renderEffect('vine', 'front').match(/class="light-colored-particle /g) ?? []).length, 2)
+    assert.equal((renderEffect('vine', 'back').match(/class="light-colored-particle /g) ?? []).length, 4)
+    assert.equal((renderEffect('vine', 'front').match(/class="light-colored-particle /g) ?? []).length, 1)
     const picker = renderToStaticMarkup(React.createElement(OrnamentPositionPicker, {
       materialIds: ids, modifierMaterialId: ids[0], liquidSnapshot: '', frame: 'classic', crystalSeed: 0,
       runeBoard: board, onChange() {}, onDraggingChange() {},
@@ -1545,8 +1652,8 @@ test('stone bag detail orders feature tags and omits the redundant labels', asyn
     state.bagSelectedItemId = id
     state.stoneAppraisals = {}
     const html = renderToStaticMarkup(React.createElement(InventoryScreen)).replace(/<!--.*?-->/g, '')
-    const detail = html.slice(html.indexOf('테스트 마법석 ('))
-    const labels = ['레어</span>', '육각형</span>', '보호</span>', '실버 가루</span>', '링 빛 효과</span>']
+    const detail = html.slice(html.indexOf('테스트 마법석</h1>'))
+    const labels = ['레어</span>', '육각형</span>', '보호</span>', '실버 가루</span>', '링 효과</span>']
     const positions = labels.map(label => detail.indexOf(label))
     assert.ok(positions.every(index => index >= 0))
     assert.deepEqual(positions, [...positions].sort((a, b) => a - b))
@@ -1557,7 +1664,7 @@ test('stone bag detail orders feature tags and omits the redundant labels', asyn
     assert.match(detail, />경매 출품<\/button>/)
     state.stoneAppraisals = { [id]: { status: 'completed', buyerId: 'edwin', basePrice: 100, finalPrice: 100, bonusFeature: null, bonusAmount: 0, outcome: 'different' } }
     const appraised = renderToStaticMarkup(React.createElement(InventoryScreen)).replace(/<!--.*?-->/g, '')
-    assert.match(appraised, />감정 완료<\/span>/)
+    assert.doesNotMatch(appraised, />감정 완료<\/span>/)
     assert.match(appraised, /aria-label="100골드"/)
     assert.match(appraised, /assets\/particle\/money\.png/)
   } finally {

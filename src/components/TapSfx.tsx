@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { effectsOutput } from '../lib/audioSettings'
 
 // Plays a short tap sound on every pointerdown / Enter / Space press.
 // Uses WebAudio for low-latency playback and BASE_URL for correct path.
@@ -20,7 +21,7 @@ export default function TapSfx() {
       ctxRef.current = ctx
       const gain = ctx.createGain()
       gain.gain.value = 0.6
-      gain.connect(ctx.destination)
+      gain.connect(effectsOutput(ctx))
       gainRef.current = gain
     }
     if (ctxRef.current && ctxRef.current.state === 'suspended') {

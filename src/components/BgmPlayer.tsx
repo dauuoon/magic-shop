@@ -3,6 +3,7 @@ import useAppStore from '../lib/store'
 import { DEFAULT_SCENE_PROJECT, getEditorProject, resolveSceneAsset, subscribeToEditorProject } from '../lib/screenEditor'
 import type { GameScreen, SceneProject } from '../lib/screenEditor'
 import type { Weather } from '../data/gameDay'
+import { controlAudio } from '../lib/audioSettings'
 
 const WEATHER_BGM: Record<Weather, string> = {
   clear: `${import.meta.env.BASE_URL}assets/sound/bgm1_default.mp3`,
@@ -86,8 +87,8 @@ export default function BgmPlayer({ enabled }: { enabled: boolean }) {
   const { music, volume, ambience } = getBgmSelection(screen, activeHiddenStage !== null, project, weather)
 
   useEffect(() => {
-    const musicAudio = new Audio()
-    const ambienceAudio = new Audio()
+    const musicAudio = controlAudio(new Audio(), 'music')
+    const ambienceAudio = controlAudio(new Audio(), 'sfx')
     musicAudio.loop = true
     ambienceAudio.loop = true
     musicRef.current = musicAudio
@@ -166,12 +167,12 @@ export default function BgmPlayer({ enabled }: { enabled: boolean }) {
     const audio = ambienceRef.current
     if (!audio) return
     prepareBgmTrack(audio, ambience, 0.28)
-    if (!enabled || temporarilyPaused || !ambience) {
+    if (temporarilyPaused || !ambience) {
       audio.pause()
       return
     }
     return playWithRetry(audio)
-  }, [enabled, temporarilyPaused, ambience])
+  }, [temporarilyPaused, ambience])
 
   useEffect(() => {
     const pause = () => {

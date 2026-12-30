@@ -1,13 +1,14 @@
 export type BagPosition = { x: number; y: number; angle: number; order: number }
 export type BagLayout = Record<string, BagPosition>
 export type BagBody = BagPosition & { id: string; vx: number; vy: number; spin: number }
-export type BagBounds = { width: number; height: number; radius: number }
+export type BagBounds = { width: number; height: number; radius: number; edgeRadius?: number }
+export type BagContactPoint = { x: number; y: number }
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
 const MAX_SPEED = 520
 const INITIAL_POSITIONS: ReadonlyArray<readonly [number, number]> = [
-  [.30, .30], [.43, .34], [.73, .20], [.24, .62], [.70, .72], [.45, .84],
-  [.14, .44], [.48, .13], [.86, .54], [.14, .84], [.42, .53], [.85, .87],
+  [.32, .34], [.48, .37], [.64, .34], [.37, .44], [.53, .47], [.69, .44],
+  [.28, .54], [.44, .57], [.60, .54], [.34, .64], [.50, .67], [.66, .64],
 ]
 
 export function parseBagLayout(value: unknown): BagLayout {
@@ -28,7 +29,8 @@ export function parseBagLayout(value: unknown): BagLayout {
 export function initialBagPosition(id: string, index: number): BagPosition {
   let hash = 0
   for (const char of id) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) >>> 0
-  const [x, y] = INITIAL_POSITIONS[index % INITIAL_POSITIONS.length]
+  const [x, y] = index < INITIAL_POSITIONS.length ? INITIAL_POSITIONS[index]
+    : [.18 + (index * .618) % 1 * .64, .18 + (index * .414) % 1 * .64]
   return {
     x: x + ((hash % 13) - 6) / 500,
     y: y + (((hash >>> 4) % 13) - 6) / 600,
@@ -38,8 +40,8 @@ export function initialBagPosition(id: string, index: number): BagPosition {
 }
 
 export function clampBagBody(body: BagBody, bounds: BagBounds) {
-  const rx = Math.min(.5, bounds.radius / bounds.width)
-  const ry = Math.min(.5, bounds.radius / bounds.height)
+  const rx = Math.min(.5, (bounds.edgeRadius ?? bounds.radius) / bounds.width)
+  const ry = Math.min(.5, (bounds.edgeRadius ?? bounds.radius) / bounds.height)
   if (body.x < rx || body.x > 1 - rx) {
     body.x = clamp(body.x, rx, 1 - rx)
     body.vx *= -.2
@@ -58,7 +60,7 @@ export function limitBagVelocity(vx: number, vy: number): [number, number] {
 
 export function moveHeldBagBody(
   body: BagBody, bodies: BagBody[], bounds: BagBounds, x: number, y: number, vx: number, vy: number,
-  contacts: Set<string>, onImpact: (impact: number, pair: string) => void,
+  contacts: Set<string>, onImpact: (impact: number, pair: string, point: BagContactPoint) => void,
 ) {
   const startX = body.x
   const startY = body.y
@@ -81,7 +83,7 @@ export function moveHeldBagBody(
 
 export function stepBagBodies(
   bodies: BagBody[], bounds: BagBounds, seconds: number, heldId?: string,
-  contacts?: Set<string>, onImpact?: (impact: number, pair: string) => void,
+  contacts?: Set<string>, onImpact?: (impact: number, pair: string, point: BagContactPoint) => void,
 ): number {
   const dt = clamp(seconds, 0, .04)
   let loudestImpact = 0
@@ -127,7 +129,10 @@ export function stepBagBodies(
         loudestImpact = Math.max(loudestImpact, -relative)
         if (contacts && onImpact && !contacts.has(key) && !notified.has(key)) {
           notified.add(key)
-          onImpact(-relative, key)
+          onImpact(-relative, key, {
+            x: (a.x + b.x) * .5 * bounds.width,
+            y: (a.y + b.y) * .5 * bounds.height,
+          })
         }
         const impulse = -relative * 1.05 / weight
         a.vx -= impulse * nx * aWeight
@@ -147,11 +152,9 @@ export function stepBagBodies(
     for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) {
       const a = bodies[i]
       const b = bodies[j]
+      if (Math.hypot((b.x - a.x) * bounds.width, (b.y - a.y) * bounds.height) > bounds.radius * 2 + 4) continue
       const key = JSON.stringify([a.id, b.id].sort())
-      if ((contacts.has(key) || touching.has(key))
-        && Math.hypot((b.x - a.x) * bounds.width, (b.y - a.y) * bounds.height) <= bounds.radius * 2 + 4) {
-        nextContacts.add(key)
-      }
+      if (contacts.has(key) || touching.has(key)) nextContacts.add(key)
     }
     contacts.clear()
     for (const key of nextContacts) contacts.add(key)

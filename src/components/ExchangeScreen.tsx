@@ -66,7 +66,7 @@ export default function ExchangeScreen() {
   const valueOf = (id: string) => getBarterItemValue(id, craftedItems, appraisals, auction) ?? 0
   const selectedCount = Object.keys(selected).length
   const total = getBarterSelectionValue(selected, inventory, craftedItems, appraisals, auction)
-  const offer = barter && total !== null ? getBarterProposal(barter.offer, total, selected) : null
+  const offer = barter && total !== null ? getBarterProposal(barter.offer, total, selected, barter.favorable) : null
   const enough = Boolean(offer)
   const storyStoneRequired = Boolean(chapterTwoStoneAvailable && chapterTwoCraftedItemId)
   const storyStoneSelected = Boolean(storyStoneRequired && chapterTwoCraftedItemId && selected[chapterTwoCraftedItemId])
@@ -202,7 +202,7 @@ export default function ExchangeScreen() {
           type="button" data-suppress-tap-sfx="true" onClick={onComplete} disabled={!canComplete || barter.completed}>
           {barter.completed ? '교환 완료' : storyStoneRequired && !storyStoneSelected ? '제2장 마법석을 올려 주세요' : enough ? '교환하기' : '제안 대기 중'}
         </button>
-        {!barter.completed && offer && total !== null && <p className="exchange-warning">교환하면 가치 {total - offer.value}만큼 손해예요.</p>}
+        {!barter.completed && offer && total !== null && <p className={`exchange-warning${offer.value > total ? ' is-gain' : ''}`}>교환하면 가치 {Math.abs(total - offer.value)}만큼 {offer.value > total ? '이득이에요!' : '손해예요.'}</p>}
         {!barter.completed && selectedCount > 0 && !offer && <p className="exchange-warning">맞는 제안이 없어요. 물건을 더 올리거나 바꿔 주세요.</p>}
       </>}
       {notice && <p className="exchange-notice" role="status">{notice}</p>}

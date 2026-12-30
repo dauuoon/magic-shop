@@ -89,7 +89,7 @@ export default function CrystalAwakening({ materialIds, ratios, modifierMaterial
         {!editing && <TopBar title="제작 완료" backDisabled />}
       </>}
       <div className={`crystal-awakening-content${editing ? ' is-editing' : ''}`}>
-        <h2 aria-live="polite" style={visible ? { color } : undefined}>{visible ? name : '\u00a0'}</h2>
+        <h2 aria-live="polite" style={visible ? { color } : undefined}>{visible ? `${editing ? `[${SPIRIT_RARITY_TOKENS[rarity].ko}] ` : ''}${name}` : '\u00a0'}</h2>
         {!editing && <p>{visible ? <><span style={{ color }}>{SPIRIT_RARITY_TOKENS[rarity].ko}</span>
           {materialNames.length > 0 && ` · ${materialNames.join(' · ')}`}</> : '\u00a0'}</p>}
         {visible && !editing && <p className="crystal-awakening-mix">혼합률 {(mixTenths / 10).toFixed(1)}% · 목표 {(targetTenths / 10).toFixed(1)}%</p>}

@@ -1,34 +1,34 @@
 import { useEffect, useRef } from 'react'
-import type { KeyboardEvent, PointerEvent } from 'react'
-import { motion, useIsPresent } from 'framer-motion'
+import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react'
+import { motion, useIsPresent, useReducedMotion } from 'framer-motion'
 import { isInsideCrystal } from '../data/crystal'
 import type { CraftedItemDef } from '../data/itemCrafting'
 import useAppStore from '../lib/store'
 import { clampBagBody, initialBagPosition, limitBagVelocity, moveHeldBagBody, stepBagBodies } from '../lib/stoneBagPhysics'
-import type { BagBody, BagBounds, BagLayout } from '../lib/stoneBagPhysics'
+import type { BagBody, BagBounds, BagContactPoint, BagLayout } from '../lib/stoneBagPhysics'
 import CraftedItemIcon from './CraftedItemIcon'
 
-export function BagStoneArt({ item, showLightEffect = true, animated = true }: {
-  item: CraftedItemDef; showLightEffect?: boolean; animated?: boolean
+const spillDelay = (index: number) => (index % 3) * 28 + Math.floor(index / 3) * 40
+const spillDuration = (index: number) => 390 + index * 43 % 140
+const COLLISION_RADIUS_FACTOR = .20
+const FULL_SIZE_STONE_LIMIT = 30
+
+export function BagStoneArt({ item, showLightEffect = true, animated = true, rock = false }: {
+  item: CraftedItemDef; showLightEffect?: boolean; animated?: boolean; rock?: boolean
 }) {
   return <CraftedItemIcon materialIds={item.craftedMaterialIds} modifierMaterialId={item.modifierMaterialId}
     craftRatios={item.craftRatios} liquidSnapshot={item.liquidSnapshot} crystalSeed={item.crystalSeed}
     frame={item.frame} runeBoard={item.runeBoard} ornamentPosition={item.ornamentPosition}
-    glowType={item.glowType} glowPoints={item.glowPoints} animateGlow={animated} disableCrystalRock showLightEffect={showLightEffect} className="h-full w-full" />
+    glowType={item.glowType} glowPoints={item.glowPoints} animateGlow={animated} disableCrystalRock={!rock} showLightEffect={showLightEffect}
+    simplifyFacets={!animated} className="h-full w-full" />
 }
 
-export function playBagSound(kind: 'fabric' | 'collision' | 'lift' | 'lower' | 'detail', strength = 1) {
-  try {
-    if (localStorage.getItem('spiria.bgm-enabled.v1') === 'false') return
-  } catch (error) {
-    console.error('소리 설정을 확인하지 못했습니다.', error)
-    return
-  }
-  const file = kind === 'fabric' ? 'slide.mp3' : kind === 'collision' ? 'magicstone_drop.mp3'
+export function playBagSound(kind: 'fabric' | 'collision' | 'fall' | 'lift' | 'lower' | 'detail', strength = 1) {
+  const file = kind === 'fabric' ? 'slide.mp3' : kind === 'collision' || kind === 'fall' ? 'magicstone_drop.mp3'
     : kind === 'detail' ? (Math.random() < .5 ? 'twinkle.mp3' : 'twinkle2.mp3')
       : kind === 'lift' ? 'twinkle2.mp3' : 'drop.mp3'
   const sound = new Audio(`${import.meta.env.BASE_URL}assets/sound/${file}`)
-  sound.volume = Math.min(1, (kind === 'collision' ? .12 + strength * .38 : kind === 'fabric' ? .22 : .32))
+  sound.volume = Math.min(1, (kind === 'collision' ? .12 + strength * .38 : kind === 'fall' ? .25 : kind === 'fabric' ? .22 : .32))
   sound.playbackRate = .95 + Math.random() * .1
   void sound.play().catch((error: unknown) => console.warn('가방 효과음을 재생하지 못했습니다.', error))
 }
@@ -60,16 +60,20 @@ type Drag = {
 
 export default function StoneBagSurface({ items, layout, counts, selectedId, onSelect, onSaveError }: Props) {
   const isPresent = useIsPresent()
+  const reducedMotion = useReducedMotion()
   const stage = useRef<HTMLDivElement>(null)
+  const impactLayer = useRef<HTMLDivElement>(null)
   const nodes = useRef(new Map<string, HTMLButtonElement>())
   const bodies = useRef<BagBody[]>(items.map((item, index) => ({
     id: item.id, ...(layout[item.id] ?? initialBagPosition(item.id, index)), vx: 0, vy: 0, spin: 0,
   })))
   const drag = useRef<Drag | null>(null)
   const frame = useRef(0)
+  const spillTimers = useRef<number[]>([])
   const lastFrame = useRef(0)
   const contacts = useRef(new Set<string>())
-  const lastCollisionSound = useRef(new Map<string, number>())
+  const lastImpactAt = useRef(new Map<string, number>())
+  const lastCollisionSoundAt = useRef(0)
   const dirty = useRef(false)
   const selectRef = useRef(onSelect)
   const saveErrorRef = useRef(onSaveError)
@@ -77,19 +81,24 @@ export default function StoneBagSurface({ items, layout, counts, selectedId, onS
   saveErrorRef.current = onSaveError
 
   const bounds = (): BagBounds | null => {
-    const rect = stage.current?.getBoundingClientRect()
-    if (!rect || !rect.width || !rect.height) return null
-    const size = Math.min(rect.width * .245, rect.height * .22) * 1.65
-    return { width: rect.width, height: rect.height, radius: size * .37 }
+    const node = stage.current
+    if (!node?.clientWidth || !node.clientHeight) return null
+    const crowding = Math.max(.5, Math.min(1, Math.sqrt(FULL_SIZE_STONE_LIMIT / items.length)))
+    const size = Math.min(node.clientWidth * .245, node.clientHeight * .22) * 1.65 * crowding
+    return { width: node.clientWidth, height: node.clientHeight, radius: size * COLLISION_RADIUS_FACTOR, edgeRadius: size * .37 }
   }
 
   const draw = (size: BagBounds) => {
-    stage.current?.style.setProperty('--bag-stone-size', `${size.radius / .37 / size.width * 100}%`)
-    for (const body of bodies.current) {
+    stage.current?.style.setProperty('--bag-stone-size', `${size.radius / COLLISION_RADIUS_FACTOR / size.width * 100}%`)
+    for (const [index, body] of bodies.current.entries()) {
       const node = nodes.current.get(body.id)
       if (!node) continue
-      node.style.left = `${body.x * 100}%`
-      node.style.top = `${body.y * 100}%`
+      node.style.left = '0'
+      node.style.top = '0'
+      node.style.setProperty('--bag-x', `${body.x * size.width}px`)
+      node.style.setProperty('--bag-y', `${body.y * size.height}px`)
+      node.style.setProperty('--spill-x', `${(.5 - body.x) * size.width + (index % 3 - 1) * 18}px`)
+      node.style.setProperty('--spill-y', `${(.42 - body.y) * size.height + (index % 4 - 1.5) * 12}px`)
       node.style.zIndex = String(body.order + 1)
       node.style.setProperty('--bag-angle', `${body.angle}deg`)
       const tiltX = Math.max(-4, Math.min(4, -body.vy / 85))
@@ -107,11 +116,33 @@ export default function StoneBagSurface({ items, layout, counts, selectedId, onS
     if (result.ok) dirty.current = false
   }
 
-  const collisionSound = (impact: number, pair: string) => {
+  const collisionImpact = (impact: number, pair: string, point: BagContactPoint) => {
     const now = performance.now()
-    if (now - (lastCollisionSound.current.get(pair) ?? -Infinity) < 200) return
-    lastCollisionSound.current.set(pair, now)
-    playBagSound('collision', Math.min(1, impact / 420))
+    if (now - (lastImpactAt.current.get(pair) ?? -Infinity) < 180) return
+    lastImpactAt.current.set(pair, now)
+    const layer = impactLayer.current
+    if (!layer) return
+    const strong = impact >= 85
+    const sparkCount = strong ? 5 : 2
+    while (layer.children.length >= 8
+      || (layer.querySelectorAll('i').length + sparkCount > 32)) layer.firstElementChild?.remove()
+    const effect = document.createElement('span')
+    effect.className = `bag-impact-sparkle${strong ? ' is-strong' : ''}`
+    effect.style.left = `${point.x}px`
+    effect.style.top = `${point.y}px`
+    for (let index = 0; index < sparkCount; index++) {
+      const spark = document.createElement('i')
+      spark.style.setProperty('--spark-angle', `${index * (360 / sparkCount) + Math.random() * 30}deg`)
+      spark.style.setProperty('--spark-distance', `${(strong ? 17 : 10) + Math.random() * (strong ? 11 : 6)}px`)
+      effect.append(spark)
+    }
+    layer.append(effect)
+    window.setTimeout(() => effect.remove(), 480)
+
+    if (strong && now - lastCollisionSoundAt.current >= 140) {
+      lastCollisionSoundAt.current = now
+      playBagSound('collision', Math.min(1, impact / 420))
+    }
   }
 
   const animate = (now: number) => {
@@ -121,7 +152,7 @@ export default function StoneBagSurface({ items, layout, counts, selectedId, onS
     const dt = lastFrame.current ? Math.min(.04, (now - lastFrame.current) / 1000) : 0
     lastFrame.current = now
     if (bodies.current.some(body => body.vx !== 0 || body.vy !== 0 || body.spin !== 0)) dirty.current = true
-    stepBagBodies(bodies.current, size, dt, drag.current?.moved ? drag.current.id : undefined, contacts.current, collisionSound)
+    stepBagBodies(bodies.current, size, dt, drag.current?.moved ? drag.current.id : undefined, contacts.current, collisionImpact)
     draw(size)
     const moving = bodies.current.some(body => body.vx !== 0 || body.vy !== 0 || body.spin !== 0)
     if (moving) frame.current = requestAnimationFrame(animate)
@@ -133,6 +164,11 @@ export default function StoneBagSurface({ items, layout, counts, selectedId, onS
 
   const startAnimation = () => {
     if (!frame.current) frame.current = requestAnimationFrame(animate)
+  }
+
+  const stopSpillSounds = () => {
+    spillTimers.current.forEach(timer => window.clearTimeout(timer))
+    spillTimers.current = []
   }
 
   useEffect(() => {
@@ -159,7 +195,24 @@ export default function StoneBagSurface({ items, layout, counts, selectedId, onS
   }, [])
 
   useEffect(() => {
+    // 첫 돌부터 마지막 돌이 닿는 순간까지만, 랜덤한 간격으로 재생합니다.
+    const landing = (index: number) => spillDelay(index) + spillDuration(index) * .75
+    const lastLanding = Math.max(0, ...items.map((_, index) => landing(index)))
+    const started = performance.now()
+    let at = landing(0)
+    for (let count = 0; count < items.length && at <= lastLanding; count++) {
+      spillTimers.current.push(window.setTimeout(() => {
+        // 화면이 버벅여 타이머가 밀리면, 돌이 멈춘 뒤에 울리지 않도록 건너뜁니다.
+        if (performance.now() - started <= lastLanding + 80) playBagSound('fall')
+      }, at))
+      at += 50 + Math.random() * 90
+    }
+    return stopSpillSounds
+  }, [])
+
+  useEffect(() => {
     if (isPresent) return
+    stopSpillSounds()
     cancelAnimationFrame(frame.current)
     frame.current = 0
     lastFrame.current = 0
@@ -169,7 +222,7 @@ export default function StoneBagSurface({ items, layout, counts, selectedId, onS
   }, [isPresent])
 
   const hit = (x: number, y: number, size: BagBounds) => {
-    const iconSize = size.radius / .37
+    const iconSize = size.radius / COLLISION_RADIUS_FACTOR
     return [...bodies.current].sort((a, b) => b.order - a.order).find(body => {
       const item = items.find(entry => entry.id === body.id)
       if (!item) return false
@@ -187,13 +240,28 @@ export default function StoneBagSurface({ items, layout, counts, selectedId, onS
     if (!event.isPrimary || event.button !== 0 || selectedId || drag.current) return
     const rect = stage.current?.getBoundingClientRect()
     const size = bounds()
-    if (!rect || !size) return
-    const body = hit(event.clientX - rect.left, event.clientY - rect.top, size)
+    if (!rect || !size || !rect.width || !rect.height) return
+    const localX = (event.clientX - rect.left) * size.width / rect.width
+    const localY = (event.clientY - rect.top) * size.height / rect.height
+    const enteringBody = [...bodies.current].sort((a, b) => b.order - a.order).find(body => {
+      const art = nodes.current.get(body.id)?.querySelector<HTMLElement>('.bag-stone.is-entering .bag-stone-art')
+      if (!art || !art.getAnimations().some(animation => animation.playState === 'running')
+        || Number(getComputedStyle(art).opacity) === 0) return false
+      const artRect = art.getBoundingClientRect()
+      return Math.hypot((event.clientX - artRect.left) / artRect.width - .5,
+        (event.clientY - artRect.top) / artRect.height - .5) <= .45
+    })
+    const body = enteringBody ?? hit(localX, localY, size)
     if (!body) return
+    stopSpillSounds()
+    for (const node of stage.current?.querySelectorAll('.bag-stone.is-entering') ?? []) {
+      node.querySelectorAll('.bag-stone-art').forEach(art => art.getAnimations().forEach(animation => animation.finish()))
+      node.classList.remove('is-entering')
+    }
     event.currentTarget.setPointerCapture(event.pointerId)
     drag.current = {
       id: body.id, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY,
-      offsetX: event.clientX - rect.left - body.x * size.width, offsetY: event.clientY - rect.top - body.y * size.height,
+      offsetX: localX - body.x * size.width, offsetY: localY - body.y * size.height,
       lastX: event.clientX, lastY: event.clientY, lastTime: event.timeStamp, vx: 0, vy: 0, spin: 0, moved: false,
     }
     body.vx = body.vy = body.spin = 0
@@ -203,7 +271,7 @@ export default function StoneBagSurface({ items, layout, counts, selectedId, onS
     const current = drag.current
     const size = bounds()
     const rect = stage.current?.getBoundingClientRect()
-    if (!current || current.pointerId !== event.pointerId || !size || !rect) return
+    if (!current || current.pointerId !== event.pointerId || !size || !rect || !rect.width || !rect.height) return
     if (!current.moved && Math.hypot(event.clientX - current.startX, event.clientY - current.startY) < 8) return
     const body = bodies.current.find(entry => entry.id === current.id)
     if (!body) return
@@ -214,12 +282,13 @@ export default function StoneBagSurface({ items, layout, counts, selectedId, onS
       playBagSound('fabric')
     }
     const elapsed = Math.max(.008, (event.timeStamp - current.lastTime) / 1000)
-    const [vx, vy] = limitBagVelocity((event.clientX - current.lastX) / elapsed, (event.clientY - current.lastY) / elapsed)
+    const [vx, vy] = limitBagVelocity((event.clientX - current.lastX) * size.width / rect.width / elapsed,
+      (event.clientY - current.lastY) * size.height / rect.height / elapsed)
     const velocityBlend = Math.min(1, elapsed / .06)
     current.vx += (vx - current.vx) * velocityBlend
     current.vy += (vy - current.vy) * velocityBlend
     current.spin = Math.max(-240, Math.min(240,
-      (current.offsetX * current.vy - current.offsetY * current.vx) / (size.radius * size.radius) * 180 / Math.PI * .4))
+      (current.offsetX * current.vy - current.offsetY * current.vx) / ((size.edgeRadius ?? size.radius) ** 2) * 180 / Math.PI * .4))
     const turn = current.spin * Math.min(elapsed, .04)
     const radians = turn * Math.PI / 180
     const offsetX = current.offsetX * Math.cos(radians) - current.offsetY * Math.sin(radians)
@@ -230,9 +299,9 @@ export default function StoneBagSurface({ items, layout, counts, selectedId, onS
     current.lastY = event.clientY
     current.lastTime = event.timeStamp
     moveHeldBagBody(body, bodies.current, size,
-      (event.clientX - rect.left - current.offsetX) / size.width,
-      (event.clientY - rect.top - current.offsetY) / size.height,
-      current.vx, current.vy, contacts.current, collisionSound)
+      ((event.clientX - rect.left) * size.width / rect.width - current.offsetX) / size.width,
+      ((event.clientY - rect.top) * size.height / rect.height - current.offsetY) / size.height,
+      current.vx, current.vy, contacts.current, collisionImpact)
     dirty.current = true
     draw(size)
     startAnimation()
@@ -272,7 +341,7 @@ export default function StoneBagSurface({ items, layout, counts, selectedId, onS
     body.vx = direction[0] * 100
     body.vy = direction[1] * 100
     clampBagBody(body, size)
-    stepBagBodies(bodies.current, size, 0, id, contacts.current, collisionSound)
+    stepBagBodies(bodies.current, size, 0, id, contacts.current, collisionImpact)
     body.vx = body.vy = 0
     dirty.current = true
     draw(size)
@@ -283,13 +352,16 @@ export default function StoneBagSurface({ items, layout, counts, selectedId, onS
   return <div ref={stage} className="stone-bag-surface" aria-label="마법석 보관 공간" data-suppress-tap-sfx="true"
     onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd}
     onPointerCancel={pointerEnd} onLostPointerCapture={pointerEnd}>
+    <div ref={impactLayer} className="bag-impact-layer" aria-hidden="true" />
     {items.map((item, index) => {
       const body = bodies.current[index]
       return <button key={item.id} ref={node => { if (node) nodes.current.set(item.id, node); else nodes.current.delete(item.id) }}
-        type="button" className="bag-stone bag-light-controlled" aria-label={`${item.name} 자세히 보기`}
-        style={{ left: `${body.x * 100}%`, top: `${body.y * 100}%`, zIndex: body.order + 1 }}
+        type="button" className={`bag-stone bag-light-controlled${reducedMotion ? '' : ' is-entering'}`} aria-label={`${item.name} 자세히 보기`}
+        style={{ zIndex: body.order + 1, '--bag-initial-x': `${body.x * 100}%`, '--bag-initial-y': `${body.y * 100}%`,
+          '--bag-angle': `${body.angle}deg`, '--spill-delay': `${spillDelay(index)}ms`,
+          '--spill-duration': `${spillDuration(index)}ms` } as CSSProperties}
         onKeyDown={event => keyMove(event, item.id)} onClick={event => {
-          if (event.detail === 0) { playBagSound('lift'); selectRef.current(item.id) }
+          if (event.detail === 0) { stopSpillSounds(); playBagSound('lift'); selectRef.current(item.id) }
         }}>
         {selectedId !== item.id && <motion.span layoutId={`bag-stone-${item.id}`} className="bag-stone-art">
           <BagStoneArt item={item} showLightEffect={false} animated={false} />

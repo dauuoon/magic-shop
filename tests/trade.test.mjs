@@ -444,6 +444,30 @@ test('empty barter scale starts level', async () => {
   })
 })
 
+test('favorable barter offers give 5 to 10 more value than offered and complete at that price', async () => {
+  const day = '2026-01-01'
+  const offer = { id: 'auction-ticket', kind: 'auctionTicket', amount: 1, requiredValue: 80, weight: 2 }
+  await withStore({}, async ({ vite }) => {
+    const { getBarterProposals } = await vite.ssrLoadModule('/src/data/barter.ts')
+    for (let total = 10; total <= 300; total++) {
+      for (const proposal of getBarterProposals(total, { soil: 1 }, true)) {
+        const gain = proposal.value - total
+        assert.ok(gain > 0 && (gain <= 10 || (proposal.kind === 'auctionTicket' && total >= 240 && gain <= 40)))
+      }
+    }
+    assert.equal(getBarterProposals(70, { soil: 7 }, true).find(entry => entry.kind === 'auctionTicket').value, 80)
+  })
+  await withStore({ inventory: { soil: 7 }, barter: { day, offer, completed: false, refreshTickets: 0, favorable: true } },
+    async ({ store, vite }) => {
+      const { getBarterProposal } = await vite.ssrLoadModule('/src/data/barter.ts')
+      assert.equal(store.getState().barter.favorable, true)
+      store.setState(state => ({ gameDay: { ...state.gameDay, date: day } }))
+      const proposal = getBarterProposal(offer, 70, { soil: 7 }, true)
+      assert.equal(proposal.id, 'auction-ticket:1')
+      assert.equal(store.getState().completeBarter(proposal.id, { soil: 7 }, day).ok, true)
+    })
+})
+
 test('auction ticket bundles use discounted values and take priority at each boundary', async () => {
   await withStore({}, async ({ vite }) => {
     const { BARTER_OFFERS, getBarterProposal, getBarterProposals } = await vite.ssrLoadModule('/src/data/barter.ts')

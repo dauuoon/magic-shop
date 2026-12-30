@@ -176,7 +176,7 @@ body:has(.craft-stir-screen) .dev-remote-editor {
 }
 .rune-ornament img { width: 70%; height: 70%; object-fit: contain; filter: brightness(0) invert(1); opacity: .3; pointer-events: none; }
 .rune-ornament.is-covered img { opacity: 1; }
-.rune-ornament-light { width: 55%; height: 55%; color: #e6d9ff; opacity: .5; filter: drop-shadow(0 0 3px #e6d9ff); }
+.rune-ornament-light { width: 45%; height: 45%; color: #e6d9ff; opacity: .5; filter: drop-shadow(0 0 3px #e6d9ff); }
 .rune-ornament.is-covered .rune-ornament-light { opacity: 1; }
 .rune-light-choice { display: flex; flex-direction: column; align-items: center; gap: 5px; margin: 4px 0; color: #f2dfc0; font-size: 12px; }
 .rune-light-choice > div { display: flex; justify-content: center; gap: 8px; }
@@ -184,23 +184,32 @@ body:has(.craft-stir-screen) .dev-remote-editor {
 .rune-light-choice button[aria-pressed="true"] { border-color: #ffe4ad; background: #694d70; box-shadow: 0 0 8px #d5a5ed66; }
 .rune-light-choice button:focus-visible { outline: 3px solid #ffe4ad; outline-offset: 2px; }
 .rune-light-choice svg { width: 22px; height: 22px; }
-.rune-ornament.is-blooming { animation: rune-ornament-bloom 650ms ease-out; }
+.rune-ornament.is-blooming:not(.rune-connection-marker) { animation: rune-ornament-bloom 650ms ease-out; }
 .rune-powder { position: absolute; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; width: var(--rune-cell); height: var(--rune-cell); pointer-events: none; opacity: .5; color: #e2d4ff; font-size: 11px; font-weight: 700; text-shadow: 0 1px 3px #24152e; }
 .rune-powder.is-covered { opacity: 1; color: #fff; }
+.rune-connection-marker { animation: rune-connection-drop 480ms cubic-bezier(.2, .8, .25, 1) both; }
+.rune-connection-marker.rune-powder { font-size: 9px; line-height: 1.15; }
+.rune-connection-marker .rune-ornament-light { width: 31%; height: 31%; }
 .rune-connection-marker::before {
   content: '';
   position: absolute;
   z-index: -1;
-  width: 68%;
+  width: 55%;
   aspect-ratio: 1;
-  border: 1px solid #e4d2ff88;
+  border: 1px solid #e4d2ff55;
   border-radius: 50%;
-  background: #21172ddd;
-  box-shadow: 0 2px 6px #100a1a99;
+  background: radial-gradient(circle at 35% 25%, #554466ee, #21172df2 70%);
+  box-shadow: inset 0 1px 2px #ffffff30, 0 2px 7px #100a1a99;
+}
+@keyframes rune-connection-drop {
+  0% { opacity: 0; transform: scale(.2, .35); }
+  65% { opacity: 1; transform: scale(1.12, .9); }
+  85% { transform: scale(.96, 1.04); }
+  100% { opacity: 1; transform: scale(1); }
 }
 .rune-powder-image { width: 70%; height: 45%; }
 @keyframes rune-ornament-bloom { 0% { filter: brightness(1.9); } 100% { filter: brightness(1); } }
-@media (prefers-reduced-motion: reduce) { .rune-ornament.is-blooming { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .rune-ornament.is-blooming, .rune-connection-marker { animation: none; } }
 
 .rune-socket.is-preview::before { background: #b994ca; filter: drop-shadow(0 0 5px #dcaef5aa); }
 .rune-socket.is-preview::after { background: linear-gradient(145deg, #4a3159, #2d1b3c); }

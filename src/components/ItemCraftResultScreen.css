@@ -68,6 +68,9 @@
   background: radial-gradient(circle, rgba(201, 202, 255, .26), rgba(32, 24, 67, .18) 48%, transparent 72%);
 }
 
+.crystal-reveal .faceted-face-reflections,
+.crystal-reveal .faceted-gloss { filter: none; }
+
 .crystal-reveal::before {
   content: '';
   position: absolute;

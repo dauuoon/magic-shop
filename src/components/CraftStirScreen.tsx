@@ -25,6 +25,7 @@ import StonePowderPainter from './StonePowderPainter'
 import CrystalAwakening from './CrystalAwakening'
 import type { OrnamentPosition } from '../data/stoneOrnaments'
 import type { GlowPaint } from '../data/glowPowder'
+import { effectsOutput } from '../lib/audioSettings'
 import './CraftStirScreen.css'
 
 type Props = {
@@ -101,6 +102,7 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
   const goalSoundRef = useRef<HTMLAudioElement | null>(null)
   const goalSoundStartedAtRef = useRef<number | null>(null)
   const awakeningSoundRef = useRef<ReturnType<typeof startAwakeningSound> | null>(null)
+  const formingSoundRef = useRef<HTMLAudioElement | null>(null)
   const audioContextRef = useRef<AudioContext | null>(null)
   const audioSourceRef = useRef<AudioBufferSourceNode | null>(null)
   const audioGainRef = useRef<GainNode | null>(null)
@@ -452,6 +454,7 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
 
   useEffect(() => () => {
     awakeningSoundRef.current?.dispose()
+    formingSoundRef.current?.pause()
     const source = audioSourceRef.current
     if (source) {
       try {
@@ -493,7 +496,7 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
     gain.gain.setValueAtTime(0.0001, audioContext.currentTime)
     source.connect(filter)
     filter.connect(gain)
-    gain.connect(audioContext.destination)
+    gain.connect(effectsOutput(audioContext))
     source.start()
     audioSourceRef.current = source
     audioGainRef.current = gain
@@ -752,6 +755,9 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
     }
     stopStirringAudio()
     awakeningSoundRef.current = startAwakeningSound(true)
+    const forming = new Audio(`${import.meta.env.BASE_URL}assets/sound/ing.mp3`)
+    formingSoundRef.current = forming
+    void forming.play().catch((error: unknown) => console.warn('마법석 제작 연출 효과음을 재생하지 못했습니다.', error))
     setRevealSnapshot(snapshot)
   }
 
@@ -824,15 +830,11 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
               <div className="absolute top-1/2 h-6 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#8b6742] bg-[#fff8dd] shadow-[0_0_8px_rgba(255,245,204,0.9)]" style={{ left: `${mixTenths / 10}%` }} />
             </div>
             <div className="mt-2 text-center text-[12px] text-[#e9d8b6]/75" aria-live="polite">
-              {runeBoard?.version === 9 && canFinish && stirBonus !== 'common' ? `${SPIRIT_RARITY_TOKENS[stirBonus].ko} 확률 상승 (+5%p)` : '빛나는 구간에서 손을 떼 보세요'}
+              {runeBoard?.version === 9 && canFinish && stirBonus !== 'common'
+                ? <strong style={{ color: SPIRIT_RARITY_TOKENS[stirBonus].mainColor }}>{SPIRIT_RARITY_TOKENS[stirBonus].ko} 확률 상승 (+5%) <span className="craft-bonus-arrow" aria-hidden="true">↑</span></strong>
+                : '빛나는 구간에서 손을 떼 보세요'}
             </div>
           </div>
-
-          {preview && (
-            <div aria-live="polite" className="mt-3 min-h-[20px] text-center text-[12px] font-semibold text-[#f2dfbe] drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
-              {confirmedName ?? (preview.candidateNames.length === 1 ? preview.candidateNames[0] : `${preview.baseName} (수식어는 완성 후 결정)`)}
-            </div>
-          )}
         </div>
       </div>
 
@@ -865,9 +867,7 @@ export default function CraftStirScreen({ materialIds, ratios, targetTenths, fra
                   setGlowPaint(next)
                   return true
                 }} /> : null}
-              {frameStep === 'ornament' && hasPowder && <button type="button" className="frame-picker-back" onClick={() => setFrameStep('powder')}>가루 다시 바르기</button>}
               <button type="button" onClick={confirmFrame} disabled={isOrnamentDragging || isPainting} className="frame-picker-confirm">{frameStep === 'powder' && runeBoard?.ornament ? '빛 효과 위치 정하기' : '완성하기'}</button>
-              <button type="button" className="frame-picker-back" disabled={isOrnamentDragging || isPainting} onClick={closeFrame}>완료 화면으로</button>
             </div>
            ) : undefined} />
       )}

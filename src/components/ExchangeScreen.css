@@ -76,6 +76,7 @@
 }
 .exchange-confirm:disabled { background: #514550; border-color: #9c85804d; color: #c9b9af; }
 .exchange-warning, .exchange-notice { margin-top: 7px; text-align: center; font-size: 11px; color: #f2c99e; }
+.exchange-warning.is-gain { color: #9ff0b4; font-weight: 700; }
 .exchange-story-hint { margin: 8px auto 0; color: #ffe4ad; font-size: 12px; font-weight: 700; line-height: 1.45; text-align: center; text-shadow: 0 1px 5px #3b1e13; }
 .exchange-bag { margin-top: 20px; border-radius: 12px; border: 1px solid #b88e6555; padding: 12px; background: linear-gradient(#4b2e3bf0, #2b1d30f0); box-shadow: inset 0 1px #e1bb7d33; }
 .exchange-bag-heading { position: relative; display: flex; min-height: 32px; align-items: center; justify-content: center; }

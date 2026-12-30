@@ -90,7 +90,7 @@ export default function OrnamentPositionPicker({ materialIds, modifierMaterialId
   }
 
   return <div className="ornament-position-picker">
-    <p className="ornament-position-help">{light ? '빛 효과의 위치를 선택해 주세요.' : '장식 위치를 선택해 붙여 주세요.'}</p>
+    {!light && <p className="ornament-position-help">장식 위치를 선택해 붙여 주세요.</p>}
     <p className="ornament-position-status" role="status">{name}({position ? `${ORNAMENT_POSITION_NAMES[position]} ${light ? '선택' : '부착'}` : '기본 위치'})</p>
     {message && <p className="ornament-position-error" role="alert">{message}</p>}
     <div ref={stoneRef} className="ornament-position-stone">

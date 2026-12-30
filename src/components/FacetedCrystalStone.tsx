@@ -14,6 +14,7 @@ type Props = {
   id: string
   animated: boolean
   rock?: boolean
+  simplifySparkles?: boolean
 }
 
 const points = (vertices: CrystalPoint[]) => vertices.map(point => point.join(',')).join(' ')
@@ -46,7 +47,7 @@ const sparkleStyle = (seed: number, particle: number): CSSProperties & { '--spar
   animationDelay: `${(-noise(seed, 1002 + particle * 3) * 5).toFixed(3)}s`,
 })
 
-export default function FacetedCrystalStone({ seed, materialIds, modifierMaterialId, craftRatios, liquidSnapshot, id, animated, rock = true }: Props) {
+export default function FacetedCrystalStone({ seed, materialIds, modifierMaterialId, craftRatios, liquidSnapshot, id, animated, rock = true, simplifySparkles = false }: Props) {
   const { outline, inner, center } = getCrystalShape(seed)
   const { brightFace, darkFace } = getFacetedCrystalLighting(seed)
   const secondId = craftRatios && modifierMaterialId
@@ -71,6 +72,7 @@ export default function FacetedCrystalStone({ seed, materialIds, modifierMateria
   const softShadow = `${id}-facet-soft-shadow`
   const glassLight = `${id}-facet-glass-light`
   const interiorShadow = Boolean(ranked) && noise(seed, 250) > .5
+  const sparklePhases = simplifySparkles ? [0, 4, 8] : Array.from({ length: 9 }, (_, phase) => phase)
   const shadowStart = interiorShadow ? between(outline[darkFace], center, .25) : outline[darkFace]
   const shadowEnd = center
   const shadowColor = ranked ? colors[1] : colors[(darkFace + 1) % 3]
@@ -252,7 +254,7 @@ export default function FacetedCrystalStone({ seed, materialIds, modifierMateria
             stroke={`url(#${gleam})`} strokeWidth={.2 + noise(seed, 270 + index) * .35} strokeOpacity=".7" strokeLinecap="round" />
         })}
       </g>
-      {Array.from({ length: 9 }, (_, phase) => <g key={phase} className={`faceted-sparkles faceted-sparkles-${phase}`}>
+      {sparklePhases.map(phase => <g key={phase} className={`faceted-sparkles faceted-sparkles-${phase}`}>
         {Array.from({ length: 12 }, (_, index) => {
           const particle = index * 9 + phase
           const cell = (particle * 37) % 108
